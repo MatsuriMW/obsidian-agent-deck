@@ -268,7 +268,7 @@ test("CLI handoff-propose/handoff-list and MCP handoff_propose/vault_read(includ
       },
     });
     assert.equal(Boolean(mcpCall.result.isError), false);
-    assert.ok(mcpCall.result.content[0].text.includes("Agent Deck/交接/"));
+    assert.ok(mcpCall.result.content[0].text.includes("Agent Deck/流转/交接/"));
 
     const mcpRead = mcpRw.handleRequest({
       jsonrpc: "2.0",

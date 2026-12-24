@@ -37,8 +37,8 @@
 │   ├── lint-design.mjs            # 样式门禁
 │   ├── run-tests.mjs              # 统一单测入口
 │   ├── sync-menubar-swift.mjs     # 合并 Swift 分片
-│   ├── memory-query.mjs           # CLI 产物（MEMORY_QUERY_ASSET_VERSION = 29）
-│   └── memory-mcp.mjs             # MCP 产物（MEMORY_MCP_ASSET_VERSION = 28）
+│   ├── memory-query.mjs           # CLI 产物（MEMORY_QUERY_ASSET_VERSION = 30）
+│   └── memory-mcp.mjs             # MCP 产物（MEMORY_MCP_ASSET_VERSION = 29）
 ├── test/                          # Node 原生单测、属性/形式化证明与协议锁（85 套）
 ├── .github/workflows/ci.yml       # 双端 CI（macOS / Windows）
 ├── assets/                        # 图标与静图（≤ 800 KB）
@@ -87,7 +87,7 @@
 | **样式层（CSS）** | `src/styles/index.css`, `src/styles/base/tokens.css`, `src/styles/base/buttons.css`, `src/styles/base/forms.css`, `src/styles/base/pills.css`, `src/styles/base/surfaces.css`, `src/styles/base/icons.css`, `src/styles/base/controls.css`, `src/styles/base/inline-note.css`, `src/styles/base/attention-ruler.css`, `src/styles/base/modals-shell.css`, `src/styles/base/motion.css`, `src/styles/views/sidebar.css`, `src/styles/views/sidebar-cards.css`, `src/styles/views/editor.css`, `src/styles/views/keyword.css`, `src/styles/views/record-views.css`, `src/styles/views/fractal-board.css`, `src/styles/views/settings.css`, `src/styles/views/settings-agents.css`, `src/styles/views/settings-tabs.css`, `src/styles/views/modals.css`, `src/styles/views/conversation.css`, `src/styles/views/workbench.css`, `src/styles/views/reply-inbox.css`, `src/styles/views/review.css`, `src/styles/views/memory-board.css`, `src/styles/views/memory-graph.css` | `index.css` 入口、`base/*` 与 `--ad-*` token、`views/*` 按 `CSS_VIEW_SURFACES` 1:1 作用域隔离、`base/motion.css` | [`design-language-and-ui.md`](design-language-and-ui.md) · [`lint-formal-proofs.md`](lint-formal-proofs.md) | 部署体积 check + [`lint-properties-and-proofs`](../../test/lint-properties-and-proofs.test.mjs) |
 | **国际化（i18n）** | `src/i18n.js`, `src/locales/en.js`, `src/locales/en/dashboard.js`, `src/locales/en/dialogs.js`, `src/locales/en/editor.js`, `src/locales/en/main.js`, `src/locales/en/menubar.js`, `src/locales/en/runtime.js`, `src/locales/en/settings.js`, `src/locales/en/view.js`, `src/locales/en/writers.js`, `src/locales/zh-TW.js`, `src/locales/zh-TW-memory.js`, `src/locales/zh-TW-delegation.js`, `src/locales/zh-TW-workbench.js` | gettext 中文键与自定义语言包、`en/*.js` 分片、`zh-TW.js` 繁體词表及 `menubar.swift` 联动 | [`ui-language.md`](ui-language.md) | [`i18n`](../../test/i18n.test.mjs) |
 
-- **项目页与历史范围**：`ui.sidebarProjects.version = 2`（含 `journalLinks`）；`ui.projectBoard.version = 3`（含 `projectLayouts`、6 视图、3 档密度、Pin≤5 与刻度尺联动）；派活用 `projectFolders`；`HISTORY_SCOPE_VERSION = 1`。
+- **项目页与历史范围**：`ui.sidebarProjects.version = 3`（含 `journalLinks`，`hygieneProjectRegistry` 合并 `folders` 进 `projectFolders` 并清理失效临时墓碑）；`ui.projectBoard.version = 3`（含 `projectLayouts`、6 视图、3 档密度、Pin≤5 与刻度尺联动）；派活用 `projectFolders`；`HISTORY_SCOPE_VERSION = 1`。
 
 ## 4. 跨宿主契约与持久化目录（Obsidian / Outline Journal / 螺旋日程）
 
@@ -102,8 +102,8 @@
   - 关闭 `localTracking` 时取消挂起写入并阻断 `UsageStore.save`/`saveSync` 写空 `usage.json`，停用后台扫描、Watcher 与自动日记，保留磁盘历史与 `@agent` 委派能力。
 - **螺旋日程协同**：共享 `journalPolicy`（`getOwnJournalPolicy` / `applySharedJournalPolicy` / `shared:journal-policy-changed`）及 `primaryAgents()` / `agentEnabled()` / `spiralUsageSnapshot()` / `spiralProjectSnapshot()`（均带空防护；只读导出统一项目、磁盘规则摘要与净结论高光；还原自然日零点分钟坐标并跳过 `imported === "nautilus"` 历史天）。
 - **Markdown 产物与持久化版本**：
-  - 库内 Markdown 产物（`Agent Deck/` 代表 `dataDir`，仅显式切换时由 `src/data-directory.js` 迁移，同步更新记忆 Base 筛选，非递归清旧空目录；路径统一走 `resolveDataPaths`/`managedDataPaths`（库内正斜杠，大小写不敏感库按实名迁移，盘符/UNC 仅在库根处理），`checkDataPathBoundary` 禁硬编码或拼接默认根；迁移前写未完成清单，重启仅提示并暂停整理与索引，待确认续迁；独立路径经 `pinnedDataPaths` 保留）：`Agent Deck/记忆/*.md`、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/记忆/_btw-feed.md`、`Agent Deck/共享记忆/*.md`、`Agent Deck/派发/*.md`、`Agent Deck/任务/*.md`、`Agent Deck/工作台.md`、`Agent Deck/工作日志/*.md`、`Agent Deck/交接/*.md`、`Agent Deck/Answers/*.md`、`Agent Deck/done/已完成任务.md`、`技能/*.md`。
-  - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 4`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 8`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 6`）、解析缓存（`USAGE_CACHE_VERSION = 48`，SQLite 与回退 `~/.agent-deck/usage-v*.json.gz` 按版本、日切和扫描范围分区，兼容同范围 v47，无 SQLite 时主线程保存 Worker 增量）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 5`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 5`）。详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
+  - 库内 Markdown 产物（`Agent Deck/` 代表 `dataDir`，采用 3 桶精简结构且 `归档/` 排首位；显式切换走 `migrateDataDirectory`，旧扁平目录可经 `consolidateDataLayout` 一键归并，并保留 `legacyDataPaths` 兼容识别；路径统一走 `resolveDataPaths`/`managedDataPaths`（仅托管叶子目录，防误吞手写笔记与伞目录），`checkDataPathBoundary` 禁硬编码或拼接默认根）：`Agent Deck/归档/已完成任务.md`、`Agent Deck/归档/对话/*.md`、`Agent Deck/归档/工作日志/*.md`、`Agent Deck/归档/导出/*`、`Agent Deck/记忆/*.md`、`Agent Deck/共享记忆/*.md`（按需创建，保持与私有记忆物理隔离）、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/记忆/_btw-feed.md`、`Agent Deck/流转/派发/*.md`、`Agent Deck/流转/任务/*.md`、`Agent Deck/流转/交接/*.md`、`Agent Deck/工作台.md`、`技能/*.md`；语言包模板与移动端诊断 JSON 落插件目录。
+  - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 5`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 8`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 6`）、解析缓存（`USAGE_CACHE_VERSION = 48`，SQLite 与回退 `~/.agent-deck/usage-v*.json.gz` 按版本、日切和扫描范围分区，兼容同范围 v47，无 SQLite 时主线程保存 Worker 增量）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 5`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 5`）。详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
   - SSH 远端镜像与协议：`~/.agent-deck/remote-cache/<host>/.sync-manifest.json`（`REMOTE_MANIFEST_VERSION = 2`）及分批协议（`REMOTE_SSH_PROTOCOL_VERSION = 2`）。
 
 ## 5. 二十二家内置 Agent 能力边界

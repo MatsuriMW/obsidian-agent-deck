@@ -929,8 +929,8 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     addModal.querySelector("input").value = addedFolder;
     addModal.querySelectorAll("button").find((btn) => btn.textContent === "添加").onclick();
     assert.ok(findCard(path.basename(addedFolder)));
-    assert.deepEqual(plugin.settings.projectFolders, { Alpha: `${workRoot}/Alpha`, EmptyProj: `${workRoot}/EmptyProj` });
-    assert.equal(JSON.parse(saved).ui.sidebarProjects.version, 2);
+    assert.deepEqual(plugin.settings.projectFolders, { Alpha: `${workRoot}/Alpha`, EmptyProj: `${workRoot}/EmptyProj`, [path.basename(addedFolder)]: addedFolder.replace(/\\/g, "/") });
+    assert.equal(JSON.parse(saved).ui.sidebarProjects.version, 3);
 
     plugin.settings = JSON.parse(saved);
     const reopened = new MiniNode();

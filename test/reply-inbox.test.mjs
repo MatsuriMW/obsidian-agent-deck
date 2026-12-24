@@ -548,7 +548,7 @@ test('conversation: latest version replaces repeated message ID without dropping
 test('conversation: safe archive path with semantic title instead of raw UUID, and faithful markdown text',()=>{
  const session={agent:'dsh',sid:'../escape',title:'test\nheading'};
  const p=conversationPath(session);
- assert.ok(p.startsWith('Agent Deck/Conversations/test heading-dsh-'),p);
+ assert.ok(p.startsWith('Agent Deck/归档/对话/test heading-dsh-'),p);
  assert.ok(!p.includes('../'),p);
  const uuidSession={agent:'antigravity',sid:'1768feac-716b-4cdc-ba0a-241f315094af',title:'antigravity-1768feac-716b-4cdc-ba0a-241f315094af'};
  const msgs=[{role:'user',text:'这条任务在笔记里挂的位置：\n\n- 没有投入实践的认知都是幻觉\n\t- 以[[套利交易]]的角度来说，认知也具有[[反身性]]'}];
@@ -580,7 +580,7 @@ test('conversation: DSH runtime context and skill catalogs are not user messages
 
 test('conversation: Windows reserved titles and trailing dots never produce unsafe archive paths',()=>{
  const conPath=conversationPath({agent:'codex',sid:'win-con-1',title:'CON. '});
- assert.ok(conPath.startsWith('Agent Deck/Conversations/CON_-codex-'),conPath);
+ assert.ok(conPath.startsWith('Agent Deck/归档/对话/CON_-codex-'),conPath);
 });
 
 test('conversation: archive refresh appends later turns and preserves notes outside generated region',async()=>{

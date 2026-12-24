@@ -506,8 +506,8 @@ test("workspace fallbacks, sync-safe redetect, fallback usage.json, and vault di
   const binMsg = await checkBinary(plugin, "claude");
   assert.match(binMsg, /伴生模式/);
   await exportDiagnostics(plugin);
-  assert.ok(writtenFiles.has("Agent Deck/diagnostics-latest.json"), "mobile exportDiagnostics writes inside Vault");
-  assert.ok(notices.some((n) => n.includes("Agent Deck/diagnostics-latest.json")));
+  assert.ok(writtenFiles.has(".obsidian-mobile/plugins/agent-deck/diagnostics-latest.json"), "mobile exportDiagnostics writes inside plugin dir");
+  assert.ok(notices.some((n) => n.includes(".obsidian-mobile/plugins/agent-deck/diagnostics-latest.json")));
 });
 
 test("MemoryGraphView pointercancel unpins dragged node and two-finger pinch zooms", async () => {

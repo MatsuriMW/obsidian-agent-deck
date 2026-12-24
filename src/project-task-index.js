@@ -1,5 +1,5 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
-import { DEFAULT_PATHS, managedDataPaths, resolveDataPaths } from "./data-paths.js";
+import { DEFAULT_PATHS, legacyDataPaths, managedDataPaths, resolveDataPaths } from "./data-paths.js";
 import { isDelegatedSession } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
 import { sessionProjectResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
@@ -43,12 +43,21 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { t } from "./i18n.js";
 
-// Generated copies are not task owners. Planned tasks and done/ archives remain eligible.
+// Generated copies are not task owners. Planned tasks and done archives remain eligible.
 function generatedDirs(settings) {
   const current = resolveDataPaths(settings);
   const defaults = resolveDataPaths({ dataDir: current.root });
+  const skip = new Set([
+    current.tasksDir,
+    defaults.tasksDir,
+    DEFAULT_PATHS.tasksDir,
+    legacyDataPaths(current.root).tasksDir,
+    legacyDataPaths(current.root).doneDir,
+    legacyDataPaths(DEFAULT_PATHS.root).tasksDir,
+    legacyDataPaths(DEFAULT_PATHS.root).doneDir,
+  ]);
   const dirs = [DEFAULT_PATHS, defaults].flatMap(paths =>
-    managedDataPaths(paths).dirs.filter(dir => dir !== paths.tasksDir && dir !== paths.doneDir));
+    managedDataPaths(paths).dirs.filter(dir => !skip.has(dir)));
   return [...new Set([...dirs, current.memoryDir, current.sharedDir])];
 }
 const MAX_JOURNAL_SCAN = 60;
@@ -455,7 +464,9 @@ export class ProjectTaskIndex {
         candidates.add(file.path);
         linkedSeeds.add(file.path);
       }
-      if (file.path.startsWith(data.doneDir + "/") || file.path === data.doneArchive || file.path.startsWith(DEFAULT_PATHS.doneDir + "/")) candidates.add(file.path);
+      const legacyDone = legacyDataPaths(data.root).doneDir + "/";
+      const defaultLegacyDone = legacyDataPaths(DEFAULT_PATHS.root).doneDir + "/";
+      if (file.path === data.doneArchive || file.path === DEFAULT_PATHS.doneArchive || file.path.startsWith(legacyDone) || file.path.startsWith(defaultLegacyDone)) candidates.add(file.path);
     }
 
     // Expand 1-hop outgoing links/mirrors from explicitly associated notes (excludes generic recent journals)

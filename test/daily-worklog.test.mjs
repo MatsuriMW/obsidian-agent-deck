@@ -69,7 +69,7 @@ test("compose rewrites the article, drops comment markers and keeps a hand-writt
 test("update writes the model prose as the report body and sends no block ids", async () => {
   const at = new Date(2026, 11, 6, 18, 0).getTime();
   const source = "Journal/2026-12-06.md";
-  const destination = "Agent Deck/工作日志/2026-12-06.md";
+  const destination = "Agent Deck/归档/工作日志/2026-12-06.md";
   const annotated = diary.replace("核对订单", "核对订单 ^inline-id")
     .replace("发现两处异常", "发现两处异常 [[订单#^manual-anchor|订单记录]] ^ad-outcome");
   const vault = fakeVault(new Map([[source, annotated]]));
@@ -96,7 +96,7 @@ test("工作日志使用统一的多级目录，日记位置保持独立", async
   const vault = fakeVault(new Map([["Journal/2026-12-06.md", diary]]));
   const plugin = fakePlugin(vault, { dataDir: "资料/助理" });
   const report = await updateDailyWorklog(plugin, { day: "2026-12-06", runModel: async () => "日志" });
-  assert.equal(report.path, "资料/助理/工作日志/2026-12-06.md");
+  assert.equal(report.path, "资料/助理/归档/工作日志/2026-12-06.md");
   assert(!vault.folders.has("Agent Deck"));
 });
 
@@ -111,7 +111,7 @@ test("worklog day follows the opened daily note and ignores other notes", () => 
 
 test("an explicit day generates that day's report from that day's journal", async () => {
   const source = "Journal/2025-01-02.md";
-  const destination = "Agent Deck/工作日志/2025-01-02.md";
+  const destination = "Agent Deck/归档/工作日志/2025-01-02.md";
   const vault = fakeVault(new Map([[source, diary]]));
   const plugin = fakePlugin(vault);
   const prompts = [];
@@ -172,7 +172,7 @@ test("updateWorklog generates weekly and monthly reports using the user's journa
   };
 
   const weekly = await updateWorklog(plugin, { kind: "weekly", now, day: "2026_12_06", runModel });
-  assert.equal(weekly.path, "Agent Deck/工作日志/2026_W49.md");
+  assert.equal(weekly.path, "Agent Deck/归档/工作日志/2026_W49.md");
   const weeklyText = vault.files.get(weekly.path);
   assert.match(weeklyText, /# 工作周报 2026_W49/);
   assert.match(weeklyText, /\[\[Journal\/2026_12_01\]\] · \[\[Journal\/2026_12_05\]\]/);
@@ -183,7 +183,7 @@ test("updateWorklog generates weekly and monthly reports using the user's journa
   assert.doesNotMatch(prompts[0], /私密任务/);
 
   const monthly = await updateWorklog(plugin, { kind: "monthly", now, month: "2026-12", runModel });
-  assert.equal(monthly.path, "Agent Deck/工作日志/2026_12.md");
+  assert.equal(monthly.path, "Agent Deck/归档/工作日志/2026_12.md");
   const monthlyText = vault.files.get(monthly.path);
   assert.match(monthlyText, /# 工作月报 2026_12/);
   assert.match(prompts[1], /月报短文/);

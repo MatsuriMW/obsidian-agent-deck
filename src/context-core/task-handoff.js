@@ -2,7 +2,7 @@
 // and append-only `status: proposed` handoff proposal store.
 // Pure Node module: zero Obsidian / Electron / i18n dependencies.
 
-import { DEFAULT_PATHS, resolveDataPaths } from "../memory-store.js";
+import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths } from "../memory-store.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -615,47 +615,58 @@ export function proposeHandoff(
 }
 
 export function listHandoffProposals(vault, { taskRef = "", includeApplied = false, configDir = "" } = {}) {
-  const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
+  const currentPaths = resolveDataPaths(readPluginConfig(vault, { configDir }));
+  const proposalDirs = [...new Set([
+    currentPaths.handoffDir,
+    legacyDataPaths(currentPaths.root).handoffDir,
+  ].filter(Boolean))];
   const realVault = realPathSafe(vault);
-  const dir = path.join(realVault, ...proposalDir.split("/"));
-  const lst = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return [];
 
   const wantRef = String(taskRef || "").trim();
   const wantBlockId = /#\^([A-Za-z0-9-]+)$/.exec(wantRef)?.[1] || "";
   const out = [];
+  const seen = new Set();
 
-  for (const name of fs.readdirSync(dir)) {
-    if (!/\.md$/i.test(name)) continue;
-    const relPath = `${proposalDir}/${name}`;
-    try {
-      const raw = readVaultFileStrict(vault, relPath, { realVault });
-      const lines = raw.replace(/\r\n/g, "\n").split("\n");
-      const fmEnd = frontmatterEnd(lines);
-      const { meta } = parseFrontmatterBlock(lines);
-      const status = String(meta.status || "").trim().toLowerCase() || "proposed";
-      if (!includeApplied && status !== "proposed") continue;
-      const itemRef = String(meta.task_ref || "").trim();
-      if (wantRef) {
-        const refMatch = itemRef === wantRef || (wantBlockId && itemRef.includes(`#^${wantBlockId}`)) || itemRef.includes(wantRef);
-        if (!refMatch) continue;
-      }
-      const body = lines.slice(fmEnd).join("\n").trim();
-      out.push({
-        fileName: name,
-        relPath,
-        absPath: path.join(dir, name),
-        status,
-        taskRef: itemRef,
-        agent: String(meta.agent || "").trim(),
-        cwd: String(meta.cwd || "").trim(),
-        version: String(meta.version || "").trim(),
-        deliveryStatus: String(meta.delivery_status || "").trim(),
-        createdAt: String(meta.created_at || "").trim(),
-        body,
-        raw,
-      });
-    } catch { /* skip unreadable or symlinked proposal */ }
+  for (const proposalDir of proposalDirs) {
+    const dir = path.join(realVault, ...proposalDir.split("/"));
+    const lst = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) continue;
+
+    for (const name of fs.readdirSync(dir)) {
+      if (!/\.md$/i.test(name)) continue;
+      const relPath = `${proposalDir}/${name}`;
+      const normRel = normalizeRelPath(relPath);
+      if (seen.has(normRel)) continue;
+      seen.add(normRel);
+      try {
+        const raw = readVaultFileStrict(vault, relPath, { realVault });
+        const lines = raw.replace(/\r\n/g, "\n").split("\n");
+        const fmEnd = frontmatterEnd(lines);
+        const { meta } = parseFrontmatterBlock(lines);
+        const status = String(meta.status || "").trim().toLowerCase() || "proposed";
+        if (!includeApplied && status !== "proposed") continue;
+        const itemRef = String(meta.task_ref || "").trim();
+        if (wantRef) {
+          const refMatch = itemRef === wantRef || (wantBlockId && itemRef.includes(`#^${wantBlockId}`)) || itemRef.includes(wantRef);
+          if (!refMatch) continue;
+        }
+        const body = lines.slice(fmEnd).join("\n").trim();
+        out.push({
+          fileName: name,
+          relPath,
+          absPath: path.join(dir, name),
+          status,
+          taskRef: itemRef,
+          agent: String(meta.agent || "").trim(),
+          cwd: String(meta.cwd || "").trim(),
+          version: String(meta.version || "").trim(),
+          deliveryStatus: String(meta.delivery_status || "").trim(),
+          createdAt: String(meta.created_at || "").trim(),
+          body,
+          raw,
+        });
+      } catch { /* skip unreadable or symlinked proposal */ }
+    }
   }
 
   out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));

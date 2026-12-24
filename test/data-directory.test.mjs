@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { migrateDataDirectory } from "../src/data-directory.js";
+import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../src/data-directory.js";
 import { saveBackgroundAnswer } from "../src/background-output.js";
 import { normalizeLoadedSettings } from "../src/constants.js";
 import { Dreaming } from "../src/dream.js";
@@ -56,18 +56,18 @@ test("旧库保持原位，切换后两次刷新概览都不重建 Agent Deck，
   await plugin.dreaming.syncOverview();
   assert(nodes.has("Agent Deck/长期记忆.md"));
   add("Agent Deck/记忆.base", memoryBase("Agent Deck/记忆"));
-  add("Agent Deck/Answers/答复.md", "回答");
+  add("Agent Deck/归档/对话/答复.md", "回答");
   await migrateDataDirectory(plugin, root);
   plugin.settings = normalizeLoadedSettings(JSON.parse(JSON.stringify(plugin.settings))).settings;
   await plugin.dreaming.syncOverview();
   await plugin.dreaming.syncOverview();
   assert(!nodes.has("Agent Deck"));
-  for (const rel of ["长期记忆.md", "记忆/索引.md", "记忆/常驻画像.md", "Answers/答复.md"]) assert(nodes.has(root + "/" + rel), rel);
+  for (const rel of ["长期记忆.md", "记忆/索引.md", "记忆/常驻画像.md", "归档/对话/答复.md"]) assert(nodes.has(root + "/" + rel), rel);
   assert.equal(nodes.get(root + "/记忆.base").text, memoryBase(root + "/记忆"));
-  assert.equal(plugin.settings.doneArchivePath, root + "/done/已完成任务.md");
+  assert.equal(plugin.settings.doneArchivePath, root + "/归档/已完成任务.md");
   await migrateDataDirectory(plugin, "其他");
   assert.equal(plugin.dreaming.dir, "其他/记忆");
-  assert(nodes.has("其他/Answers/答复.md"));
+  assert(nodes.has("其他/归档/对话/答复.md"));
 });
 
 test("独立配置和冲突文件留在原位，其他文件迁移", async () => {
@@ -107,17 +107,17 @@ test("Context Core 读取统一目录，交接提案和回答只在显式交接�
   assert.equal(memoryDirOf(vault),path.join(vault,root,"记忆"));
   assert.equal(sharedMemoryDirOf(vault),path.join(vault,root,"共享记忆"));
   const proposal = proposeHandoff(vault,{taskRef:"demo",summary:"待审"});
-  assert(proposal.relPath.startsWith(root+"/交接/"));
+  assert(proposal.relPath.startsWith(root+"/流转/交接/"));
   assert.equal(listHandoffProposals(vault)[0].relPath,proposal.relPath);
-  put(root+"/Answers/回答.md","完整回答");
-  put(root+"/工作日志/一.md","工作日志");
-  put(root+"/Answers/私密.md","---\nprivate: true\n---\n正文");
-  for (const ref of [proposal.relPath,root+"/Answers/回答.md"]) {
+  put(root+"/归档/对话/回答.md","完整回答");
+  put(root+"/归档/工作日志/一.md","工作日志");
+  put(root+"/归档/对话/私密.md","---\nprivate: true\n---\n正文");
+  for (const ref of [proposal.relPath,root+"/归档/对话/回答.md"]) {
     assert(vaultRead(vault,ref).blockedGenerated);
     assert(vaultRead(vault,ref,{includeHandoff:true}).ok);
   }
-  assert(vaultRead(vault,root+"/工作日志/一.md",{includeHandoff:true}).blockedGenerated);
-  assert(vaultRead(vault,root+"/Answers/私密.md",{includeHandoff:true}).blockedPrivate);
+  assert(vaultRead(vault,root+"/归档/工作日志/一.md",{includeHandoff:true}).blockedGenerated);
+  assert(vaultRead(vault,root+"/归档/对话/私密.md",{includeHandoff:true}).blockedPrivate);
 });
 
 test("迁移失败时恢复旧配置、原文件和 Base 内容", async () => {
@@ -138,20 +138,20 @@ test("迁移失败时恢复旧配置、原文件和 Base 内容", async () => {
 
 test("切换后后台回答继续写入已迁移的文件，任务绑定和派发历史跟随", async () => {
   const { plugin, nodes, add } = fixture();
-  const job = plugin.jobs.demo = { id: "demo", name: "测试", path: "Agent Deck/任务/a.md", payloadPath: "Agent Deck/派发/a.md" };
+  const job = plugin.jobs.demo = { id: "demo", name: "测试", path: "Agent Deck/流转/任务/a.md", payloadPath: "Agent Deck/流转/派发/a.md" };
   plugin.settings.taskBoardFiles = { [job.path]: true };
   plugin.settings.taskBindings = { demo: { path: job.path } };
   add(job.path, "任务");
   add(job.payloadPath, "草稿");
   await saveBackgroundAnswer(plugin, job, { n: 1, said: "甲".repeat(1205) });
-  assert(job.backgroundFile?.includes("Agent Deck/Answers/"));
+  assert(job.backgroundFile?.includes("Agent Deck/归档/对话/"));
   await migrateDataDirectory(plugin, root);
-  assert(job.backgroundFile?.startsWith(root + "/Answers/"));
+  assert(job.backgroundFile?.startsWith(root + "/归档/对话/"));
   const link = await saveBackgroundAnswer(plugin, job, { n: 2, said: "乙".repeat(1205) });
-  assert(link.includes(root + "/Answers/"));
+  assert(link.includes(root + "/归档/对话/"));
   assert(link.includes("#第 2 轮"));
-  assert.equal(job.payloadPath, root + "/派发/a.md");
-  assert.equal(job.path, root + "/任务/a.md");
+  assert.equal(job.payloadPath, root + "/流转/派发/a.md");
+  assert.equal(job.path, root + "/流转/任务/a.md");
   assert(plugin.settings.taskBoardFiles[job.path]);
   assert.equal(plugin.settings.taskBindings.demo.path, job.path);
   assert(!nodes.has("Agent Deck"));
@@ -168,10 +168,10 @@ test("新建派发草稿、会话归档、欢迎页和工作台链接跟随设�
   const file = add("任务.md", "- TODO 测试 ^abc");
   const payload = await writeDelegationPayload({ plugin, payloadName: () => "测试.md" },
     { name: "测试", file, lines: [file.text], block: { start: 0, end: 0 }, prompt: "测试" }, "codex", { draft: true });
-  assert.equal(payload?.path, root + "/派发/测试.md");
-  assert.equal(findDraftLink(file.text.split("\n"), { start: 0, end: 1 }, plugin.settings), root + "/派发/测试");
+  assert.equal(payload?.path, root + "/流转/派发/测试.md");
+  assert.equal(findDraftLink(file.text.split("\n"), { start: 0, end: 1 }, plugin.settings), root + "/流转/派发/测试");
   const saved = await archiveConversation(plugin, { agent: "codex", sid: "test" }, { messages: [{ role: "user", text: "问题" }] });
-  assert(saved.path.startsWith(root + "/Conversations/"));
+  assert(saved.path.startsWith(root + "/归档/对话/"));
   assert(showcasePath("zh", plugin.settings).startsWith(root + "/"));
   assert(buildWorkbenchNote({ memoryDir: plugin.dreaming.dir }).includes(root + "/记忆.base"));
   assert(!nodes.has("Agent Deck"));
@@ -264,6 +264,7 @@ test("路径清单同时驱动迁移和生成文件隔离，独立目录的衍�
     assert(isGeneratedVaultFile(file, "", matchers).isGenerated, file);
   }
   assert(!isGeneratedVaultFile(root + "/手写.md", "", matchers).isGenerated);
+  assert(!isGeneratedVaultFile(root + "/归档/手写.md", "", matchers).isGenerated);
 });
 
 test("路径门禁拦截硬编码、模板、正则、拼接和绕过清单的路径，允许品牌文案和注释", async () => {
@@ -296,7 +297,7 @@ test("Windows 配置含 BOM、中文空格、重复分隔符和大写扩展名�
   assert.equal(plugin.settings.dataDir, root);
   assert.equal(plugin.dreaming.memoryPath, "独立/概览.MD");
   assert.equal(plugin.dreaming.paths.overview, "独立/概览.MD");
-  assert(proposeHandoff(vault, { taskRef: "windows", summary: "待审" }).relPath.startsWith(root + "/交接/"));
+  assert(proposeHandoff(vault, { taskRef: "windows", summary: "待审" }).relPath.startsWith(root + "/流转/交接/"));
   assert(!fs.existsSync(path.join(vault, "Agent Deck")));
 });
 
@@ -587,4 +588,54 @@ test("resolveDataPaths rejects unsafe Windows overrides, isDemoFile blocks backs
     },
   });
   assert.equal(attempts, 3);
+});
+
+test("consolidateDataLayout migrates legacy flat dirs into 3-bucket layout with 归档/ first, updates refs, and skips conflicts", async () => {
+  const { plugin, nodes, add } = fixture({ doneArchivePath: "Agent Deck/done/已完成任务.md" });
+  add("Agent Deck/done/已完成任务.md", "done-body");
+  add("Agent Deck/Answers/a1.md", "ans");
+  add("Agent Deck/Conversations/c1.md", "conv");
+  add("Agent Deck/工作日志/2026-12-06.md", "log");
+  add("Agent Deck/派发/d1.md", "draft");
+  add("Agent Deck/任务/t1.md", "task");
+  add("Agent Deck/交接/h1.md", "handoff");
+  add("Agent Deck/共享记忆/s1.md", "shared");
+  add("Agent Deck/归档/对话/a1.md", "keep-existing");
+  add("Agent Deck/Exports");
+  plugin.jobs.j1 = { path: "Agent Deck/任务/t1.md", payloadPath: "Agent Deck/派发/d1.md" };
+  plugin.settings.taskBoardFiles = { "Agent Deck/任务/t1.md": true };
+  plugin.settings.taskBindings = { j1: { path: "Agent Deck/任务/t1.md" } };
+
+  assert.equal(hasLegacyDataLayout(plugin.app, plugin.settings), true);
+  const { moved, conflicts } = await consolidateDataLayout(plugin);
+  assert.equal(moved, 6);
+  assert.deepEqual(conflicts, ["Agent Deck/Answers/a1.md"]);
+  assert.equal(plugin.settings.doneArchivePath, "Agent Deck/归档/已完成任务.md");
+  assert.equal(nodes.get("Agent Deck/归档/已完成任务.md").text, "done-body");
+  assert.equal(nodes.get("Agent Deck/归档/对话/c1.md").text, "conv");
+  assert.equal(nodes.get("Agent Deck/归档/对话/a1.md").text, "keep-existing");
+  assert.equal(nodes.get("Agent Deck/Answers/a1.md").text, "ans");
+  assert.equal(nodes.get("Agent Deck/归档/工作日志/2026-12-06.md").text, "log");
+  assert.equal(nodes.get("Agent Deck/流转/派发/d1.md").text, "draft");
+  assert.equal(nodes.get("Agent Deck/流转/任务/t1.md").text, "task");
+  assert.equal(nodes.get("Agent Deck/流转/交接/h1.md").text, "handoff");
+  assert.equal(nodes.get("Agent Deck/共享记忆/s1.md").text, "shared");
+  assert.equal(plugin.jobs.j1.path, "Agent Deck/流转/任务/t1.md");
+  assert.equal(plugin.jobs.j1.payloadPath, "Agent Deck/流转/派发/d1.md");
+  assert.equal(plugin.settings.taskBoardFiles["Agent Deck/流转/任务/t1.md"], true);
+  assert.equal(plugin.settings.taskBindings.j1.path, "Agent Deck/流转/任务/t1.md");
+  assert.equal(nodes.has("Agent Deck/Exports"), false);
+  assert.equal(nodes.has("Agent Deck/done"), false);
+});
+
+test("consolidateDataLayout rolls back moved files and pointers when saveSettings fails", async () => {
+  const { plugin, nodes, add } = fixture({ doneArchivePath: "Agent Deck/done/已完成任务.md" });
+  add("Agent Deck/done/已完成任务.md", "done-body");
+  add("Agent Deck/派发/d1.md", "draft");
+  plugin.saveSettings = async () => { throw new Error("disk full"); };
+  await assert.rejects(consolidateDataLayout(plugin), /disk full/);
+  assert.equal(plugin.settings.doneArchivePath, "Agent Deck/done/已完成任务.md");
+  assert.equal(nodes.get("Agent Deck/done/已完成任务.md").text, "done-body");
+  assert.equal(nodes.get("Agent Deck/派发/d1.md").text, "draft");
+  assert.equal(nodes.has("Agent Deck/归档"), false);
 });

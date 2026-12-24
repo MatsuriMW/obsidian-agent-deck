@@ -16,12 +16,12 @@
 - **关键词与 Obsidian Tasks**：支持大写/全小写状态词（含 `TODOFORAI`/`TODO4AI`）与 `- [ ]`/`[/]`/`[x]`/`[-]` 及 Tasks 单字符复选框（`IN_PROGRESS`→`DOING`、`ON_HOLD`→`WAITING`、`NON_TASK` 原位保留），手改关键词锁定自动状态同步；手改完成保留日期/重复规则与块号。
 - **日记定时派发**：`TODO [A/B/C] HH:mm @agent`（兼容 `[#A]`）按日记日期与本机时区落 `QUEUED` + 块号并执行，错过记 `PAUSED` + ⏰；依原块号回写，跳过私密/排除/围栏/已绑。
 - `Agent Deck/` 代表 `dataDir`。迁移保留独立路径、冲突原件及手改投影。升级打开示例保留手改，待续迁时不自动创建。
-- 「更多」生成日/周/月报到 `Agent Deck/工作日志/`。沿用日记命名，无注释，保留 `## 手写补充`，跳过私密、排除和切换目录前的过期结果。
+- 「更多」生成日/周/月报到 `Agent Deck/归档/工作日志/`。沿用日记命名，无注释，保留 `## 手写补充`，跳过私密、排除和切换目录前的过期结果。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/core/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
   - 日记仅写 `HH:mm`（不写日期），按 `dayCutoff` 分割：跨日延续会话保留起始日原条目并合并时段，当天 AI 区幂等补写 `- 📎 续聊 [[<起始日>#^<blockId>|<标题>]] · <span?> · <轮次?> · <Agent> <!-- ad-cont:<短会话号>:<hash> -->`（缺块号补 6 位永久块锚；起始日非 `DONE` 自动条目随客户端标题修订同步时，未手改的 `ad-cont:` 别名与签名同步刷新；今日渲染只读实时进度 `.ad-prog[data-continuation="1"]` 显示轮次/状态/步骤/token 且点击直达会话，手改保留，Dreaming 与螺旋跳过）；零点后新对话写入新一天。
-  - 后台回答按清理后正文计数：`<= 1200` 字直写子块；`> 1200` 字按会话合并追加至 `Agent Deck/Answers/YYYY-MM/YYYY-MM-DD-标题.md`（冲突补短码，`## 第 N 轮` 幂等追加不覆写前轮手改），子块写本地一句话结论 + `#第 N 轮` 双链（无追踪注释、不另调模型）。普通结论默认 `350` 字，与 `1200` 字独立。
+  - 后台回答按清理后正文计数：`<= 1200` 字直写子块；`> 1200` 字按会话合并追加至 `Agent Deck/归档/对话/YYYY-MM/YYYY-MM-DD-标题.md`（冲突补短码，`## 第 N 轮` 幂等追加不覆写前轮手改），子块写本地一句话结论 + `#第 N 轮` 双链（无追踪注释、不另调模型）。普通结论默认 `350` 字，与 `1200` 字独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
 - **AI 结论行格式与图标渲染（`src/ui/record-views/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（无 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
@@ -56,9 +56,9 @@
 - **整理日志与分组排序**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目保留），重复不叠加分区且缺末框安全恢复；支持 `journalTaskOrder`（`status`/`newest`/`oldest`）与 `journalGroupByProject`（各分区内插 `### <项目> <!-- ad-journal-project -->`，关闭后整理即移除）。
 - **写入职责与日界协同**：AI 写入由 Agent Deck 独占；与螺旋日程共存时以其作息为正本：`spiral-compat.js` / `scan-coordinator.js`（`readSpiralSchedule`/`handleDayCutoffChanged`）驱动 `UsageStore.cutoff`、笔记时间线、今日时间线与 Dashboard 口径，扫描中遇 `day-cutoff-changed` 排队补扫并清理旧分桶；`spiralUsageSnapshot` 附带 `shortSids` 越过 `autoLogState` 14 天窗还原跨日切片。
 - **跨文件同步与双向轻量镜像（`noteDispatchMirror` / `projectNoteAutoLink`）**：
-  - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/Answers/*.md`。
+  - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/归档/对话/*.md`。
   - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已有当天日记 `## 正在做` 幂等插 `- ![[笔记#^blockId]]`；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 直写日记不再挂镜像。
-- **日志路径与归档**：留空沿用核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删，冲突留源。
+- **日志路径与归档**：留空沿用核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/归档/已完成任务.md`）先写后删，冲突留源。
 - **跨笔记项目任务指挥台**：统一 `projectFolders`、`type: project` 笔记与会话项目，支持 `ALL_PROJECTS_ID = "__all__"` 跨非私密项目汇总，兼容 `A/B/C` 与 `P0–P3`/`[#A-C]`、`formatProjectTodoLine`、`replyToTask`，含 5 列/6 视图与 `seenSids` 去重（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
 
 ## 4. 持久化与口径

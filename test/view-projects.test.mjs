@@ -430,7 +430,7 @@ test("add folder dialog prevents duplicate registration and allows unlinking", (
     const target = dialog.projects[0];
     assert.ok(target);
     assert.equal(dialog.onSave(source, target), undefined);
-    assert.equal(p.settings.ui.sidebarProjects.version, 2);
+    assert.equal(p.settings.ui.sidebarProjects.version, 3);
     assert.ok(dialog.onSave(source, target));
     assert.ok(dialog.onSave(source));
     openAddProjectFolder(p, "");
@@ -438,8 +438,9 @@ test("add folder dialog prevents duplicate registration and allows unlinking", (
     dialog.onUnlink(dialog.links[0]);
     assert.deepEqual(p.settings.ui.sidebarProjects.journalLinks, []);
     assert.equal(dialog.onSave(source), undefined);
-    assert.equal(p.settings.ui.sidebarProjects.folders.length, 1);
-    assert.deepEqual(p.settings.projectFolders, { Alpha: primary });
+    assert.equal(p.settings.ui.sidebarProjects.folders.length, 0, "registers into projectFolders instead of duplicating sidebarProjects.folders");
+    assert.equal(Object.values(p.settings.projectFolders).includes(source.replace(/\\/g, "/")), true);
+    assert.equal(p.settings.projectFolders.Alpha, primary);
   } finally {
     ProjectInputModal.prototype.open = original;
     fs.rmdirSync(source);

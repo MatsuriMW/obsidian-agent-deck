@@ -168,6 +168,17 @@ export function readSidebarProjectDetail(key, folder, details = {}) {
   return findSidebarProjectDetailEntry(key, folder, details)?.[1] || null;
 }
 
+function isEmptyProjectDetail(detail) {
+  if (!detail || typeof detail !== "object") return true;
+  for (const val of Object.values(detail)) {
+    if (val == null || val === false || val === "") continue;
+    if (Array.isArray(val) && val.length === 0) continue;
+    if (typeof val === "object" && !Array.isArray(val) && Object.keys(val).length === 0) continue;
+    return false;
+  }
+  return true;
+}
+
 /** Write/update a sidebar project detail record under its canonical key, migrating any legacy alias key. */
 export function patchSidebarProjectDetail(details, key, folder, patch) {
   if (!details || typeof details !== "object") return null;
@@ -187,7 +198,7 @@ export function patchSidebarProjectDetail(details, key, folder, patch) {
       delete details[k];
     }
   }
-  if (next == null) {
+  if (next == null || isEmptyProjectDetail(next)) {
     delete details[canon];
     return null;
   }
@@ -210,11 +221,148 @@ export function isRestorableHiddenProject(key, detail, settings = null) {
 export function ensureSidebarProjects(settings) {
   const ui = settings.ui ||= {};
   const state = ui.sidebarProjects ||= {};
-  state.version = Math.max(2, state.version || 0);
+  state.version = Math.max(3, state.version || 0);
   state.folders ||= [];
   state.details ||= {};
   state.order ||= {};
   return state;
+}
+
+function uniqueProjectLabelForFolder(projectFolders, dir) {
+  const posix = dir.replace(/\\/g, "/").replace(/\/+$/, "");
+  const base = path.posix.basename(posix) || posix;
+  const parent = path.posix.basename(path.posix.dirname(posix));
+  const taken = new Set(Object.keys(projectFolders || {}).map((k) => k.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  if (parent && parent !== "/" && parent !== ".") {
+    const withParent = `${base} (${parent})`;
+    if (!taken.has(withParent.toLowerCase())) return withParent;
+  }
+  for (let i = 2; i < 1000; i++) {
+    const cand = `${base}-${i}`;
+    if (!taken.has(cand.toLowerCase())) return cand;
+  }
+  return base;
+}
+
+/**
+ * Consolidate legacy `sidebarProjects.folders` into `settings.projectFolders`,
+ * canonicalize detail/order keys, and prune dead temp tombstones and empty detail shells.
+ */
+export function hygieneProjectRegistry(settings) {
+  const empty = { changed: false, promoted: 0, prunedTombstones: 0, prunedEmptyDetails: 0, dedupedFolders: 0 };
+  if (!settings || typeof settings !== "object") return empty;
+  const hasSp = Boolean(settings.ui?.sidebarProjects && typeof settings.ui.sidebarProjects === "object");
+  const hasPf = Boolean(settings.projectFolders && typeof settings.projectFolders === "object");
+  if (!hasSp && !hasPf) return empty;
+
+  const before = JSON.stringify({
+    projectFolders: hasPf ? settings.projectFolders : null,
+    sidebarProjects: hasSp ? settings.ui.sidebarProjects : null,
+  });
+
+  let promoted = 0;
+  let prunedTombstones = 0;
+  let prunedEmptyDetails = 0;
+  let dedupedFolders = 0;
+
+  // 1. Normalize & deduplicate projectFolders
+  const nextPf = {};
+  const seenPfKeys = new Set();
+  for (const [rawName, rawDir] of Object.entries(hasPf ? settings.projectFolders : {})) {
+    const name = String(rawName || "").trim();
+    const dir = normalizeProjectFolder(rawDir);
+    if (!name || !dir) continue;
+    const pk = pathKey(dir);
+    if (!pk || seenPfKeys.has(pk)) {
+      dedupedFolders += 1;
+      continue;
+    }
+    seenPfKeys.add(pk);
+    nextPf[name] = dir;
+  }
+  if (hasPf || Object.keys(nextPf).length) settings.projectFolders = nextPf;
+
+  if (hasSp) {
+    const sp = settings.ui.sidebarProjects;
+    // 2. Canonicalize detail keys & merge alias entries before promotion/pruning
+    const rawDetails = sp.details && typeof sp.details === "object" ? sp.details : {};
+    const mergedDetails = {};
+    for (const [rawKey, rawVal] of Object.entries(rawDetails)) {
+      if (!rawVal || typeof rawVal !== "object") continue;
+      const canon = canonicalSidebarProjectKey(rawKey);
+      if (mergedDetails[canon]) mergedDetails[canon] = { ...mergedDetails[canon], ...rawVal };
+      else mergedDetails[canon] = { ...rawVal };
+    }
+
+    // 3. Promote visible manual sidebarProjects.folders into projectFolders and empty legacy list
+    const rawFolders = Array.isArray(sp.folders) ? sp.folders : [];
+    const keptFolders = [];
+    for (const rawDir of rawFolders) {
+      const dir = normalizeProjectFolder(rawDir);
+      if (!dir) { dedupedFolders += 1; continue; }
+      const pk = pathKey(dir);
+      const spKey = sidebarProjectKey({ cwd: dir });
+      const detail = readSidebarProjectDetail(spKey, { cwd: dir }, mergedDetails);
+      if (detail?.hidden) {
+        dedupedFolders += 1;
+        continue;
+      }
+      if (pk && !seenPfKeys.has(pk)) {
+        const label = uniqueProjectLabelForFolder(settings.projectFolders, dir);
+        (settings.projectFolders ||= {})[label] = dir;
+        seenPfKeys.add(pk);
+        promoted += 1;
+      } else {
+        dedupedFolders += 1;
+      }
+    }
+    sp.folders = keptFolders;
+
+    // 4. Prune dead temp tombstones and empty detail objects
+    const nextDetails = {};
+    for (const [key, detail] of Object.entries(mergedDetails)) {
+      if (detail?.hidden && !isRestorableHiddenProject(key, detail, settings)) {
+        prunedTombstones += 1;
+        continue;
+      }
+      if (isEmptyProjectDetail(detail)) {
+        prunedEmptyDetails += 1;
+        continue;
+      }
+      nextDetails[key] = detail;
+    }
+    sp.details = nextDetails;
+
+    // 5. Canonicalize & deduplicate manual ordering lists
+    if (sp.order && typeof sp.order === "object") {
+      for (const [group, list] of Object.entries(sp.order)) {
+        if (!Array.isArray(list)) { delete sp.order[group]; continue; }
+        const seen = new Set();
+        const nextList = [];
+        for (const rawKey of list) {
+          const canon = canonicalSidebarProjectKey(rawKey);
+          if (!canon || seen.has(canon)) continue;
+          seen.add(canon);
+          nextList.push(canon);
+        }
+        sp.order[group] = nextList;
+      }
+    }
+    sp.version = Math.max(3, Number(sp.version) || 0);
+  }
+
+  const after = JSON.stringify({
+    projectFolders: settings.projectFolders && typeof settings.projectFolders === "object" ? settings.projectFolders : null,
+    sidebarProjects: hasSp ? settings.ui.sidebarProjects : null,
+  });
+  return {
+    changed: after !== before,
+    promoted,
+    prunedTombstones,
+    prunedEmptyDetails,
+    dedupedFolders,
+  };
 }
 
 // Additional roots affect attribution only. Never add them to the dispatch registry.
@@ -558,16 +706,35 @@ export function resolveProjectNote(app, settings, { cwd = "", project = "", excl
   const regByCwd = cwd ? projectNameForFolder(settings, cwd) : "";
   const entries = projectFolderEntries(settings);
   const rawProj = String(project || "").trim();
-  const regByName = !regByCwd && rawProj
-    ? (entries.find((e) => e.name.toLowerCase() === rawProj.toLowerCase())?.name || "")
-    : "";
+  const matchedEntry = !regByCwd && rawProj
+    ? (entries.find((e) => e.name.toLowerCase() === rawProj.toLowerCase()) || null)
+    : null;
+  const regByName = matchedEntry?.name || "";
   const targetName = regByCwd || regByName || (registeredOnly ? "" : rawProj);
   if (!targetName) return null;
+
+  const isUsableNote = (dest) => {
+    if (!dest || dest.extension !== "md" || dest.path === excludePath) return false;
+    if (isPathExcluded(dest.path, settings?.delegate?.excludedDirs)) return false;
+    if (app?.metadataCache?.getFileCache?.(dest)?.frontmatter?.private === true) return false;
+    return true;
+  };
+
+  const boundCwd = normalizeProjectFolder(cwd || matchedEntry?.path || "");
+  const spDetails = settings?.ui?.sidebarProjects?.details;
+  if (spDetails && typeof spDetails === "object") {
+    const folderProbe = boundCwd ? { cwd: boundCwd, id: targetName } : { id: targetName };
+    const detail = readSidebarProjectDetail(sidebarProjectKey(folderProbe), folderProbe, spDetails);
+    const boundPath = String(detail?.notePath || "").replace(/\\/g, "/").trim();
+    if (boundPath) {
+      const boundDest = app?.vault?.getAbstractFileByPath?.(boundPath)
+        || app?.metadataCache?.getFirstLinkpathDest?.(boundPath.replace(/\.md$/i, ""), "");
+      if (isUsableNote(boundDest)) return boundDest;
+    }
+  }
+
   const dest = app?.metadataCache?.getFirstLinkpathDest?.(targetName, "");
-  if (!dest || dest.extension !== "md" || dest.path === excludePath) return null;
-  if (isPathExcluded(dest.path, settings?.delegate?.excludedDirs)) return null;
-  if (app?.metadataCache?.getFileCache?.(dest)?.frontmatter?.private === true) return null;
-  return dest;
+  return isUsableNote(dest) ? dest : null;
 }
 
 export function resolveRegisteredProjectNote(app, settings, opts = {}) {

@@ -13,7 +13,7 @@ export const MEMORY_DIR_DEFAULT = DEFAULT_PATHS.memoryDir;
 export const SHARED_MEMORY_DIR_DEFAULT = DEFAULT_PATHS.sharedDir;
 export { MEMORY_INDEX_FILE, MEMORY_LOG_FILE, MEMORY_RULES_FILE, MEMORY_PROFILE_FILE, MEMORY_PUBLISHED_FILE, MEMORY_BTW_FEED_FILE, MEMORY_ARCHIVE_SUBDIR };
 // Keep the existing storage boundary for Context Core and the CLI.
-export { DEFAULT_PATHS, resolveDataPaths, managedDataPaths, isDemoFile } from "./data-paths.js";
+export { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths, managedDataPaths, isDemoFile } from "./data-paths.js";
 export const MEMORY_RULES_TEMPLATE = [
   "# Dreaming 记忆提取规则",
   "",

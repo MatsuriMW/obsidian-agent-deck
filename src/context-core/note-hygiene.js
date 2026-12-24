@@ -2,7 +2,7 @@
 // and AI-generated log / generated-file filtering.
 // Pure Node leaf module: zero Obsidian / Electron / i18n dependencies.
 
-import { DEFAULT_PATHS, resolveDataPaths, managedDataPaths, isDemoFile } from "../memory-store.js";
+import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths, managedDataPaths, isDemoFile } from "../memory-store.js";
 import {
   BLOCK_ID_RE,
   LAYOUT_MARKER_LOOSE_RE,
@@ -240,7 +240,8 @@ const OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
 
 export function outputLinkKind(target, dataDir) {
   const low = normalizeRelPath(String(target || "").split("#")[0]).toLowerCase();
-  for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
+  const current = resolveDataPaths({ dataDir });
+  for (const paths of [DEFAULT_PATHS, current, legacyDataPaths(DEFAULT_PATHS.root), legacyDataPaths(current.root)]) {
     for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
       if (low.startsWith(paths[field].toLowerCase() + "/")) return field;
     }

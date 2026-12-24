@@ -1,5 +1,5 @@
 // Move only Agent Deck outputs. A user-selected parent may also contain unrelated notes.
-import { isDemoFile, managedDataPaths, memoryPaths, resolveDataPaths } from "./data-paths.js";
+import { isDemoFile, legacyDataPaths, managedDataPaths, memoryPaths, resolveDataPaths } from "./data-paths.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { normalizeDataDir, normalizeVaultPath, removeEmptyVaultDir } from "./infra/platform.js";
 import { isVaultFolder, vaultBasePath, vaultConfigDir, vaultEntry, vaultIgnoresCase } from "./host/host-bridge.js";
@@ -16,7 +16,7 @@ function migrationPaths(vault) {
   const key = path => insensitive ? normalizeVaultPath(path).toLowerCase() : normalizeVaultPath(path);
   const indexed = new Map();
   if (insensitive && !vault.getAbstractFileByPathInsensitive) {
-    for (const item of vault.getAllLoadedFiles?.() || vault.getFiles()) {
+    for (const item of vault.getAllLoadedFiles?.() || vault.getFiles?.() || []) {
       indexed.set(key(item.path), item.path);
     }
   }
@@ -244,4 +244,123 @@ async function cleanEmptyFolders(app, empty) {
     if (!basePath && vault.getAbstractFileByPath(dir)?.children?.length !== 0) continue;
     try { await removeEmptyVaultDir(basePath, dir, vault.adapter); } catch { /* non-empty on disk */ }
   }
+}
+
+function legacyLayoutMappings(legacy, dest) {
+  return [
+    { from: legacy.doneDir, to: dest.archiveDir },
+    { from: legacy.answersDir, to: dest.answersDir },
+    { from: legacy.conversationsDir, to: dest.conversationsDir },
+    { from: legacy.worklogDir, to: dest.worklogDir },
+    { from: legacy.exportsDir, to: dest.exportsDir },
+    { from: legacy.draftsDir, to: dest.draftsDir },
+    { from: legacy.tasksDir, to: dest.tasksDir },
+    { from: legacy.handoffDir, to: dest.handoffDir },
+  ];
+}
+
+/** Return true when `settings.dataDir` still holds files or default pointers using pre-3-bucket folders. */
+export function hasLegacyDataLayout(app, settings) {
+  const vault = app?.vault;
+  if (!vault || !settings) return false;
+  const dest = resolveDataPaths({ dataDir: settings.dataDir });
+  const legacy = legacyDataPaths(dest.root);
+  const { key: pathKey } = migrationPaths(vault);
+  const curDone = settings.doneArchivePath ? pathKey(settings.doneArchivePath) : "";
+  if (curDone === pathKey(legacy.doneArchive)) return true;
+  const prefixes = legacyLayoutMappings(legacy, dest).map((m) => pathKey(m.from) + "/");
+  return (vault.getFiles?.() || []).some((file) => {
+    const fk = pathKey(file.path);
+    return prefixes.some((pref) => fk.startsWith(pref));
+  });
+}
+
+/** Safely reorganize pre-3-bucket folders under `settings.dataDir` into `归档/` · `记忆/` · `流转/`. */
+export async function consolidateDataLayout(plugin) {
+  const { host, memory, delegation } = resolveKernelContext(plugin);
+  const { app, settings } = host;
+  const { dreaming } = memory;
+  const { vault } = app;
+  if (settings.dataMigration || dreaming?._suppressWatch || dreaming?.busy) {
+    throw new Error(t("请使用不同的目录并等待记忆整理结束"));
+  }
+  const { key: pathKey, existing } = migrationPaths(vault);
+  const dest = resolveDataPaths({ dataDir: settings.dataDir });
+  const legacy = legacyDataPaths(dest.root);
+  const mappings = legacyLayoutMappings(legacy, dest);
+  const changes = [];
+  const fixed = [];
+  const conflicts = [];
+  const moved = [];
+  const plan = [];
+
+  if (settings.doneArchivePath) {
+    const cur = pathKey(settings.doneArchivePath);
+    if (cur === pathKey(legacy.doneArchive)) changes.push([settings, "doneArchivePath", settings.doneArchivePath, existing(dest.doneArchive)]);
+    else fixed.push(cur);
+  }
+  if (settings.dream?.share?.dir) fixed.push(pathKey(settings.dream.share.dir));
+
+  for (const file of vault.getFiles?.() || []) {
+    const from = file.path;
+    const fromKey = pathKey(from);
+    if (fixed.some((p) => within(fromKey, p))) continue;
+    const map = mappings.find((m) => fromKey.startsWith(pathKey(m.from) + "/"));
+    if (!map) continue;
+    const rel = from.slice(map.from.length + 1);
+    const to = existing(map.to + "/" + rel);
+    if (pathKey(from) === pathKey(to)) continue;
+    if (vaultEntry(vault, to) || fixed.some((p) => within(pathKey(to), p))) conflicts.push(from);
+    else plan.push({ from, to });
+  }
+
+  const created = new Set();
+  const empty = new Set(mappings.map((m) => existing(m.from)).filter((d) => vaultEntry(vault, d)));
+  const rename = async (from, to, track = null) => {
+    const file = vault.getAbstractFileByPath(from);
+    if (!file || isVaultFolder(file)) throw new Error(from);
+    for (let p = parentOf(to); p.includes("/"); p = parentOf(p)) {
+      const node = vaultEntry(vault, p);
+      if (node && !isVaultFolder(node)) return false;
+    }
+    await ensureVaultFolder(app, parentOf(to), null, track);
+    if (vaultEntry(vault, to) || await vault.adapter?.exists?.(to)) return false;
+    if (app.fileManager?.renameFile) await app.fileManager.renameFile(file, to);
+    else await vault.rename(file, to);
+    return true;
+  };
+
+  if (dreaming) dreaming.busy = dreaming._suppressWatch = true;
+  try {
+    for (const item of plan) {
+      if (!await rename(item.from, item.to, created)) { conflicts.push(item.from); continue; }
+      moved.push(item);
+      for (let p = parentOf(item.from); within(pathKey(p), pathKey(dest.root)); p = parentOf(p)) {
+        if (pathKey(p) === pathKey(dest.root)) break;
+        empty.add(p);
+      }
+    }
+    collectMovedReferences(settings, delegation.jobs, moved, changes, pathKey);
+    const retained = new Set([...(settings.retainedDataFiles || []), ...conflicts]);
+    for (const { from } of moved) retained.delete(from);
+    if (conflicts.length || settings.retainedDataFiles) {
+      changes.push([settings, "retainedDataFiles", settings.retainedDataFiles, [...retained]]);
+    }
+    for (const [obj, key, , target] of changes) obj[key] = target;
+    await host.saveSettings({ strictRuntime: true });
+  } catch (error) {
+    for (const [obj, key, prev] of changes) obj[key] = prev;
+    for (const { from, to } of [...moved].reverse()) {
+      try { await rename(to, from); } catch { /* leave for manual recovery */ }
+    }
+    await cleanEmptyFolders(app, created);
+    throw error;
+  } finally {
+    if (dreaming) {
+      dreaming.busy = dreaming._suppressWatch = false;
+      dreaming.invalidateContextCache();
+    }
+  }
+  await cleanEmptyFolders(app, empty);
+  return { moved: moved.length, conflicts };
 }

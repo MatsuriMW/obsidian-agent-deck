@@ -1,4 +1,4 @@
-import { resolveDataPaths } from "../../data-paths.js";
+import { legacyDataPaths, resolveDataPaths } from "../../data-paths.js";
 import { isDelegatedSession, journalPath } from "../../constants.js";
 import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "../../analytics.js";
 import { compactStringDigest } from "../../infra/platform.js";
@@ -51,7 +51,12 @@ export class DashboardData {
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     for (const path of this.cache.keys()) if (!paths.has(path)) this.cache.delete(path);
-    const pages = vault.getMarkdownFiles().filter(f => !paths.has(f.path) && !f.path.startsWith(data.conversationsDir + "/") && !/^\d{4}[-_/]\d{2}[-_/]\d{2}$/.test(f.basename)).map(file => {
+    const legacy = legacyDataPaths(data.root);
+    const pages = vault.getMarkdownFiles().filter(f => !paths.has(f.path)
+      && !f.path.startsWith(data.conversationsDir + "/")
+      && !f.path.startsWith(legacy.conversationsDir + "/")
+      && !f.path.startsWith(legacy.answersDir + "/")
+      && !/^\d{4}[-_/]\d{2}[-_/]\d{2}$/.test(f.basename)).map(file => {
       const aliases = metadata.getFileCache(file)?.frontmatter?.aliases;
       return { path: file.path, name: file.basename, aliases: typeof aliases === "string" ? [aliases] : Array.isArray(aliases) ? aliases.filter(a => typeof a === "string") : [] };
     });

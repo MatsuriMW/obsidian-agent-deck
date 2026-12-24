@@ -1,7 +1,7 @@
 // Agent Deck — settings tab: Recording, Journal, Summary Models & UI Maintenance.
 
 import { resolveDataPaths } from "../../data-paths.js";
-import { migrateDataDirectory } from "../../data-directory.js";
+import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../../data-directory.js";
 import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, DEFAULTS, resolveRecordRules, journalPath, detectJournalFormat,
@@ -66,6 +66,23 @@ function renderJournalArchiveCard(tab, body, s, p) {
       }
     }, "ad-btn--compact");
   });
+  if (!s.dataMigration && hasLegacyDataLayout(tab.app, s)) {
+    tab.row(jr, t("整理为精简 3 目录"), t("把旧版子目录合并为 归档/（已完成任务与对话）、记忆/ 与 流转/，保留独立路径和冲突文件。"), (row) => {
+      const btn = tab.bigButton(row, t("一键整理"), async () => {
+        btn.disabled = true;
+        try {
+          const { moved, conflicts } = await consolidateDataLayout(p);
+          new Notice(t("目录已整理，迁移了 {n} 个文件", { n: moved }));
+          if (conflicts.length) new Notice(t("以下文件与目标路径冲突，已保留在原处：{paths}", { paths: conflicts.join("、") }), 0);
+          tab.display();
+        } catch (e) {
+          new Notice(t("未能切换数据目录：{error}", { error: e.message }), 10000);
+        } finally {
+          btn.disabled = false;
+        }
+      }, "ad-btn--compact");
+    });
+  }
   tab.rowToggle(jr, t("启用日记写入"), "", s.journalAutoWrite !== false, (v) => { s.journalAutoWrite = v; p.saveSettings(); });
   const det = detectJournalFormat(tab.app, s);
   tab.rowText(jr, t("日记目录"), t("当前：{folder}；今天：{path}", { folder: det.folder || t("库根目录"), source: det.folderSource, path: journalPath(tab.app, s) }), s.journalFolder || "", t("自动：{folder}", { folder: det.folder || t("库根目录") }), (v) => { s.journalFolder = v.trim(); p.saveSettings(); tab.display(); });

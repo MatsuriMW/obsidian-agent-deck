@@ -11,7 +11,8 @@ const { stripWinLongPrefix, isTempPath,
   normalizeProjectFolder, sameFolder, projectFolderEntries, projectKey,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
-  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject } = await import('../src/project-folders.js');
+  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject,
+  hygieneProjectRegistry, patchSidebarProjectDetail, resolveProjectNote, sidebarProjectKey } = await import('../src/project-folders.js');
 
 test("project folders", async () => {
 const home = os.homedir();
@@ -214,6 +215,68 @@ try {
   assert.ok(isTempPath('C:\\Users\\alice\\AppData\\Local\\Temp\\ad-tmp'));
   assert.ok(isTempPath('C:\\Windows\\Temp\\ad-tmp'));
   assert.equal(isTempPath('C:\\work\\repo'), false);
+
+  // Unified project registry hygiene, empty-detail cleanup & bound notePath precedence
+  {
+    const rootDir = '/Users/example/work/ad-hyg';
+    const dirProj = normalizeProjectFolder(path.join(rootDir, 'demo-proj'));
+    const dirManual = normalizeProjectFolder(path.join(rootDir, 'manual-proj'));
+    const dirHidden = normalizeProjectFolder(path.join(rootDir, 'hidden-proj'));
+    const dirDup = normalizeProjectFolder(path.join(rootDir, 'dup-proj'));
+    const settings = {
+      projectFolders: {
+        'demo-proj': dirProj,
+        'dup-a': dirDup,
+        'dup-b': dirDup + '/',
+      },
+      ui: {
+        sidebarProjects: {
+          version: 2,
+          folders: [dirProj, dirManual, dirHidden],
+          details: {
+            [`path:${dirHidden}`]: { hidden: 'hidden-proj' },
+            [`path:${dirManual}`]: { priority: '' },
+            'path:/private/tmp/ad-dead-tombstone': { hidden: 'ad-dead-tombstone' },
+            'path:/private/var/folders/xx/yy/T/ad-relay-e2e-123/wt': { hidden: 'wt' },
+          },
+          order: { 7: [`path:${dirProj}`, `path:${dirProj}/`] },
+        },
+      },
+    };
+    const first = hygieneProjectRegistry(settings);
+    assert.equal(first.changed, true);
+    assert.equal(first.promoted, 1);
+    assert.equal(first.prunedTombstones, 2);
+    assert.equal(first.prunedEmptyDetails, 1);
+    assert.equal(settings.ui.sidebarProjects.version, 3);
+    assert.deepEqual(settings.ui.sidebarProjects.folders, []);
+    assert.equal(settings.projectFolders['manual-proj'], dirManual);
+    assert.equal(Object.values(settings.projectFolders).filter((p) => p === dirDup).length, 1);
+    assert.equal(Boolean(settings.ui.sidebarProjects.details[`path:${dirHidden}`]?.hidden), true, 'non-temp hidden project stays hidden');
+    assert.equal(settings.ui.sidebarProjects.details['path:/private/tmp/ad-dead-tombstone'], undefined);
+    assert.equal(settings.ui.sidebarProjects.details[`path:${dirManual}`], undefined);
+    assert.equal(settings.ui.sidebarProjects.order[7].length, 1);
+    assert.equal(hygieneProjectRegistry(settings).changed, false, 'hygieneProjectRegistry is idempotent');
+
+    const det = {};
+    patchSidebarProjectDetail(det, sidebarProjectKey({ cwd: dirProj }), { cwd: dirProj }, { priority: '' });
+    assert.deepEqual(det, {}, 'patchSidebarProjectDetail removes empty detail objects');
+
+    const boundNote = { path: 'Agent Deck.md', extension: 'md' };
+    const slugNote = { path: 'agent-deck.md', extension: 'md' };
+    const fakeApp = {
+      vault: { getAbstractFileByPath: (p) => (p === 'Agent Deck.md' ? boundNote : p === 'agent-deck.md' ? slugNote : null) },
+      metadataCache: {
+        getFirstLinkpathDest: (name) => (name === 'agent-deck' ? slugNote : name === 'Agent Deck' ? boundNote : null),
+        getFileCache: () => ({ frontmatter: {} }),
+      },
+    };
+    const noteSettings = {
+      projectFolders: { 'agent-deck': dirProj },
+      ui: { sidebarProjects: { details: { [sidebarProjectKey({ cwd: dirProj })]: { notePath: 'Agent Deck.md' } } } },
+    };
+    assert.equal(resolveProjectNote(fakeApp, noteSettings, { cwd: dirProj, project: 'agent-deck' })?.path, 'Agent Deck.md');
+  }
 
   console.log('PASS project folders: normalize, register, rename, link/path/title resolution, dispatch folder precedence');
 } finally {
