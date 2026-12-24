@@ -45,6 +45,9 @@ export class JournalSetupModal extends Modal {
     this._headings = [];
     this._hasAiToken = false;
     this._headingsReq = 0;
+    this._openedWithExistingNote = this.noteExists();
+    this._createRef = null;
+    this._openRef = null;
 
     const basePolicy = initialPolicy || resolveKernelContext(plugin).journal?.getJournalPolicy?.() || {};
     this.state = normalizeJournalPolicy(basePolicy);
@@ -57,16 +60,32 @@ export class JournalSetupModal extends Modal {
 
   onOpen() {
     this.modalEl?.addClass?.("ad-modal", "ad-jsetup");
+    if (!this._openedWithExistingNote && this.targetPath) {
+      const closeIfTargetReady = (file) => {
+        if (this._settled || file?.path !== this.targetPath) return;
+        this.settle({ saved: false, dismissed: false, createdExternally: true });
+      };
+      this._createRef = this.app?.vault?.on?.("create", closeIfTargetReady) || null;
+      this._openRef = this.app?.workspace?.on?.("file-open", closeIfTargetReady) || null;
+    }
     this.render();
     this.refreshTemplateHints();
   }
 
   onClose() {
+    if (this._createRef) {
+      this.app?.vault?.offref?.(this._createRef);
+      this._createRef = null;
+    }
+    if (this._openRef) {
+      this.app?.workspace?.offref?.(this._openRef);
+      this._openRef = null;
+    }
     this.contentEl.empty();
     if (!this._settled) {
       this._settled = true;
       const shared = getSharedJournalPromptState(this.app);
-      if (this.day && !this.noteExists()) shared.dismissedDay = this.day;
+      if (this.day && !this._openedWithExistingNote && !this.noteExists()) shared.dismissedDay = this.day;
       this.onResolve?.({ saved: false, dismissed: true });
     }
   }

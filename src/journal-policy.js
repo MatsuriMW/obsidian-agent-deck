@@ -111,6 +111,15 @@ export function detectObsidianDailyTemplate(app) {
   return tplPath;
 }
 
+export function shouldAskBeforeCreatingJournal(app) {
+  if (!app) return false;
+  if (detectObsidianDailyTemplate(app)) return true;
+  const plugins = app.plugins?.plugins || {};
+  const enabled = app.plugins?.enabledPlugins;
+  const hasActive = (id) => Boolean(plugins[id] || (typeof enabled?.has === "function" ? enabled.has(id) : false));
+  return hasActive("templater-obsidian") || hasActive("nautilus-spiral");
+}
+
 export function resolveVaultTemplateFile(app, tplPath) {
   const p = String(tplPath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!p || !app?.vault) return null;

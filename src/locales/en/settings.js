@@ -989,4 +989,6 @@ export default {
   "不写入日记": "Do not add",
   "普通派发保存快照文件": "Save payload snapshot on normal dispatch",
   "默认仅在写草稿或上下文超过 12000 字时生成派发文件；开启后每次派发都会留存一份完整载荷": "By default snapshots are created only for drafts or prompts over 12,000 chars; enable to save a file for every dispatch",
+  "自动保持日记分区整齐": "Keep journal sections tidy automatically",
+  "AI 记录写入或完成时自动归位到正在做 / 还要做 / 已完成；你正在分区里编辑时不打扰": "Move AI records into In progress / To do / Completed as they are written or finished; skipped while you are editing inside the sections",
 };

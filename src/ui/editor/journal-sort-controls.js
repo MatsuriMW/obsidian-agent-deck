@@ -7,12 +7,16 @@ import { openAddProjectFolder } from "../modals/project-folder-modal.js";
 import { journalPath, isDailyJournalPath } from "../../constants.js";
 import { splitFrontMatterLines } from "../../journal-policy.js";
 import { LAYOUT_MARKER_EXACT_RE } from "../../core/outline.js";
+import * as J from "../../journal.js";
 import { setLucide } from "../icons.js";
 import { refreshEffect } from "./editor-refresh.js";
 import { KERNEL_EVENTS } from "../../kernel/event-bus.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { t } from "../../i18n.js";
 import { patchAttr } from "../../core/ui-reactive.js";
+import { planJournal } from "../../organize-journal.js";
+import { configuredJournalLayout } from "../../journal-layout.js";
+import { blockSessionMap } from "../../ai-records.js";
 
 const ORDER_OPTIONS = [
   { value: "status", label: () => t("排序: 按状态排序"), menuLabel: () => t("默认排序（状态和对话轮数）") },
@@ -20,9 +24,55 @@ const ORDER_OPTIONS = [
   { value: "oldest", label: () => t("排序: 时间正序"), menuLabel: () => t("时间从旧到新") },
 ];
 
+export function countDoneAiTasks(text, { layout, tracked, archived, taskStatuses } = {}) {
+  const src = String(text || "");
+  if (!src) return 0;
+  try {
+    const plan = planJournal(src, { layout, tracked, archived, taskStatuses });
+    return (plan.done || []).filter((entry) => entry.ai).length;
+  } catch {
+    return 0;
+  }
+}
+
+function hasAiRecordSignals(text) {
+  const src = String(text || "");
+  if (!src) return false;
+  return src.includes("🤖") || J.RECORD_LINE_RE.test(src) || J.isGeneratedOutputLine(src);
+}
+
 export function mountJournalSortControls(host, plugin, file = undefined, { compact = false } = {}) {
   const ctx = resolveKernelContext(plugin);
   const settings = () => ctx.host.settings;
+  const tidy = file && !compact ? host.createEl("button", {
+    cls: "ad-btn ad-btn--xs ad-journal-sort__tidy",
+    attr: { type: "button", title: `${t("整理日志版面")} (Ctrl+Alt+L)` },
+  }) : null;
+  if (tidy) {
+    setLucide(tidy.createSpan({ cls: "ad-journal-bar__ico" }), "layout-list");
+    tidy.createSpan({ cls: "ad-journal-sort__label", text: t("整理版面") });
+    tidy.onclick = async () => {
+      tidy.disabled = true;
+      try { await ctx.journal.organizeJournal(file); }
+      catch (e) { ctx.host.notice(e.message); }
+      finally { tidy.disabled = false; }
+    };
+  }
+  const archive = file && !compact ? host.createEl("button", {
+    cls: "ad-btn ad-btn--xs ad-journal-sort__archive",
+    attr: { type: "button", title: t("把已完成的 AI 任务移进归档笔记") },
+  }) : null;
+  if (archive) {
+    archive.hidden = true;
+    setLucide(archive.createSpan({ cls: "ad-journal-bar__ico" }), "archive");
+    archive._label = archive.createSpan({ cls: "ad-journal-sort__label" });
+    archive.onclick = async (event) => {
+      archive.disabled = true;
+      try { await ctx.journal.archiveCompletedJournal(file, { direct: !event?.shiftKey }); }
+      catch (e) { ctx.host.notice(e.message); }
+      finally { archive.disabled = false; }
+    };
+  }
   const order = host.createEl("button", {
     cls: "ad-btn ad-btn--xs ad-journal-sort__order",
     attr: {
@@ -46,9 +96,84 @@ export function mountJournalSortControls(host, plugin, file = undefined, { compa
   setLucide(group.createSpan({ cls: "ad-journal-bar__ico" }), "folder-tree");
   group.createSpan({ cls: "ad-journal-sort__label", text: compact ? t("按项目") : t("按项目分组") });
   const pending = file && host.createSpan({ cls: "ad-journal-sort__pending" });
+  const sourceHint = file && !compact ? host.createDiv({ cls: "ad-journal-sort__hint" }) : null;
+  if (sourceHint) sourceHint.hidden = true;
   let lastItems = "";
+  let pendingExpanded = false;
   let day;
+  const refreshSourceHint = (text) => {
+    if (!sourceHint) return;
+    const view = ctx.host.viewForPath?.(file.path);
+    const state = view?.getState?.();
+    const isSourceMode = view?.getMode?.() === "source" && state?.source === true;
+    const dismissed = settings()?.ui?.dismissedSourceModeHint === true;
+    const show = Boolean(isSourceMode && !dismissed && hasAiRecordSignals(text));
+    sourceHint.hidden = !show;
+    if (!show || sourceHint._built) return;
+    sourceHint._built = true;
+    const switchBtn = sourceHint.createEl("button", {
+      cls: "ad-btn ad-btn--xs ad-journal-sort__hint-btn",
+      text: t("当前为源码模式，点此切到实时预览"),
+      attr: { type: "button" },
+    });
+    switchBtn.onclick = () => {
+      const v = ctx.host.viewForPath?.(file.path);
+      const vs = v?.leaf?.getViewState?.();
+      if (vs && v?.leaf?.setViewState) {
+        v.leaf.setViewState({ ...vs, state: { ...(vs.state || {}), mode: "source", source: false } });
+      }
+      sourceHint.hidden = true;
+    };
+    const closeBtn = sourceHint.createEl("button", {
+      cls: "ad-btn ad-btn--xs ad-journal-sort__hint-dismiss",
+      text: "×",
+      attr: { type: "button", "aria-label": t("关闭提示"), title: t("关闭提示") },
+    });
+    closeBtn.onclick = () => {
+      (settings().ui ||= {}).dismissedSourceModeHint = true;
+      ctx.host.saveSettings?.()?.catch?.(() => {});
+      sourceHint.hidden = true;
+    };
+  };
+  const refreshArchive = () => {
+    if (!archive && !sourceHint) return;
+    const view = ctx.host.viewForPath?.(file.path);
+    const liveText = view?.editor?.getValue?.();
+    const applyText = (text) => {
+      if (archive) {
+        const tracked = file?.path ? blockSessionMap(plugin, { filePath: file.path, excludeSkipped: true, includeUnboundBlock: true }) : new Map();
+        const archived = ctx.journal.autoLog?.archived?.() || new Set();
+        const doneCount = countDoneAiTasks(text, { layout: configuredJournalLayout(settings()), tracked, archived });
+        archive.hidden = doneCount <= 0;
+        if (doneCount > 0) archive._label.textContent = t("归档已完成 ({n})", { n: doneCount });
+      }
+      refreshSourceHint(text);
+    };
+    if (typeof liveText === "string") { applyText(liveText); return; }
+    if (file?.path && typeof ctx.host.readNote === "function") {
+      Promise.resolve(ctx.host.readNote(file.path)).then(applyText).catch(() => {});
+    }
+  };
+  const renderPending = (items) => {
+    pending.empty();
+    if (!items.length) return;
+    const toggle = pending.createEl("button", {
+      cls: "ad-btn ad-btn--xs ad-journal-sort__pending-toggle",
+      text: pendingExpanded ? t("收起未登记项目 ▴") : t("发现 {n} 个项目 ▾", { n: items.length }),
+      attr: { type: "button", "aria-expanded": String(pendingExpanded), title: t("尚未添加的项目文件夹") },
+    });
+    toggle.onclick = () => {
+      pendingExpanded = !pendingExpanded;
+      renderPending(items);
+    };
+    if (!pendingExpanded) return;
+    for (const { name, cwd } of items) {
+      const button = pending.createEl("button", { cls: "ad-btn ad-btn--xs ad-journal-sort__add", text: "+ " + name, attr: { type: "button", title: cwd } });
+      button.onclick = () => openAddProjectFolder(plugin, cwd, refresh);
+    }
+  };
   const refresh = () => {
+    refreshArchive();
     if (!pending) return;
     const days = ctx.tracking.store?.days || {};
     if (!day || journalPath(ctx.host.app, settings(), day) !== file.path)
@@ -57,13 +182,7 @@ export function mountJournalSortControls(host, plugin, file = undefined, { compa
     const signature = JSON.stringify(items);
     if (lastItems === signature) return;
     lastItems = signature;
-    pending.empty();
-    if (!items.length) return;
-    pending.createSpan({ cls: "ad-muted ad-journal-sort__pending-label", text: t("尚未添加的项目文件夹") });
-    for (const { name, cwd } of items) {
-      const button = pending.createEl("button", { cls: "ad-btn ad-btn--xs ad-journal-sort__add", text: "+ " + name, attr: { type: "button", title: cwd } });
-      button.onclick = () => openAddProjectFolder(plugin, cwd, refresh);
-    }
+    renderPending(items);
   };
   const sync = () => {
     refresh();
@@ -112,7 +231,16 @@ export function mountJournalSortControls(host, plugin, file = undefined, { compa
     return apply();
   };
   const offScan = file && ctx.bus?.on(KERNEL_EVENTS.SCAN_COMPLETED, refresh);
-  return () => { off?.(); offScan?.(); };
+  const modifyRef = file && !compact ? ctx.host.app?.vault?.on?.("modify", (f) => {
+    if (f?.path === file.path) refreshArchive();
+  }) : null;
+  const layoutRef = file && !compact ? ctx.host.app?.workspace?.on?.("layout-change", refreshArchive) : null;
+  return () => {
+    off?.();
+    offScan?.();
+    if (modifyRef) ctx.host.app?.vault?.offref?.(modifyRef);
+    if (layoutRef) ctx.host.app?.workspace?.offref?.(layoutRef);
+  };
 }
 
 export function firstJournalLine(lines) {

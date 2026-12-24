@@ -16,7 +16,7 @@ import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journa
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import * as J from "./journal.js";
 import { reconcileChildExecutions } from "./journal-child-executions.js";
-import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
+import { resolveJournalInitialContent, normalizeJournalPolicy, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
 import {
   canWriteSession,
@@ -279,9 +279,21 @@ export class AutoLog {
     });
   }
 
+  // 托管分区内的 AI 记录默认自动归位；用户正在分区里打字时不搬动，交给「整理版面」兜底。
+  cursorInLayout(filePath, text) {
+    const editor = resolveKernelContext(this.p).host.viewForPath?.(filePath)?.editor;
+    if (!editor?.hasFocus?.()) return false;
+    const sections = Object.values(readJournalLayout(text)?.sections || {});
+    if (!sections.length) return false;
+    const line = editor.getCursor().line;
+    return line >= Math.min(...sections.map((s) => s.start)) - 2 && line <= Math.max(...sections.map((s) => s.end));
+  }
+
   applyConfiguredOrdering(text, filePath = "", { keepIds = null } = {}) {
     const ordering = this.buildOrdering(filePath);
-    if (!isCustomOrdering(ordering) || !readJournalLayout(text)) return text;
+    const custom = isCustomOrdering(ordering);
+    if ((!custom && this.cfg.journalAutoTidy === false) || !readJournalLayout(text)) return text;
+    if (!custom && this.cursorInLayout(filePath, text)) return text;
     const tracked = blockSessionMap(this.p, { filePath, excludeSkipped: true, includeUnboundBlock: true });
     const turns = new Map(Object.entries(this.cfg.archiveTaskTurns || {}));
     for (const [sid, meta] of this.usage?.meta || []) turns.set(sid, Math.max(meta?.turns || 0, meta?.rounds?.length || 0));
@@ -529,9 +541,16 @@ export class AutoLog {
       const rows = this.usage.summary(day)?.list?.filter(x => canWriteSession(this.usage, x.sid));
       if (!rows?.length) return report;
       let file = this.journalFile(day);
+      if (file && this.cfg.ui?.deferJournalSetupPrompt) {
+        delete this.cfg.ui.deferJournalSetupPrompt;
+        this.p.saveSettings?.().catch?.(() => {});
+      }
       if (!file) {
         if (typeof this.p.getJournalPolicy === "function") {
           let policy = this.p.getJournalPolicy();
+          if (!policy.configured && !manual && this.cfg.ui?.deferJournalSetupPrompt === true && shouldAskBeforeCreatingJournal(this.p.app)) {
+            return report;
+          }
           if (!policy.configured && typeof this.p.promptJournalPolicyIfNeeded === "function") {
             const res = await this.p.promptJournalPolicyIfNeeded({
               day,

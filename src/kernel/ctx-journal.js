@@ -22,7 +22,7 @@ export function createJournalContext(plugin) {
     repairJournalMarkers: (file, base, opts) => journalActions.repairJournalMarkers(plugin, file, base, opts),
     logNowWithMarkerGuard: (options) => journalActions.logNowWithMarkerGuard(plugin, options),
     brokenJournals: () => journalActions.brokenJournals(plugin),
-    archiveCompletedJournal: () => journalActions.archiveCompletedJournal(plugin),
+    archiveCompletedJournal: (file, opts) => journalActions.archiveCompletedJournal(plugin, file, opts),
     markDoneAndArchive: (editor, view) => journalActions.markDoneAndArchive(plugin, editor, view),
     archiveJournalTo: (file, base, plan, target) => journalActions.archiveJournalTo(plugin, file, base, plan, target),
     jumpRunningProject: () => journalActions.jumpRunningProject(plugin),

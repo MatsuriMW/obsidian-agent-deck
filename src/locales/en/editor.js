@@ -73,4 +73,8 @@ export default {
   "回复": "Reply",
   "回复这一问并继续下一轮": "Reply to this question and continue to the next round",
   "发送下一轮追问": "Send next follow-up",
+  "整理版面": "Tidy",
+  "把已完成的 AI 任务移进归档笔记": "Move completed AI tasks to the archive note",
+  "归档已完成 ({n})": "Archive done ({n})",
+  "当前为源码模式，点此切到实时预览": "In Source Mode — click to switch to Live Preview",
 };

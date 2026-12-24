@@ -445,6 +445,8 @@
     }
   }
 
+  & button.ad-btn.ad-journal-sort__tidy,
+  & button.ad-btn.ad-journal-sort__archive,
   & button.ad-btn.ad-journal-sort__order,
   & button.ad-btn.ad-journal-sort__group {
     box-sizing: border-box;
@@ -473,6 +475,16 @@
         color: var(--ad-ink);
       }
     }
+  }
+
+  & button.ad-btn.ad-journal-sort__tidy,
+  & button.ad-btn.ad-journal-sort__archive {
+    flex: 0 0 auto;
+    padding: 0 8px;
+  }
+
+  & button.ad-btn.ad-journal-sort__archive[hidden] {
+    display: none;
   }
 
   & button.ad-btn.ad-journal-sort__order {
@@ -521,4 +533,26 @@
       text-align: left;
     }
   }
+}
+
+@container ad-sidebar (max-width: 340px) {
+  .ad-journal-bar {
+    & button.ad-btn.ad-journal-sort__order,
+    & button.ad-btn.ad-journal-sort__group {
+      padding: 0 6px;
+      font-size: 11px;
+    }
+  }
+}
+
+.ad-notice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ad-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
