@@ -38,6 +38,7 @@
 
 按任务匹配，无需用户点名。只加载命中的流程，全面审查才依次使用全部五项。客户端不支持 Skill 或未发现时，直接读取对应链接的 `SKILL.md` 并执行。缺少可选辅助工具时按仓库规范和测试继续，说明缺口。
 
+- 施工交付默认闭环（可修可复测，区别于以下 5 项只读审查） → [验证闭环](.agents/skills/verify/SKILL.md)
 - 模块职责、分层与抽象 → [架构审查](.agents/skills/architecture-audit/SKILL.md)
 - 已知缺陷、相同根因的其他入口 → [同类排查](.agents/skills/bug-sweep/SKILL.md)
 - 笔记写回、迁移、隐私和共享 → [数据安全](.agents/skills/data-safety/SKILL.md)
@@ -49,13 +50,13 @@
 ## 验证、安装与交接
 
 - 修复先在根因层写失败回归，再验证正常入口。测试直接 `import` 或用 `test/helpers/load-plugin.mjs`，禁 `node:vm`、源码切片和正则截断导入。所有 `test/*.test.mjs` 在 `scripts/run-tests.mjs` 注册。
-- 先跑相关测试，再执行标准门禁。完整输出按步骤写入仓库外的临时日志，保留退出码。成功只读摘要，失败先定位失败用例、首个错误及相关堆栈，按需展开。不要把全量日志、凭证或私密正文贴进对话。列出失败、跳过和未跑项。
+- 先跑 [验证闭环](.agents/skills/verify/SKILL.md)：内循环用 `npm run verify:fast`，交卷前用 `npm run verify:full`（`lint` 已内嵌 `lint:design`；Swift 改动自动前置合成脚本；日志写仓外临时目录并输出 `main.js`/`styles.css` 预算余量）。排查时可单跑底层命令：
 
 ```sh
-npm run lint && npm run verify:models && npm run build && npm test && npm run eval && npm run check:deploy && git diff --check
+npm run lint && npm run verify:models && npm run build && npm test && npm run eval && npm run check:deploy && git diff --no-ext-diff --check
 ```
 
-- 有暂存改动加 `git diff --cached --check`。改 Swift 加 `swiftc -typecheck src/menubar.swift` 和 `swiftlint lint src/menubar.swift`。
+- 有暂存改动加 `git diff --cached --no-ext-diff --check`。改 Swift 前先跑 `node scripts/sync-menubar-swift.mjs`，再跑 `swiftc -typecheck src/menubar.swift` 和 `swiftlint lint src/menubar.swift`。
 - 安装、操作正式库、提交和发布须有对应授权。安装用 `npm run install:plugin -- <Vault路径>`，重载用 `obsidian vault=<Vault名> plugin:reload id=agent-deck`。未经确认不改发布版本或打标签。
 - AI 施工走单一主题、结构完整的 PR：常规改动建分支提 PR（`gh pr create`），未过本地门禁前加 `--draft`，全绿后再 `gh pr ready`；PR 正文写清范围与实测命令。大迭代或体验驱动改造先定完整设计，在同一功能分支打磨、收口旧路径并做真实体验验证后再提 PR，不为凑小 diff 抄近路打补丁或合入半成品。收到 `review-loop` 有效意见后在同分支补 commit 复审，不采纳项简要说明原因；未经明确授权禁直推 `main` 或自合并。
 - 同步受影响的 Spec 和交接文档，注明实测平台和未测空白，单平台结果不外推。

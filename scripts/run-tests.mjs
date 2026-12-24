@@ -22,6 +22,7 @@ export const nodeTestBatches = [
     "path-layer-properties.test.mjs",
     "platform-and-bridge.test.mjs",
     "security-audit.test.mjs",
+    "verify-loop.test.mjs",
     "windows-compat.test.mjs",
   ],
   // Batch 2: pure domain, memory, MCP, storage, and journal suites

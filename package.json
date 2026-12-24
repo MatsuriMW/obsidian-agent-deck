@@ -16,6 +16,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "verify:models": "node scripts/verify-models.mjs",
     "lint": "npm run lint:eslint && npm run lint:arch && npm run typecheck",
+    "verify:fast": "node scripts/verify-loop.mjs --mode fast",
+    "verify:full": "node scripts/verify-loop.mjs --mode full",
     "check:dead": "npx --yes knip --no-exit-code",
     "lint:sonar": "sonar-scanner",
     "test": "node scripts/run-tests.mjs"
