@@ -33,7 +33,7 @@ jobs:
       - name: Setup Java for TLC
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: 21
 
       - name: Cache tla2tools.jar
