@@ -15,7 +15,7 @@
 - `private: true` 和 `excludedDirs` 优先于溯源，导出和共享须脱敏。AI 自动日志子树及插件生成文件不进通用检索或 Dreaming。MCP 提案只追加 `status: proposed`，未经确认不进默认检索、自动注入或共享，不覆盖笔记。
 - 只改根因所属层。客户端差异进适配器，公共语义进共享层。入口、视图、菜单栏消费 `AGENTS` 和规范化结果，禁按客户端特判、二次清洗、复制规则或用延时和裸样式掩盖问题。临时兼容限适配器或桥接层，注明触发及移除条件。
 - 插件只改 `src/` 正本，禁直改构建产物、合成的 `src/menubar.swift` 和库内安装文件。单文件上限及包体预算见领域约束。零循环依赖，L0 不引内部模块，禁止反引 `src/main.js`。增删改名同步架构索引，全 Spec 不留失效路径。持久化、缓存、索引、脚本或跨端协议变更须递增对应版本常量并同步架构规范。
-- 路径、原子写与 Node 探测走 `src/platform.js`，库内数据路径走 `src/data-paths.js`，宿主 API 走 `src/host-bridge.js`，子进程走 `src/security.js`（Windows 带 `windowsHide: true`）。本地扫描、CLI/ACP 派发、SQLite/MCP 和 macOS 菜单栏限桌面。主包新增 Node 依赖或导出须同步 `scripts/esbuild-mobile-shims.mjs`。
+- 路径、原子写与 Node 探测走 `src/infra/platform.js`，库内数据路径走 `src/data-paths.js`，宿主 API 走 `src/host/host-bridge.js`，子进程走 `src/security.js`（Windows 带 `windowsHide: true`）。本地扫描、CLI/ACP 派发、SQLite/MCP 和 macOS 菜单栏限桌面。主包新增 Node 依赖或导出须同步 `scripts/esbuild-mobile-shims.mjs`。
 - 全 `src/` 禁 `vm` / `node:vm`，禁裸 `innerHTML`、`outerHTML`、`insertAdjacentHTML`。定时器走 `ManagedTimers`，`src/main.js` 的 `setInterval` 用 `this.registerInterval(...)` 管理。
 - 外部经 `src/drivers/index.js` 引用驱动。表现和入口层（除 `src/ui/settings/`）禁直引驱动或适配器，后者禁反引 UI。遵守 AGPL-3.0、`LICENSE` 和 `NOTICE`，源码禁个人路径与私库名，禁止提交视频或超限媒体。
 
@@ -60,3 +60,9 @@ npm run lint && npm run verify:models && npm run build && npm test && npm run ev
 - 安装、操作正式库、提交和发布须有对应授权。安装用 `npm run install:plugin -- <Vault路径>`，重载用 `obsidian vault=<Vault名> plugin:reload id=agent-deck`。未经确认不改发布版本或打标签。
 - AI 施工走单一主题、结构完整的 PR：常规改动建分支提 PR（`gh pr create`），未过本地门禁前加 `--draft`，全绿后再 `gh pr ready`；PR 正文写清范围与实测命令。大迭代或体验驱动改造先定完整设计，在同一功能分支打磨、收口旧路径并做真实体验验证后再提 PR，不为凑小 diff 抄近路打补丁或合入半成品。收到 `review-loop` 有效意见后在同分支补 commit 复审，不采纳项简要说明原因；未经明确授权禁直推 `main` 或自合并。
 - 同步受影响的 Spec 和交接文档，注明实测平台和未测空白，单平台结果不外推。
+
+## 审查重点（Review Focus）
+
+- **笔记写回与隐私**：模型等待必须在 `src/note-updates.js` 写锁外；保护手写正文、代码块与 `^mem-*` / 6 位块号（注入前剥离 `^ad-*`）；`private: true` / `excludedDirs` 优先于溯源；MCP 提案只追加 `status: proposed`，未经确认不进检索或注入。
+- **跨端与契约漂移**：路径/原子写走 `src/infra/platform.js`、宿主 API 走 `src/host/host-bridge.js`、子进程走 `src/security.js`（`windowsHide: true`）、定时器走 `ManagedTimers`；新增 Node 依赖或导出须同步 `scripts/esbuild-mobile-shims.mjs`；持久化、缓存、索引、脚本或跨端协议变更须递增版本常量并同步 `docs/specs/`。
+- **跳过不审**：构建产物（`main.js`、`styles.css`）、合成的 `src/menubar.swift`、`package-lock.json`。
