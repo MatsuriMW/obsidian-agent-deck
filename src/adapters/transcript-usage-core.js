@@ -3,15 +3,30 @@
 
 import { toEpochMs } from "../infra/platform.js";
 
+/** Coerce a numeric token count to a non-negative finite number (0 for negative, NaN, or Infinity). */
+export function safeNonNegFinite(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** Extract message-level token usage & model from a Claude Code assistant JSONL record. */
 export function extractClaudeMessageUsage(d) {
-  if (!d || d.type !== "assistant" || d.isSidechain || !d.message?.usage || !d.message?.id) return null;
+  if (
+    !d ||
+    d.type !== "assistant" ||
+    d.isSidechain ||
+    !d.message ||
+    typeof d.message !== "object" ||
+    !d.message.usage ||
+    typeof d.message.usage !== "object" ||
+    !d.message.id
+  ) return null;
   const u = d.message.usage;
   const m = String(d.message.model || "").trim();
   const model = m && m !== "unknown" && m !== "<synthetic>" ? m : "";
-  const out = Number(u.output_tokens) || 0;
-  const fresh = (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
-  const cached = Number(u.cache_read_input_tokens) || 0;
+  const out = safeNonNegFinite(u.output_tokens);
+  const fresh = safeNonNegFinite(safeNonNegFinite(u.input_tokens) + safeNonNegFinite(u.cache_creation_input_tokens));
+  const cached = safeNonNegFinite(u.cache_read_input_tokens);
   return {
     id: `${d.message.id}:${d.requestId || ""}`,
     at: toEpochMs(d.timestamp),
@@ -25,21 +40,29 @@ export function extractClaudeMessageUsage(d) {
 /** Extract cumulative Codex token usage snapshot from a `token_count` event record. */
 export function extractCodexTokenSnapshot(d) {
   const tot = d?.type === "event_msg" && d.payload?.type === "token_count" && d.payload.info?.total_token_usage;
-  if (!tot) return null;
+  if (!tot || typeof tot !== "object" || Array.isArray(tot)) return null;
+  for (const raw of [tot.output_tokens, tot.input_tokens, tot.cached_input_tokens]) {
+    if (raw === undefined || raw === null) continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return null;
+  }
+  const out = safeNonNegFinite(tot.output_tokens);
+  const input = safeNonNegFinite(tot.input_tokens);
+  const cached = safeNonNegFinite(tot.cached_input_tokens);
   return {
-    out: Number(tot.output_tokens) || 0,
-    fresh: Math.max(0, (Number(tot.input_tokens) || 0) - (Number(tot.cached_input_tokens) || 0)),
-    cached: Number(tot.cached_input_tokens) || 0,
+    out,
+    fresh: Math.max(0, input - cached),
+    cached,
   };
 }
 
 /** Compute positive per-turn token delta between cumulative Codex token snapshots, or null if zero. */
 export function diffCodexTokenUsage(prev, cur) {
-  if (!cur) return null;
-  const base = prev || { out: 0, fresh: 0, cached: 0 };
-  const out = Math.max(0, cur.out - (base.out || 0));
-  const fresh = Math.max(0, cur.fresh - (base.fresh || 0));
-  const cached = Math.max(0, cur.cached - (base.cached || 0));
+  if (!cur || typeof cur !== "object") return null;
+  const base = prev && typeof prev === "object" ? prev : { out: 0, fresh: 0, cached: 0 };
+  const out = Math.max(0, safeNonNegFinite(cur.out) - safeNonNegFinite(base.out));
+  const fresh = Math.max(0, safeNonNegFinite(cur.fresh) - safeNonNegFinite(base.fresh));
+  const cached = Math.max(0, safeNonNegFinite(cur.cached) - safeNonNegFinite(base.cached));
   return out || fresh || cached ? { out, fresh, cached } : null;
 }
 
@@ -47,9 +70,9 @@ export function diffCodexTokenUsage(prev, cur) {
 export function extractAntigravityStepUsage(d) {
   if (!d || typeof d !== "object") return null;
   const model = typeof d.model === "string" ? d.model.trim() : "";
-  const out = Number(d.output_tokens) || 0;
-  const fresh = Number(d.input_tokens) || 0;
-  const cached = Number(d.cache_read_tokens) || 0;
+  const out = safeNonNegFinite(d.output_tokens);
+  const fresh = safeNonNegFinite(d.input_tokens);
+  const cached = safeNonNegFinite(d.cache_read_tokens);
   if (!out && !fresh && !cached) return null;
   return {
     at: toEpochMs(d.created_at),

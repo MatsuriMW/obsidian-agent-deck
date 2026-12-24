@@ -15,7 +15,7 @@ export function ingestCodexLine(ctx, line, fc, touched) {
   let d;
   try { d = JSON.parse(line); } catch { return; }
   if (!d || typeof d !== "object") return;
-  const p = d.payload || {};
+  const p = d.payload && typeof d.payload === "object" ? d.payload : {};
   if (d.type === "session_meta") {
     // Spawned rollouts may replay ancestor headers. Keep the first explicit
     // session identity across incremental reads and cache restores.

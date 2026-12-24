@@ -12,6 +12,7 @@ export const nodeTestBatches = [
     "context-core.test.mjs",
     "fast-check-properties.test.mjs",
     "i18n.test.mjs",
+    "jsonl-ingestor-fuzz.test.mjs",
     "kernel-context.test.mjs",
     "lint-properties-and-proofs.test.mjs",
     "lint-rules.test.mjs",
