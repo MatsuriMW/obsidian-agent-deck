@@ -76,7 +76,9 @@ export async function maybeOpenWelcomeShowcase(plugin) {
   const prevSeen = String(host.settings?.welcomeShowcaseVersion || "").trim();
   if (!prevSeen) return Boolean(await ui.openStarterGuide({ force: true }));
   if (!shouldOpenShowcaseForVersion(currentVersion, prevSeen)) return false;
-  return Boolean(await ui.openWelcomeShowcase({ force: true }));
+  host.settings.welcomeShowcaseVersion = currentVersion;
+  await host.saveSettings?.();
+  return false;
 }
 
 export async function openStarterGuide(plugin, { force = false } = {}) {

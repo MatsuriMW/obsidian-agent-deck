@@ -129,6 +129,26 @@ select.ad-select {
   line-height: 1.45;
 }
 
+.ad-projpick__custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  width: 100%;
+
+  & .ad-projpick__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  & .ad-projpick__browse {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
 /* 用双线性渐变自绘下拉小箭头，屏蔽浏览器原生 select 外观差异 */
 .ad-select,
 select.ad-select,

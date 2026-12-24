@@ -169,9 +169,8 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
     onRender?.();
   };
 
-  if (canPickNativeFolder()) {
-    const browseRow = pf.createDiv({ cls: "ad-btnrow" });
-    const browseBtn = browseRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("浏览目录…"), attr: { type: "button" } });
+  const makeBrowseBtn = (host) => {
+    const browseBtn = host.createEl("button", { cls: "ad-btn ad-btn--ghost ad-projpick__browse", text: t("浏览目录…"), attr: { type: "button" } });
     browseBtn.onclick = async () => {
       const picked = await pickNativeFolder(state.cwd || resolveKernelContext(plugin).host.vaultPath || "");
       if (!picked) return;
@@ -187,11 +186,14 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
       state.customCwd = !reg && !rec;
       onRender?.();
     };
-  }
+    return browseBtn;
+  };
 
   let inlineErr = null;
   if (compact && (state.customCwd || sel.value === "__custom")) {
-    const input = pf.createEl("input", { cls: "ad-input", attr: { placeholder: resolveKernelContext(plugin).host.vaultPath || "", value: state.cwd || "" } });
+    const customRow = pf.createDiv({ cls: "ad-projpick__custom" });
+    const input = customRow.createEl("input", { cls: "ad-input ad-projpick__input", attr: { placeholder: resolveKernelContext(plugin).host.vaultPath || "", value: state.cwd || "" } });
+    if (canPickNativeFolder()) makeBrowseBtn(customRow);
     inlineErr = pf.createDiv({ cls: "ad-hint", text: state.cwdError || "" });
     if (!state.cwdError) inlineErr.hidden = true;
     input.oninput = () => {
@@ -218,7 +220,11 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
     input.onchange = () => {
       if (!state.cwdError) onRender?.();
     };
-  } else if (state.cwdError) {
+  } else if (canPickNativeFolder()) {
+    const browseRow = pf.createDiv({ cls: "ad-btnrow" });
+    makeBrowseBtn(browseRow);
+  }
+  if (!inlineErr && state.cwdError) {
     pf.createDiv({ cls: "ad-hint", text: state.cwdError });
   }
 

@@ -156,6 +156,28 @@ test("fresh install seeds 7-day history quietly with a dismissible banner instea
   assert.equal(calls.primaries, 1);
 });
 
+test("existing vault upgrade skips hidden agents, seeds quietly without blocking modal or banner, and keeps primaries", async () => {
+  const { plugin, calls } = fakePlugin({
+    enabled: ["claude", "codex", "dsh", "qoder"],
+    settings: {
+      primaryAgentsInitialized: true,
+      primaryAgents: ["dsh"],
+      agentHistory: { claude: 30 },
+      ui: { agentCards: { hidden: ["qoder"] } },
+    },
+  });
+  const estimate = async (_usage, agent) => ({ agent, files: { 30: 2, 90: 2, all: 2 }, bytes: { all: 20 }, dbBytes: 0, hasHistory: true });
+  const ok = await onboarding.maybePromptHistoryScopes(plugin, { estimate });
+  assert.equal(ok, true);
+  assert.equal(plugin.settings.agentHistory.claude, 30, "keeps existing scope");
+  assert.equal(plugin.settings.agentHistory.codex, 7, "seeds newly detected visible agent quietly");
+  assert.equal(plugin.settings.agentHistory.dsh, 7, "seeds newly detected visible agent quietly");
+  assert.equal(plugin.settings.agentHistory.qoder, undefined, "skips agents hidden by user");
+  assert.equal(plugin.settings.ui.historySeedBanner, undefined, "does not show newcomer banner on upgrade");
+  assert.deepEqual(plugin.settings.primaryAgents, ["dsh"], "preserves user primaryAgents");
+  assert.equal(calls.primaries, 0);
+});
+
 test("changing a scope saves it and re-reads only that agent with visible progress", async () => {
   const { plugin, calls } = fakePlugin();
   const notices = [];
