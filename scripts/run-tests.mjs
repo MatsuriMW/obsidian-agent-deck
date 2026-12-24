@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -118,23 +119,102 @@ export const nodeTestBatches = [
 
 export const standaloneTests = [];
 
-function run(args) {
+function cleanEnv() {
   // Tests that initialize their own Git repositories must not inherit a hook's worktree or index.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-  execFileSync(process.execPath, args, { stdio: ["ignore", "inherit", "inherit"], cwd: ROOT, env });
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+}
+
+function runBuffered(args, env) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const chunks = [];
+    const child = spawn(process.execPath, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      cwd: ROOT,
+      env,
+      windowsHide: true,
+    });
+    child.stdout.on("data", (buf) => chunks.push(buf));
+    child.stderr.on("data", (buf) => chunks.push(buf));
+    child.on("error", (err) => {
+      chunks.push(Buffer.from(`${err.message}\n`, "utf8"));
+      resolve({ code: 1, output: Buffer.concat(chunks).toString("utf8"), ms: Date.now() - started });
+    });
+    child.on("close", (code) => {
+      resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString("utf8"), ms: Date.now() - started });
+    });
+  });
+}
+
+function resolveBatchConcurrency(batchCount) {
+  const cpuCount = Math.max(1, os.availableParallelism?.() ?? os.cpus().length);
+  const envJobs = Number(process.env.AGENT_DECK_TEST_JOBS);
+  const jobs = Number.isInteger(envJobs) && envJobs > 0
+    ? Math.min(batchCount, envJobs)
+    : Math.min(batchCount, Math.max(2, Math.min(4, Math.floor(cpuCount / 3))));
+  const perBatchConcurrency = Math.max(2, Math.floor(cpuCount / jobs));
+  return { jobs, perBatchConcurrency };
 }
 
 const sameEntryFile = (a, b) => (process.platform === "win32"
   ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
   : path.resolve(a) === path.resolve(b));
 
-if (process.argv[1] && sameEntryFile(process.argv[1], fileURLToPath(import.meta.url))) {
-  for (const batch of nodeTestBatches) {
-    run(["--test", ...batch.map((f) => path.join("test", f))]);
-  }
+async function main() {
+  const env = cleanEnv();
+  const verbose = process.env.AGENT_DECK_TEST_VERBOSE === "1";
+  const batchCount = nodeTestBatches.length;
+  const { jobs, perBatchConcurrency } = resolveBatchConcurrency(Math.max(1, batchCount));
+  // Longest-first order based on measured batch durations (2, 7, 4, 3, 6, 1, 5).
+  const preferredOrder = [1, 6, 3, 2, 5, 0, 4].filter((i) => i < batchCount);
+  const queue = [...preferredOrder, ...Array.from({ length: batchCount }, (_, i) => i).filter((i) => !preferredOrder.includes(i))];
+
+  let failed = false;
+  const worker = async () => {
+    while (queue.length > 0) {
+      const idx = queue.shift();
+      if (idx === undefined) return;
+      const batch = nodeTestBatches[idx];
+      const args = [
+        "--test",
+        `--test-concurrency=${perBatchConcurrency}`,
+        ...batch.map((f) => path.join("test", f)),
+      ];
+      const res = await runBuffered(args, env);
+      const tag = res.code === 0 ? "PASS" : "FAIL";
+      console.log(`${tag} batch ${idx + 1}/${batchCount} (${batch.length} files, ${(res.ms / 1000).toFixed(2)}s)`);
+      if (res.code !== 0 || verbose) {
+        process.stdout.write(res.output);
+        if (res.output && !res.output.endsWith("\n")) process.stdout.write("\n");
+      }
+      if (res.code !== 0) failed = true;
+    }
+  };
+
+  await Promise.all(Array.from({ length: jobs }, () => worker()));
+
   for (const file of standaloneTests) {
-    run([path.join("test", file)]);
+    const res = await runBuffered([path.join("test", file)], env);
+    const tag = res.code === 0 ? "PASS" : "FAIL";
+    console.log(`${tag} standalone ${file} (${(res.ms / 1000).toFixed(2)}s)`);
+    if (res.code !== 0 || verbose) {
+      process.stdout.write(res.output);
+      if (res.output && !res.output.endsWith("\n")) process.stdout.write("\n");
+    }
+    if (res.code !== 0) failed = true;
+  }
+
+  if (failed) {
+    process.exitCode = 1;
+    return;
   }
   const total = nodeTestBatches.reduce((n, b) => n + b.length, 0) + standaloneTests.length;
   console.log(`ALL TEST FILES PASSED (${total} suites).`);
+}
+
+if (process.argv[1] && sameEntryFile(process.argv[1], fileURLToPath(import.meta.url))) {
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }
