@@ -123,6 +123,35 @@ function addMenubarSteps(steps, platform) {
   }
 }
 
+export function parseEvalMetrics(text) {
+  const raw = String(text || "");
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(raw.slice(start, end + 1));
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      ok: Boolean(parsed.ok),
+      memoryCases: parsed.memory?.cases ?? null,
+      memoryRecall: parsed.memory?.recall ?? null,
+      memoryPrecision: parsed.memory?.precision ?? null,
+      memoryPrivacyLeaks: parsed.memory?.privacyLeaks ?? null,
+      harnessPassed: parsed.harness?.passed ?? null,
+      harnessTotal: parsed.harness?.total ?? null,
+      scaleP50Ms: parsed.scale?.p50Ms ?? null,
+      scaleP95Ms: parsed.scale?.p95Ms ?? null,
+      scaleRecall: parsed.scale?.recall ?? null,
+      evidencePassed: parsed.evidence?.passed ?? null,
+      evidenceTotal: parsed.evidence?.total ?? null,
+      orthogonalPassed: parsed.orthogonal?.passed ?? null,
+      orthogonalTotal: parsed.orthogonal?.total ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function addHostSmokeSteps(steps, env, existsSync, hasObsidianCli) {
   const vaultPath = String(env?.AGENT_DECK_SANDBOX_VAULT || "").trim();
   const vaultName = String(env?.AGENT_DECK_SANDBOX_VAULT_NAME || "").trim();
@@ -142,8 +171,10 @@ function addHostSmokeSteps(steps, env, existsSync, hasObsidianCli) {
     );
     return;
   }
+  const deployedMain = path.join(path.resolve(vaultPath), ".obsidian", "plugins", "agent-deck", "main.js");
   steps.push(
     makeStep("host-smoke-install", "node scripts/install.mjs <sandbox>", "node", ["scripts/install.mjs", vaultPath]),
+    makeStep("host-smoke-syntax", "node --check <sandbox>/main.js", "node", ["--check", deployedMain]),
   );
   if (vaultName && hasObsidianCli) {
     steps.push(
@@ -727,6 +758,7 @@ async function main() {
     return;
   }
 
+  const runStartedAt = Date.now();
   const tmpRoot = os.tmpdir();
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logDir = path.join(tmpRoot, `agent-deck-verify-${stamp}-${process.pid}`);
@@ -735,6 +767,7 @@ async function main() {
 
   const stepResults = [];
   let failed = false;
+  let evalMetrics = null;
 
   for (let i = 0; i < plan.steps.length; i += 1) {
     const step = plan.steps[i];
@@ -756,6 +789,9 @@ async function main() {
     fs.writeFileSync(logPath, res.output, "utf8");
 
     const ok = !res.error && !res.timedOut && res.status === 0;
+    if (ok && step.id === "eval") {
+      evalMetrics = parseEvalMetrics(res.output);
+    }
     const topErrors = ok ? [] : extractTopErrors(res.output, 5);
     const entry = {
       id: step.id,
@@ -771,7 +807,22 @@ async function main() {
     if (!ok) failed = true;
   }
 
+  const totalDurationMs = Date.now() - runStartedAt;
   const artifactBudget = readArtifactBudget(DEFAULT_ROOT);
+  const mainArt = artifactBudget.artifacts.find((a) => a.file === "main.js");
+  const cssArt = artifactBudget.artifacts.find((a) => a.file === "styles.css");
+  const metrics = {
+    totalDurationMs,
+    eval: evalMetrics,
+    artifactBudget: {
+      mainBytes: mainArt?.bytes ?? 0,
+      mainRemainingBytes: mainArt?.remainingBytes ?? 0,
+      mainPct: mainArt?.pct ?? 0,
+      cssBytes: cssArt?.bytes ?? 0,
+      cssRemainingBytes: cssArt?.remainingBytes ?? 0,
+      cssPct: cssArt?.pct ?? 0,
+    },
+  };
   const summary = {
     repo: "agent-deck",
     ok: !failed,
@@ -784,6 +835,7 @@ async function main() {
     flags: plan.flags,
     unmappedSrcFiles: plan.unmappedSrcFiles,
     artifactBudget,
+    metrics,
     logDir,
     steps: stepResults,
   };
@@ -812,6 +864,15 @@ async function main() {
       for (const err of (s.topErrors || []).slice(0, 3)) {
         console.log(`         error: ${err}`);
       }
+    }
+    if (evalMetrics) {
+      console.log(
+        `Metrics: eval recall=${evalMetrics.memoryRecall} precision=${evalMetrics.memoryPrecision}`
+        + ` harness=${evalMetrics.harnessPassed}/${evalMetrics.harnessTotal}`
+        + ` scale_p50=${evalMetrics.scaleP50Ms}ms scale_p95=${evalMetrics.scaleP95Ms}ms`
+        + ` evidence=${evalMetrics.evidencePassed}/${evalMetrics.evidenceTotal}`
+        + ` orthogonal=${evalMetrics.orthogonalPassed}/${evalMetrics.orthogonalTotal}`,
+      );
     }
     console.log("Artifact budget:");
     for (const a of artifactBudget.artifacts) {

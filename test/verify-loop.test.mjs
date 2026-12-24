@@ -8,6 +8,7 @@ import {
   collectGitChanges,
   extractTopErrors,
   normalizeRelPath,
+  parseEvalMetrics,
   parseStatusPorcelain,
   planVerification,
   pruneOldVerifyDirs,
@@ -250,5 +251,53 @@ test("collectGitChanges unions branch diff and dirty worktree on feature branche
     assert.deepEqual(wtInfo.changedFiles, ["README.md"]);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("parseEvalMetrics extracts key eval metrics and ignores npm banner", () => {
+  const sample = [
+    "> obsidian-agent-deck@1.27.7 eval",
+    "> node scripts/eval-context.mjs",
+    "",
+    JSON.stringify({
+      ok: true,
+      memory: { cases: 16, recall: 1, precision: 0.94, privacyLeaks: 0 },
+      harness: { passed: 3, total: 3 },
+      scale: { p50Ms: 1.33, p95Ms: 1.87, recall: 1 },
+      evidence: { passed: 8, total: 8 },
+      orthogonal: { passed: 8, total: 8 },
+    }, null, 2),
+  ].join("\n");
+  const metrics = parseEvalMetrics(sample);
+  assert.ok(metrics);
+  assert.equal(metrics.ok, true);
+  assert.equal(metrics.memoryCases, 16);
+  assert.equal(metrics.memoryRecall, 1);
+  assert.equal(metrics.memoryPrecision, 0.94);
+  assert.equal(metrics.scaleP95Ms, 1.87);
+  assert.equal(metrics.evidencePassed, 8);
+  assert.equal(metrics.orthogonalTotal, 8);
+
+  assert.equal(parseEvalMetrics("not json output"), null);
+  assert.equal(parseEvalMetrics("{broken"), null);
+});
+
+test("host-smoke includes install and syntax check when sandbox vault exists", () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sandbox-vault-"));
+  try {
+    const plan = planVerification({
+      changedFiles: ["src/ui/views/dashboard.js"],
+      featureMap: FEATURE_MAP,
+      mode: "fast",
+      hostSmoke: true,
+      env: { AGENT_DECK_SANDBOX_VAULT: sandbox },
+      existsSync: fs.existsSync,
+    });
+    const ids = plan.steps.map((s) => s.id);
+    assert.ok(ids.includes("host-smoke-install"));
+    assert.ok(ids.includes("host-smoke-syntax"));
+    assert.ok(ids.indexOf("host-smoke-install") < ids.indexOf("host-smoke-syntax"));
+  } finally {
+    fs.rmSync(sandbox, { recursive: true, force: true });
   }
 });
