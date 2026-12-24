@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.27.9
+
+- **修复 Obsidian 社区审查 Failed 项及可操作告警（#52）**。
+  - 清除 `src/` 中全部 13 处正则 lookbehind（含社区审查点名的 `journal-text.js`、`memory-store.js`、`thread-replies.js`），兼容 iOS < 16.4；在 `session-title-core.js` 导出并复用 `stripSessionPathTokens()`。
+  - `src/i18n.js` 移除全部 `localStorage` 访问并新增 `setHostLanguageDetector()`，由 `src/main.js` 接入 Obsidian `getLanguage()`（缺宿主探测回退 `"zh"`，避免 Node 全局 `navigator.language` 污染测试）。
+  - 清理 `memory-ops.js` 的 `\u3000` 全角空格、`console.info/log`（改用 `console.debug`/`console.warn`）、空 `catch` 注释与未使用 `(_)` 绑定；移除 CSS 重复 `background` 声明与不支持的 `text-box-trim` / `text-box-edge`。
+- **Shift-Left 跨端路径与审查静态门禁（#51、#52）**。
+  - `src/infra/platform.js` 导出 `posixCwd()` 并新增 `posixHome()`，对齐 `resolveVaultRoot`、`pathKey`、`uniqResolved` 与 `vaultStateKey` 在非 `win32` 平台下的显式 POSIX 解析语义。
+  - `scripts/lint-arch.mjs` 新增 `checkPlatformPathPrimitives()`（含计算属性 `path["resolve"]`）、`checkNoRegexLookbehind()`（字面量/`RegExp(...)`/模板插值），并扩展 `checkTestHygiene()`（词法作用域栈、间接 `badJoin`、`path["join"]` 与变量重赋值追踪）。
+  - `eslint.config.mjs` 收紧 `no-empty`、`no-irregular-whitespace`、`no-console`（允许 `warn`/`error`/`debug`）并拦截 `localStorage`/`sessionStorage`；`scripts/lint-design.mjs` 新增 `[no-unsupported-css-feature]` 与 `[no-duplicate-property]`；`scripts/verify-loop.mjs` 隔离 `GIT_*` 环境变量、优化错误定位并补齐精准测试路由。
+
 ## 1.27.8
 
 - **统一项目登记源与启动自动清理（#50）**。
