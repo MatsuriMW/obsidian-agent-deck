@@ -226,9 +226,14 @@ test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, w
   const layerErrs = arch.checkLayerBoundaries(badGraph);
   assert.equal(layerErrs.length, 4);
 
-  // 4. File size caps
+  // 4. File size caps & 95% headroom warnings
   const big = Array(700).fill("const x = 1;").join("\n");
   assert.equal(arch.checkFileSizes({ "main.js": big }).length, 1);
+  const nearCap = Array(620).fill("const x = 1;").join("\n");
+  assert.equal(arch.checkFileSizes({ "main.js": nearCap }).length, 0);
+  assert.equal(arch.collectFileSizeWarnings({ "main.js": nearCap }).length, 1);
+  const comfortable = Array(100).fill("const x = 1;").join("\n");
+  assert.equal(arch.collectFileSizeWarnings({ "main.js": comfortable }).length, 0);
 
   // 5. Subprocess windowsHide check (ignores RegExp.exec)
   const subErrs = arch.checkSubprocessWindowsHide({

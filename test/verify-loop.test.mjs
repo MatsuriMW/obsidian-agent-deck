@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   collectGitChanges,
+  evaluateHostSmokeErrors,
   extractTopErrors,
   normalizeRelPath,
   parseBenchMetrics,
@@ -15,6 +16,7 @@ import {
   pruneOldVerifyDirs,
   readArtifactBudget,
 } from "../scripts/verify-loop.mjs";
+import { evaluateKnipRatchet, extractKnipEntries } from "../scripts/check-dead-ratchet.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FEATURE_MAP = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "feature-map.json"), "utf8"));
@@ -75,6 +77,24 @@ test("menubar swift changes run sync -> swiftc -> swiftlint on darwin and SKIP e
   });
   const skipStep = winPlan.steps.find((s) => s.id === "menubar-swift");
   assert.ok(skipStep?.skipReason, "non-darwin must mark menubar-swift as SKIP");
+
+  const fullDarwinPlan = planVerification({
+    changedFiles: ["src/menubar/04-views.swift"],
+    featureMap: FEATURE_MAP,
+    mode: "full",
+    platform: "darwin",
+  });
+  const fullIds = fullDarwinPlan.steps.map((s) => s.id);
+  const fSync = fullIds.indexOf("sync-menubar-swift");
+  const fSwiftc = fullIds.indexOf("swiftc-typecheck");
+  const fLint = fullIds.indexOf("swiftlint");
+  const fBuild = fullIds.indexOf("build");
+  const fTest = fullIds.indexOf("test");
+  const fDeploy = fullIds.indexOf("check-deploy");
+  assert.ok(
+    fSync !== -1 && fSync < fSwiftc && fSwiftc < fLint && fLint < fBuild && fBuild < fTest && fTest < fDeploy,
+    `full mode must sync/verify swift before build: ${fullIds.join(",")}`,
+  );
 });
 
 test("cross-host boundary files set contractGuardRequired", () => {
@@ -467,4 +487,98 @@ test("collectGitChanges strips inherited GIT_DIR pollution", () => {
     else process.env.GIT_DIR = prevGitDir;
     fs.rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test("host-smoke clears prior errors, checks dev:errors output, and fails on captured errors", () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sandbox-cli-"));
+  try {
+    const plan = planVerification({
+      changedFiles: ["src/ui/views/dashboard.js"],
+      featureMap: FEATURE_MAP,
+      mode: "fast",
+      hostSmoke: true,
+      hasObsidianCli: true,
+      env: { AGENT_DECK_SANDBOX_VAULT: sandbox, AGENT_DECK_SANDBOX_VAULT_NAME: "demo-vault" },
+      existsSync: fs.existsSync,
+    });
+    const ids = plan.steps.map((s) => s.id);
+    const iInstall = ids.indexOf("host-smoke-install");
+    const iSyntax = ids.indexOf("host-smoke-syntax");
+    const iClear = ids.indexOf("host-smoke-clear-errors");
+    const iReload = ids.indexOf("host-smoke-reload");
+    const iErrors = ids.indexOf("host-smoke-errors");
+    assert.ok(
+      iInstall !== -1 && iInstall < iSyntax && iSyntax < iClear && iClear < iReload && iReload < iErrors,
+      `bad host-smoke order: ${ids.join(",")}`,
+    );
+  } finally {
+    fs.rmSync(sandbox, { recursive: true, force: true });
+  }
+
+  assert.deepEqual(evaluateHostSmokeErrors(""), { ok: true, errors: [] });
+  assert.deepEqual(evaluateHostSmokeErrors("No errors captured.\n"), { ok: true, errors: [] });
+  const esc = String.fromCharCode(27);
+  assert.deepEqual(evaluateHostSmokeErrors(`${esc}[32mNo errors captured.${esc}[0m\n`), { ok: true, errors: [] });
+  const errCheck = evaluateHostSmokeErrors("00:50:47 Uncaught TypeError: boom\n  at foo (main.js:1:2)\n");
+  assert.equal(errCheck.ok, false);
+  assert.equal(errCheck.errors.length, 2);
+  assert.match(errCheck.errors[0], /Uncaught TypeError: boom/);
+});
+
+test("runtime hardening files route cleanly and test file edits trigger lint-arch", () => {
+  for (const file of ["src/security.js", "src/cli-env.js", "src/agent-binaries.js", "src/llm.js"]) {
+    const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.equal(plan.flags.fallbackUsed, false, `${file} should be mapped in feature-map.json`);
+    const suites = plan.steps.find((s) => s.id === "unit-tests")?.args || [];
+    for (const req of ["test/runtime-hardening.test.mjs", "test/security-audit.test.mjs", "test/llm.test.mjs"]) {
+      assert.ok(suites.includes(req), `${file} missing ${req}`);
+    }
+  }
+  for (const file of ["src/delegation-runners.js", "src/acp-runner.js"]) {
+    const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.equal(plan.flags.fallbackUsed, false, `${file} should be mapped in feature-map.json`);
+    const suites = plan.steps.find((s) => s.id === "unit-tests")?.args || [];
+    assert.ok(suites.includes("test/runtime-hardening.test.mjs"), `${file} missing runtime-hardening.test.mjs`);
+  }
+  const testOnly = planVerification({ changedFiles: ["test/runtime-hardening.test.mjs"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.ok(testOnly.steps.some((s) => s.id === "lint-arch"), "test/*.test.mjs edits must trigger lint-arch");
+  assert.ok(testOnly.steps.find((s) => s.id === "unit-tests")?.args.includes("test/runtime-hardening.test.mjs"));
+});
+
+test("knip dead-export ratchet detects new exports, allows baseline, and reports resolved items", () => {
+  const baseline = extractKnipEntries({
+    files: ["src/old-unused.js"],
+    issues: [{ file: "src/foo.js", exports: [{ name: "legacyFn", line: 10 }] }],
+  }).map((e) => e.key);
+
+  const same = evaluateKnipRatchet({
+    files: ["src/old-unused.js"],
+    issues: [{ file: "src/foo.js", exports: [{ name: "legacyFn", line: 12 }] }],
+  }, baseline);
+  assert.equal(same.ok, true);
+  assert.equal(same.added.length, 0);
+  assert.equal(same.resolved.length, 0);
+
+  const regressed = evaluateKnipRatchet({
+    files: ["src/old-unused.js"],
+    issues: [{ file: "src/foo.js", exports: [{ name: "legacyFn", line: 10 }, { name: "newDead", line: 42 }] }],
+  }, baseline);
+  assert.equal(regressed.ok, false);
+  assert.deepEqual(regressed.added.map((e) => e.name), ["newDead"]);
+
+  const tightened = evaluateKnipRatchet({ files: [], issues: [] }, baseline);
+  assert.equal(tightened.ok, true);
+  assert.equal(tightened.resolved.length, 2);
+
+  const fullJs = planVerification({ changedFiles: ["src/llm.js"], featureMap: FEATURE_MAP, mode: "full", env: {} });
+  const deadJs = fullJs.steps.find((s) => s.id === "dead-exports");
+  assert.equal(deadJs?.cmd, "node");
+  assert.equal(deadJs?.skipReason, null);
+
+  const fullDoc = planVerification({ changedFiles: ["README.md"], featureMap: FEATURE_MAP, mode: "full", env: {} });
+  const deadDoc = fullDoc.steps.find((s) => s.id === "dead-exports");
+  assert.ok(deadDoc?.skipReason, "doc-only change skips knip ratchet");
+
+  const fullSkip = planVerification({ changedFiles: ["src/llm.js"], featureMap: FEATURE_MAP, mode: "full", skipDead: true, env: {} });
+  assert.equal(fullSkip.steps.some((s) => s.id === "dead-exports"), false);
 });

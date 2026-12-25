@@ -20,6 +20,7 @@
     "verify:fast": "node scripts/verify-loop.mjs --mode fast",
     "verify:full": "node scripts/verify-loop.mjs --mode full",
     "check:dead": "npx --yes knip --no-exit-code",
+    "check:dead:ratchet": "node scripts/check-dead-ratchet.mjs",
     "lint:sonar": "sonar-scanner",
     "test": "node scripts/run-tests.mjs"
   },

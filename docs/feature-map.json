@@ -16,13 +16,24 @@
     {
       "id": "delegation-cli-acp",
       "title": "笔记/todo4AI 委派、CLI/ACP 执行与 Harness 注入",
-      "owners": ["src/delegation.js", "src/acp-runner.js", "src/harness.js", "src/agent-registry.js"],
+      "owners": ["src/delegation.js", "src/delegation-runners.js", "src/acp-runner.js", "src/harness.js", "src/agent-registry.js"],
       "cliEntry": null,
       "invariants": ["注入前剥离 ^ad-* 保留 ^mem-*", "Antigravity 禁走 agy acp", "批量派发不扇出复制交接"],
-      "testSuites": ["test/delegation-workflow.test.mjs", "test/delegation-enrich.test.mjs", "test/harness-context.test.mjs", "test/acp-and-delegation-adapters.test.mjs", "test/task-mentions.test.mjs"],
+      "testSuites": ["test/delegation-workflow.test.mjs", "test/delegation-enrich.test.mjs", "test/harness-context.test.mjs", "test/acp-and-delegation-adapters.test.mjs", "test/task-mentions.test.mjs", "test/runtime-hardening.test.mjs"],
       "evalCoverage": true,
       "formalModel": null,
       "hostRuntimeVerify": "Node mock CLI + manual"
+    },
+    {
+      "id": "runtime-security-and-llm",
+      "title": "子进程回收、脱敏清洗、二进制探测与后台 LLM 容错",
+      "owners": ["src/security.js", "src/cli-env.js", "src/agent-binaries.js", "src/llm.js"],
+      "cliEntry": null,
+      "invariants": ["POSIX 进程树快照与 SIGKILL 升级仅作用于 detached 子进程", "redactSecrets 零 lookbehind 且幂等", "agy 探测仅收口于 agent-binaries.js 并强制 160 KB 预算守卫"],
+      "testSuites": ["test/runtime-hardening.test.mjs", "test/security-audit.test.mjs", "test/llm.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "Node real OS process + mock CLI"
     },
     {
       "id": "journal-autolog-sync",
