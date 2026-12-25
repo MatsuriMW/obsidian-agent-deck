@@ -3,11 +3,23 @@
 
 import { toEpochMs } from "../infra/platform.js";
 
-/** Coerce a numeric token count to a non-negative finite number (0 for negative, NaN, or Infinity). */
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+function parseStrictFiniteNumber(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    if (!trimmed || !STRICT_DECIMAL_RE.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/** Coerce a numeric token count to a non-negative finite number (0 for non-number/non-numeric-string, negative, NaN, or Infinity). */
 export function safeNonNegFinite(v) {
-  if (typeof v === "boolean" || (typeof v === "string" && !v.trim())) return 0;
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  const n = parseStrictFiniteNumber(v);
+  return n !== null && n > 0 ? n : 0;
 }
 
 /** Extract message-level token usage & model from a Claude Code assistant JSONL record. */
@@ -44,9 +56,8 @@ export function extractCodexTokenSnapshot(d) {
   if (!tot || typeof tot !== "object" || Array.isArray(tot)) return null;
   for (const raw of [tot.output_tokens, tot.input_tokens, tot.cached_input_tokens]) {
     if (raw === undefined || raw === null) continue;
-    if (typeof raw === "boolean" || (typeof raw === "string" && !raw.trim())) return null;
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n < 0) return null;
+    const n = parseStrictFiniteNumber(raw);
+    if (n === null || n < 0) return null;
   }
   const out = safeNonNegFinite(tot.output_tokens);
   const input = safeNonNegFinite(tot.input_tokens);

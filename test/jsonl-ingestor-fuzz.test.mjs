@@ -599,7 +599,8 @@ test("deterministic regressions: hostile null elements and non-finite/negative t
     }),
     null,
   );
-  for (const badRaw of [true, false, "", "   "]) {
+  for (const badRaw of [true, false, "", "   ", "0x10", "0b10", [], [1], ["42"], {}, { valueOf: () => 5 }]) {
+    assert.equal(safeNonNegFinite(badRaw), 0, `expected safeNonNegFinite to reject ${typeof badRaw}`);
     assert.equal(
       extractCodexTokenSnapshot({
         type: "event_msg",
