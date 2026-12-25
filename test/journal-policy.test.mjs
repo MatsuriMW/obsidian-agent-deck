@@ -500,6 +500,36 @@ test("autolog keeps managed journal sections tidy by default and respects journa
   const tidy = autolog.applyConfiguredOrdering(text, "日记/2026-12-24.md");
   assert.ok(tidy.indexOf("乙任务") > tidy.indexOf("## 已完成"), "finished AI task moves into the done section automatically");
   assert.ok(tidy.indexOf("甲任务") < tidy.indexOf("## 还要做"), "running task stays in progress");
+
+  // cursorText evaluates editor cursor against pre-mutation layout bounds.
+  const shiftedPlugin = {
+    app: { plugins: { plugins: {} }, vault: { getAbstractFileByPath: () => null } },
+    viewForPath: () => ({ editor: { hasFocus: () => true, getCursor: () => ({ line: 5, ch: 0 }) } }),
+    settings: cfg,
+    usage: { meta: new Map() },
+    jobs: {},
+    getJournalPolicy: () => ({ configured: true }),
+  };
+  const shiftedAutolog = new AutoLog(shiftedPlugin);
+  const mutatedAbove = "\n\n\n" + text;
+  assert.equal(
+    shiftedAutolog.applyConfiguredOrdering(mutatedAbove, "日记/2026-12-24.md", { cursorText: text }),
+    mutatedAbove,
+    "cursor inside pre-mutation layout pauses auto-tidy even after lines are inserted above",
+  );
+  assert.notEqual(
+    shiftedAutolog.applyConfiguredOrdering(mutatedAbove, "日记/2026-12-24.md"),
+    mutatedAbove,
+    "without cursorText, pre-mutation cursor line falls outside shifted layout bounds",
+  );
+  const brokenBase = "# 2026-12-24\n<!-- agent-deck:layout:start -->\n- DOING 🤖 未闭合";
+  assert.equal(shiftedAutolog.cursorInLayout("日记/2026-12-24.md", brokenBase), false, "incomplete cursorText degrades safely to false");
+  assert.ok(
+    shiftedAutolog.applyConfiguredOrdering(text, "日记/2026-12-24.md", { cursorText: brokenBase }).indexOf("乙任务")
+      > shiftedAutolog.applyConfiguredOrdering(text, "日记/2026-12-24.md", { cursorText: brokenBase }).indexOf("## 已完成"),
+    "applyConfiguredOrdering still tidies healed text when pre-mutation cursorText has incomplete layout markers",
+  );
+
   cfg.journalAutoTidy = false;
   assert.equal(autolog.applyConfiguredOrdering(text, "日记/2026-12-24.md"), text, "user opt-out is respected");
 });
