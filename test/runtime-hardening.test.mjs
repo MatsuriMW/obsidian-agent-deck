@@ -353,12 +353,13 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     fs.chmodSync(shimPath, 0o755);
     fs.chmodSync(realPath, 0o755);
 
+    const normCmp = (p) => (hostPlatform === "win32" ? String(p).toLowerCase() : String(p));
     const resolved = resolveInstalledAgentBinary("antigravity", "", {
       homeDir: fakeHome,
       env: { PATH: pathBin },
       platform: hostPlatform,
     });
-    assert.equal(resolved, realPath);
+    assert.equal(normCmp(resolved), normCmp(realPath));
 
     // User-configured path takes priority even if it is a wrapper/mock script.
     const configured = resolveInstalledAgentBinary("antigravity", shimPath, {
@@ -366,7 +367,7 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
       env: { PATH: pathBin },
       platform: hostPlatform,
     });
-    assert.equal(configured, shimPath);
+    assert.equal(normCmp(configured), normCmp(shimPath));
 
     // llm.js delegates agy detection to resolveInstalledAgentBinary.
     const detected = detectJournalProviders({
@@ -374,7 +375,7 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
       env: { PATH: pathBin },
       platform: hostPlatform,
     });
-    assert.equal(detected.providers.find((p) => p.id === "agy")?.bin, realPath);
+    assert.equal(normCmp(detected.providers.find((p) => p.id === "agy")?.bin), normCmp(realPath));
   } finally {
     rmDirSafe(dir);
   }
