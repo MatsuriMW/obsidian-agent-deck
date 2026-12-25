@@ -6,7 +6,7 @@
 
 ## 判定与自定义语言包
 
-- **内置语系**：`auto`（跟随宿主 `localStorage["language"]`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表 `src/locales/zh-TW*.js`，由 `zh-TW.js` 合并 `zh-TW-memory.js`、`zh-TW-delegation.js`）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
+- **内置语系**：`auto`（跟随宿主 `getLanguage()`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表拆分为 `src/locales/zh-TW/*.js`，由 `src/locales/zh-TW.js` 合并）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
 - **自定义语言包（升级不覆盖）**：启动及点击「重新扫描语言包」时扫描 `Agent Deck/locales/*.json`（优先）与 `<vaultConfigDir>/plugins/agent-deck/locales/*.json`（经 `vaultConfigDir(app)` 兼容 `.obsidian` 与 `.outline-journal`，忽略 `template.json`）。格式为 `{ "中文原文": "译文" }`（可选 `"_meta": { "name": "…" }`），支持放 `zh-TW.json` 局部覆盖，或从关于页导出 `template.json`。
 - **回退策略**：`zh-TW` 优先查用户自定义 `zh-TW` 覆盖包，再查内置 `src/locales/zh-TW.js`，最后回退中文原文；其他自定义语言包缺少某条词条时，`zh*` 回退简体中文原文，其余语系先回退英文再回退中文原文。
 

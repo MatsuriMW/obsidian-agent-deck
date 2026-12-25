@@ -588,6 +588,17 @@ test("checkTestHygiene catches POSIX absolute literal path.join() inside path no
   assert.deepEqual(check('assert.equal(osUserDataDir({ platform: "darwin" }), path.join("/Users/a", "Library"));'), []);
 });
 
+test("checkTestHygiene catches host temp env.PATH paired with hardcoded POSIX platform", () => {
+  const check = (code) => arch.checkTestHygiene({ "sample.test.mjs": code });
+  assert.equal(check('const dir = fs.mkdtempSync(path.join(os.tmpdir(), "x-"));\nconst binDir = path.join(dir, "bin");\nf({ env: { PATH: binDir }, platform: "darwin" });').length, 1);
+  assert.equal(check('withTempDir((d) => f({ env: { PATH: path.join(d, "bin") }, platform: "linux" }));').length, 1);
+  assert.equal(check('const dir = os.tmpdir();\nconst env = { PATH: `${dir}/bin` };\nf({ env, platform: "darwin" });').length, 1);
+  assert.deepEqual(check('const dir = os.tmpdir();\nconst binDir = path.join(dir, "bin");\nf({ pathEntries: [binDir], env: { PATH: binDir }, platform: "darwin" });'), []);
+  assert.deepEqual(check('const dir = os.tmpdir();\nconst hostPlatform = process.platform === "win32" ? "win32" : "darwin";\nf({ env: { PATH: path.join(dir, "bin") }, platform: hostPlatform });'), []);
+  assert.deepEqual(check('f({ env: { PATH: "/usr/bin" }, platform: "linux" });'), []);
+  assert.deepEqual(check('const dir = os.tmpdir();\nf({ env: { PATH: path.join(dir, "bin") }, platform: "win32" });'), []);
+});
+
 test("Obsidian review Shift-Left: checkNoRegexLookbehind and CSS lint rules", () => {
   const checkRe = (code) => arch.checkNoRegexLookbehind({ "sample.js": code });
   assert.equal(checkRe('export const r = /(?<=a)b/;').length, 1);

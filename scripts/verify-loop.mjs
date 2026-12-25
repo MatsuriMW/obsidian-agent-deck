@@ -230,6 +230,7 @@ function addHostSmokeSteps(steps, env, existsSync, hasObsidianCli) {
   );
   if (vaultName && hasObsidianCli) {
     steps.push(
+      makeStep("host-smoke-clear-errors", "obsidian dev:errors clear", "obsidian", [`vault=${vaultName}`, "dev:errors", "clear"]),
       makeStep("host-smoke-reload", "obsidian plugin:reload id=agent-deck", "obsidian", [`vault=${vaultName}`, "plugin:reload", "id=agent-deck"]),
       makeStep("host-smoke-errors", "obsidian dev:errors", "obsidian", [`vault=${vaultName}`, "dev:errors"]),
     );
@@ -238,6 +239,15 @@ function addHostSmokeSteps(steps, env, existsSync, hasObsidianCli) {
 
 export function stripAnsi(text) {
   return String(text || "").replace(ANSI_OSC_RE, "").replace(ANSI_CSI_RE, "");
+}
+
+export function evaluateHostSmokeErrors(output) {
+  const cleaned = stripAnsi(output).trim();
+  if (!cleaned || /^No errors captured\.?$/i.test(cleaned)) {
+    return { ok: true, errors: [] };
+  }
+  const lines = cleaned.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return { ok: false, errors: lines.slice(0, 5) };
 }
 
 export function extractTopErrors(text, limit = 5) {
@@ -320,6 +330,7 @@ export function planVerification({
   hostSmoke = false,
   bench = false,
   skipBench = false,
+  skipDead = false,
   hasStaged = false,
   hasOxlint = false,
   env = process.env,
@@ -457,6 +468,7 @@ export function planVerification({
     }
 
     if (/^test\/[^/]+\.test\.mjs$/.test(file)) {
+      needsArch = true;
       testSuites.add(file);
     }
 
@@ -504,6 +516,12 @@ export function planVerification({
     steps.push(
       makeStep("lint", "npm run lint", "npm", ["run", "lint"]),
       makeStep("verify-models", "npm run verify:models", "npm", ["run", "verify:models"]),
+    );
+    // Synthesize and verify macOS Swift sources BEFORE build so main.js embeds the fresh menubar.swift.
+    if (flags.menubarChanged) {
+      addMenubarSteps(steps, platform);
+    }
+    steps.push(
       makeStep("build", "npm run build", "npm", ["run", "build"]),
       makeStep("test", "npm test", "npm", ["test"], { stripGitEnv: true }),
       makeStep("eval", "npm run eval", "npm", ["run", "eval"], { stripGitEnv: true }),
@@ -522,8 +540,19 @@ export function planVerification({
     steps.push(
       makeStep("check-deploy", "npm run check:deploy", "npm", ["run", "check:deploy"]),
     );
-    if (flags.menubarChanged) {
-      addMenubarSteps(steps, platform);
+    if (!skipDead) {
+      const jsChanged = normalizedFiles.some((f) => /^(?:src\/.+\.js|scripts\/.+\.mjs)$/.test(f));
+      if (jsChanged) {
+        steps.push(
+          makeStep("dead-exports", "node scripts/check-dead-ratchet.mjs", "node", ["scripts/check-dead-ratchet.mjs"]),
+        );
+      } else {
+        steps.push(
+          makeStep("dead-exports", "knip dead-export ratchet", "noop", [], {
+            skipReason: "no changed JS files to audit with knip",
+          }),
+        );
+      }
     }
     steps.push(
       makeStep("git-diff-check", "git diff --check", "git", ["-c", "core.quotepath=false", "diff", "--no-ext-diff", "--check"]),
@@ -795,6 +824,7 @@ function parseArgs(argv) {
   let hostSmoke = false;
   let bench = false;
   let skipBench = false;
+  let skipDead = false;
   let worktreeOnly = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -819,6 +849,8 @@ function parseArgs(argv) {
       bench = true;
     } else if (arg === "--skip-bench") {
       skipBench = true;
+    } else if (arg === "--skip-dead") {
+      skipDead = true;
     } else if (arg === "--worktree-only") {
       worktreeOnly = true;
     } else {
@@ -829,7 +861,7 @@ function parseArgs(argv) {
   if (mode !== "fast" && mode !== "full") {
     throw new Error(`Invalid --mode "${mode}" (expected "fast" or "full")`);
   }
-  return { mode, base, json, dryRun, hostSmoke, bench, skipBench, worktreeOnly };
+  return { mode, base, json, dryRun, hostSmoke, bench, skipBench, skipDead, worktreeOnly };
 }
 
 function formatDuration(ms) {
@@ -854,6 +886,7 @@ async function main() {
     hostSmoke: opts.hostSmoke,
     bench: opts.bench,
     skipBench: opts.skipBench,
+    skipDead: opts.skipDead,
     hasStaged: gitInfo.hasStaged,
     hasOxlint,
     env: process.env,
@@ -922,14 +955,24 @@ async function main() {
     const durationMs = Date.now() - started;
     fs.writeFileSync(logPath, res.output, "utf8");
 
-    const ok = !res.error && !res.timedOut && res.status === 0;
+    let ok = !res.error && !res.timedOut && res.status === 0;
+    let topErrors = [];
+    if (ok && step.id === "host-smoke-errors") {
+      const smokeCheck = evaluateHostSmokeErrors(res.output);
+      if (!smokeCheck.ok) {
+        ok = false;
+        topErrors = smokeCheck.errors;
+      }
+    }
     if (ok && step.id === "eval") {
       evalMetrics = parseEvalMetrics(res.output);
     }
     if (ok && step.id === "bench-jsonl") {
       benchMetrics = parseBenchMetrics(res.output);
     }
-    const topErrors = ok ? [] : extractTopErrors(res.output, 5);
+    if (!ok && topErrors.length === 0) {
+      topErrors = extractTopErrors(res.output, 5);
+    }
     const entry = {
       id: step.id,
       label: step.label,

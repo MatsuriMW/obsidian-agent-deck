@@ -118,7 +118,6 @@ export const FILE_SIZE_CAPS = {
     "main.js": 650,
     "host/host-bridge.js": 320,
     "client-bridge.js": 360,
-    "locales/zh-TW.js": 2450,
   },
 };
 
@@ -582,6 +581,21 @@ export function checkFileSizes(filesByRel, caps = FILE_SIZE_CAPS) {
     }
   }
   return errors;
+}
+
+export function collectFileSizeWarnings(filesByRel, caps = FILE_SIZE_CAPS, warnRatio = 0.95) {
+  const warnings = [];
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    const norm = rel.replace(/\\/g, "/");
+    const limit = caps.overrides?.[norm] ?? caps.defaultLimit;
+    if (!limit) continue;
+    const lines = String(code).split("\n").length;
+    const threshold = Math.ceil(limit * warnRatio);
+    if (lines <= limit && lines >= threshold) {
+      warnings.push(`File size headroom warning: src/${norm} is ${lines}/${limit} lines (${limit - lines} remaining). Consider splitting before hitting the cap.`);
+    }
+  }
+  return warnings;
 }
 
 export function checkStyleEntry(source, cssFilesByRel = null) {
@@ -1135,7 +1149,8 @@ export function checkTestHygiene(testFilesByRel) {
     const norm = rel.replace(/\\/g, "/");
     const maybeVm = /\b(?:node:)?vm\b/.test(code);
     const maybePathJoin = /\bpath(?:\.join|\[\s*["']join["']\s*\])\s*\(/.test(code);
-    if (!maybeVm && !maybePathJoin) continue;
+    const maybePosixPlatform = /\bplatform\s*:\s*["'](?:darwin|linux)["']/.test(code);
+    if (!maybeVm && !maybePathJoin && !maybePosixPlatform) continue;
     const ast = parseModuleAst(code);
     if (maybeVm) {
       let hit = false;
@@ -1162,7 +1177,7 @@ export function checkTestHygiene(testFilesByRel) {
         errors.push(`Test hygiene violation: test/${norm} cannot import vm/node:vm; use test/helpers/load-plugin.mjs or direct imports`);
       }
     }
-    if (maybePathJoin) {
+    if (maybePathJoin || maybePosixPlatform) {
       const scopes = [new Map()];
       const seenLines = new Set();
       const lookup = (name) => {
@@ -1188,6 +1203,16 @@ export function checkTestHygiene(testFilesByRel) {
           }
         }
       };
+      const memberPropName = (member) => (!member.computed
+        ? member.property?.name
+        : (member.property?.type === "Literal" && typeof member.property.value === "string"
+          ? member.property.value
+          : ""));
+      const objPropName = (prop) => (prop?.type !== "Property"
+        ? ""
+        : (!prop.computed
+          ? (prop.key?.name || (prop.key?.type === "Literal" ? String(prop.key.value) : ""))
+          : (prop.key?.type === "Literal" ? String(prop.key.value) : "")));
       const isBadHostJoin = (expr) => {
         if (
           expr?.type !== "CallExpression"
@@ -1197,21 +1222,63 @@ export function checkTestHygiene(testFilesByRel) {
         ) {
           return false;
         }
-        const propName = !expr.callee.computed
-          ? expr.callee.property?.name
-          : (expr.callee.property?.type === "Literal" && typeof expr.callee.property.value === "string"
-            ? expr.callee.property.value
-            : "");
-        if (propName !== "join") return false;
+        if (memberPropName(expr.callee) !== "join") return false;
         const first = expr.arguments?.[0];
         if (first?.type === "Literal" && isPosixAbsLit(first.value)) return true;
         return first?.type === "Identifier" && lookup(first.name)?.kind === "posix";
+      };
+      const exprUsesHostTmp = (expr) => {
+        if (!expr || typeof expr !== "object") return false;
+        if (expr.type === "Identifier") return lookup(expr.name)?.kind === "hostTmp";
+        if (expr.type === "TemplateLiteral") return (expr.expressions || []).some(exprUsesHostTmp);
+        if (expr.type === "BinaryExpression" && expr.operator === "+") {
+          return exprUsesHostTmp(expr.left) || exprUsesHostTmp(expr.right);
+        }
+        if (expr.type === "CallExpression") {
+          const { callee, arguments: args } = expr;
+          if (callee?.type === "Identifier" && (callee.name === "mkdtempSync" || callee.name === "tmpdir")) {
+            return true;
+          }
+          if (callee?.type === "MemberExpression" && callee.object?.type === "Identifier") {
+            const prop = memberPropName(callee);
+            if (callee.object.name === "os" && prop === "tmpdir") return true;
+            if (callee.object.name === "fs" && prop === "mkdtempSync") return true;
+            if (callee.object.name === "path" && (prop === "join" || prop === "resolve")) {
+              return (args || []).some(exprUsesHostTmp);
+            }
+          }
+        }
+        return false;
+      };
+      const objectHasHostTmpEnvPath = (objExpr) => {
+        if (objExpr?.type !== "ObjectExpression") return false;
+        for (const prop of objExpr.properties || []) {
+          const name = objPropName(prop);
+          if ((name === "PATH" || name === "Path") && exprUsesHostTmp(prop.value)) {
+            return true;
+          }
+        }
+        return false;
       };
       const emit = (line) => {
         if (!seenLines.has(line)) {
           seenLines.add(line);
           errors.push(`Test hygiene violation: test/${norm}:L${line} passes POSIX absolute literal into host path.join() inside a path normalizer; use path.posix.join(), os.tmpdir(), or a win32/posix branch`);
         }
+      };
+      const emitPosixPathTrap = (line, plat) => {
+        const key = `posix-path-trap:${line}`;
+        if (!seenLines.has(key)) {
+          seenLines.add(key);
+          errors.push(`Test hygiene violation: test/${norm}:L${line} passes host temp path into env.PATH with hardcoded POSIX platform "${plat}"; on Windows C:\\... splits on ':'. Use process.platform === "win32" ? "win32" : "${plat}", pass pathEntries, or use a virtual POSIX path`);
+        }
+      };
+      const classifyBinding = (init) => {
+        if (init?.type === "Literal" && isPosixAbsLit(init.value)) return { kind: "posix" };
+        if (isBadHostJoin(init)) return { kind: "badJoin" };
+        if (exprUsesHostTmp(init)) return { kind: "hostTmp" };
+        if (objectHasHostTmpEnvPath(init)) return { kind: "hostTmpEnv" };
+        return { kind: "other" };
       };
       const checkArgExpr = (expr) => {
         if (!expr || typeof expr !== "object") return;
@@ -1232,7 +1299,7 @@ export function checkTestHygiene(testFilesByRel) {
           }
         }
       };
-      const walkScoped = (node) => {
+      const walkScoped = (node, hostTmpFirstParam = false) => {
         if (!node || typeof node !== "object") return;
         if (Array.isArray(node)) {
           for (const item of node) walkScoped(item);
@@ -1251,7 +1318,9 @@ export function checkTestHygiene(testFilesByRel) {
         if (node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") {
           scopes.push(new Map());
           if (node.id?.type === "Identifier") bind(node.id.name, { kind: "other" });
-          for (const p of node.params || []) bindPattern(p);
+          for (let i = 0; i < (node.params || []).length; i += 1) {
+            bindPattern(node.params[i], i === 0 && hostTmpFirstParam ? { kind: "hostTmp" } : { kind: "other" });
+          }
           walkScoped(node.body);
           scopes.pop();
           return;
@@ -1269,13 +1338,7 @@ export function checkTestHygiene(testFilesByRel) {
         if (node.type === "VariableDeclarator") {
           if (node.init) walkScoped(node.init);
           if (node.id?.type === "Identifier") {
-            if (node.init?.type === "Literal" && isPosixAbsLit(node.init.value)) {
-              bind(node.id.name, { kind: "posix" });
-            } else if (isBadHostJoin(node.init)) {
-              bind(node.id.name, { kind: "badJoin" });
-            } else {
-              bind(node.id.name, { kind: "other" });
-            }
+            bind(node.id.name, classifyBinding(node.init));
           } else {
             bindPattern(node.id);
           }
@@ -1283,9 +1346,7 @@ export function checkTestHygiene(testFilesByRel) {
         }
         if (node.type === "AssignmentExpression" && node.operator === "=" && node.left?.type === "Identifier") {
           if (node.right) walkScoped(node.right);
-          const next = node.right?.type === "Literal" && isPosixAbsLit(node.right.value)
-            ? { kind: "posix" }
-            : (isBadHostJoin(node.right) ? { kind: "badJoin" } : { kind: "other" });
+          const next = classifyBinding(node.right);
           let targetScope = scopes[scopes.length - 1];
           for (let i = scopes.length - 1; i >= 0; i -= 1) {
             if (scopes[i].has(node.left.name)) {
@@ -1296,12 +1357,41 @@ export function checkTestHygiene(testFilesByRel) {
           targetScope.set(node.left.name, next);
           return;
         }
+        if (maybePosixPlatform && node.type === "ObjectExpression") {
+          let posixPlat = "";
+          let hasPathEntries = false;
+          let envNode = null;
+          for (const prop of node.properties || []) {
+            const name = objPropName(prop);
+            if (name === "pathEntries") {
+              hasPathEntries = true;
+            } else if (name === "platform" && prop.value?.type === "Literal" && (prop.value.value === "darwin" || prop.value.value === "linux")) {
+              posixPlat = prop.value.value;
+            } else if (name === "env") {
+              envNode = prop.value;
+            }
+          }
+          if (posixPlat && !hasPathEntries && envNode) {
+            const badEnv = objectHasHostTmpEnvPath(envNode)
+              || (envNode.type === "Identifier" && lookup(envNode.name)?.kind === "hostTmpEnv");
+            if (badEnv) emitPosixPathTrap(node.loc?.start?.line || 0, posixPlat);
+          }
+        }
         if (node.type === "CallExpression") {
           const calleeName = node.callee?.type === "Identifier"
             ? node.callee.name
             : (node.callee?.type === "MemberExpression" && !node.callee.computed ? node.callee.property?.name : "");
-          if (TEST_PATH_NORMALIZERS.has(calleeName)) {
+          if (maybePathJoin && TEST_PATH_NORMALIZERS.has(calleeName)) {
             for (const arg of node.arguments || []) checkArgExpr(arg);
+          }
+          if (calleeName === "withTempDir") {
+            walkScoped(node.callee);
+            for (let i = 0; i < (node.arguments || []).length; i += 1) {
+              const arg = node.arguments[i];
+              const isCb = i === 0 && (arg?.type === "ArrowFunctionExpression" || arg?.type === "FunctionExpression");
+              walkScoped(arg, isCb);
+            }
+            return;
           }
         }
         for (const [k, v] of Object.entries(node)) {
@@ -1751,6 +1841,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkGrammarMarkerBoundary(filesByRel));
   errors.push(...checkSessionTitleBoundary(filesByRel));
   errors.push(...checkFileSizes(filesByRel));
+  const warnings = collectFileSizeWarnings(filesByRel);
   const stylesDir = path.join(srcDir, "styles");
   const cssFilesByRel = {};
   for (const abs of walkFilesByExt(stylesDir, ".css")) {
@@ -1840,6 +1931,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     fileCount: absAllSrc.length,
     jsCount: absJs.length,
     errors,
+    warnings,
   };
 }
 
@@ -1847,6 +1939,9 @@ const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(
 if (isCli) {
   runArchLint()
     .then((res) => {
+      for (const w of res.warnings || []) {
+        console.warn(`WARN: ${w}`);
+      }
       if (!res.ok) {
         console.error(`✗ arch lint failed (${res.errors.length} issue(s)):\n- ${res.errors.join("\n- ")}`);
         process.exit(1);

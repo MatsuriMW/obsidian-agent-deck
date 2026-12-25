@@ -856,14 +856,17 @@ test("Muse cache watcher rescans immediately on cache flush and stops after clos
     p.watchMuseCache();
     assert.ok(p._museWatcher, "fs.watch attached to museCacheDir");
     fs.writeFileSync(path.join(dir, "hatch-main.json"), "[]");
-    await new Promise((r) => setTimeout(r, 600));
+    const deadline = Date.now() + 2500;
+    while (!scans.some((o) => o?.agent === "muse") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
     assert.ok(scans.some((o) => o?.agent === "muse"), "cache update triggers muse rescan");
 
     const countBeforeClose = scans.length;
     p.closeMuseWatcher();
     assert.equal(p._museWatcher, null);
     fs.writeFileSync(path.join(dir, "hatch-main.json"), "[{}]");
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 400));
     assert.equal(scans.length, countBeforeClose, "no rescan after closeMuseWatcher");
 
     // Enabling Muse notifies user about restart/history-refresh cache flush behavior

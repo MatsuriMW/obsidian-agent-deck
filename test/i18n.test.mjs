@@ -75,8 +75,18 @@ assert.equal(bad.length, 0, `placeholder mismatch:\n  ${bad.join('\n  ')}`);
 
 console.log(`PASS i18n table: ${Object.keys(en).length} English strings, no duplicates, no missing call sites`);
 
-// 5. built-in zh-TW table placeholder check & runtime switching, custom packs, fallbacks
-const zhTW = (await import('../src/locales/zh-TW.js')).default;
+// 5. built-in zh-TW table fragments uniqueness, placeholder check & runtime switching, custom packs, fallbacks
+const zhTWMod = await import('../src/locales/zh-TW.js');
+const zhTW = zhTWMod.default;
+const zhTwSeen = new Map();
+const zhTwDupes = [];
+for (const [name, table] of Object.entries(zhTWMod.fragments || {})) {
+  for (const key of Object.keys(table || {})) {
+    if (zhTwSeen.has(key)) zhTwDupes.push(`${key} (${zhTwSeen.get(key)} + ${name})`);
+    else zhTwSeen.set(key, name);
+  }
+}
+assert.equal(zhTwDupes.length, 0, `duplicate keys across zh-TW fragments: ${zhTwDupes.join(' | ')}`);
 const badTw = [];
 for (const [key, value] of Object.entries(zhTW)) {
   const a = [...key.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
@@ -239,4 +249,67 @@ assert.equal(
 console.log("PASS user-facing strings: every notice, thrown error and status message goes through t()");
 });
 
+}
+
+// --- menubar LABEL_KEYS three-way sync ---
+{
+const { default: test } = await import("node:test");
+const { default: assert } = await import("node:assert/strict");
+const { default: fs } = await import("node:fs");
+const { default: path } = await import("node:path");
+const espree = await import("espree");
+
+test("menubar LABEL_KEYS stay in 3-way sync with src/menubar/*.swift and src/locales/en.js", async () => {
+  const root = path.join(import.meta.dirname, "..");
+  const menubarJs = fs.readFileSync(path.join(root, "src", "menubar.js"), "utf8");
+  const ast = espree.parse(menubarJs, { ecmaVersion: "latest", sourceType: "module" });
+  const labelKeys = [];
+  for (const stmt of ast.body) {
+    if (stmt.type !== "VariableDeclaration") continue;
+    for (const decl of stmt.declarations) {
+      if (decl.id?.type === "Identifier" && decl.id.name === "LABEL_KEYS" && decl.init?.type === "ArrayExpression") {
+        for (const el of decl.init.elements) {
+          assert.equal(el?.type === "Literal" && typeof el.value === "string", true, "LABEL_KEYS must contain string literals");
+          labelKeys.push(el.value);
+        }
+      }
+    }
+  }
+  assert.ok(labelKeys.length > 0, "failed to extract LABEL_KEYS from src/menubar.js");
+
+  const dupes = labelKeys.filter((k, idx) => labelKeys.indexOf(k) !== idx);
+  assert.deepEqual(dupes, [], `duplicate LABEL_KEYS entries: ${dupes.join(", ")}`);
+
+  const en = (await import("../src/locales/en.js")).default;
+  const missingEn = labelKeys.filter((k) => !Object.hasOwn(en, k));
+  assert.deepEqual(missingEn, [], `LABEL_KEYS missing English translations:\n  ${missingEn.join("\n  ")}`);
+
+  const labelSet = new Set(labelKeys);
+  const swiftDir = path.join(root, "src", "menubar");
+  const swiftKeys = new Set();
+  for (const file of fs.readdirSync(swiftDir).filter((f) => f.endsWith(".swift")).sort()) {
+    const text = fs.readFileSync(path.join(swiftDir, file), "utf8");
+    for (const m of text.matchAll(/\bL\(\s*"((?:[^"\\]|\\.)*)"/g)) swiftKeys.add(m[1]);
+    for (const m of text.matchAll(/\bL\([^"\n]*?\?\s*"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+      swiftKeys.add(m[1]);
+      swiftKeys.add(m[2]);
+    }
+    for (const m of text.matchAll(/KeywordStyle\([^)]*?\bkey:\s*"((?:[^"\\]|\\.)*)"/g)) swiftKeys.add(m[1]);
+    const nowBarMatch = /struct\s+NowGroupBar\b[\s\S]*?(?=\nstruct\s+|\n*$)/.exec(text);
+    if (nowBarMatch) {
+      for (const m of nowBarMatch[0].matchAll(/\(\s*"(?:project|status|flat)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)/g)) {
+        swiftKeys.add(m[1]);
+      }
+    }
+  }
+  assert.ok(swiftKeys.size > 0, "failed to extract any Swift L() keys");
+
+  const missingFromLabelKeys = [...swiftKeys].filter((k) => !labelSet.has(k));
+  assert.deepEqual(
+    missingFromLabelKeys,
+    [],
+    `Swift menubar keys missing from src/menubar.js LABEL_KEYS:\n  ${missingFromLabelKeys.join("\n  ")}`,
+  );
+  console.log(`PASS menubar i18n 3-way sync: ${swiftKeys.size} Swift keys, ${labelKeys.length} LABEL_KEYS, all translated in en.js`);
+});
 }
