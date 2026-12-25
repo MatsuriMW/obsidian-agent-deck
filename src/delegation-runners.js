@@ -17,6 +17,7 @@ import {
   parseWindowsRegProxy,
   cleanEnv,
   resolveInstalledAgentBinary,
+  applyAgyPromptBudget,
   resolveWindowsTerminalCli,
   uninstalledAgentsFor,
   findAgentBinary,
@@ -520,9 +521,18 @@ export class AntigravityRunner extends CliProcessRunner {
     const model = resolveCliModel(d.plugin, "antigravity", rawModel);
     const effort = opts.effort !== undefined ? opts.effort : (cfg.effort || "");
     const extra = splitShellArgs(cfg.extraArgs || "");
-    const rawPrompt = String(opts.prompt ?? "");
+    const budget = applyAgyPromptBudget(String(opts.prompt ?? ""));
+    const rawPrompt = budget.prompt;
+    if (budget.truncated) {
+      this.trace?.recordFrame("agy.prompt_trimmed", `orig=${budget.originalBytes} final=${budget.finalBytes} dropped=${budget.droppedBytes}`);
+      if (this.job.contextStats && typeof this.job.contextStats === "object") {
+        this.job.contextStats.trimmedPeripheral = true;
+      }
+      this.d.notice?.(budget.note, 8000);
+    }
+    const promptBytes = Buffer.byteLength(rawPrompt, "utf8");
     const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(String(bin || ""));
-    const useStdin = isWinCmd || (process.platform === "win32" && rawPrompt.length > 6000) || rawPrompt.length > 60000;
+    const useStdin = isWinCmd || (process.platform === "win32" && promptBytes > 6000) || promptBytes > 60000;
 
     const args = ["--output-format", "stream-json"];
     if (useStdin) args.push("--input-format", "stream-json");

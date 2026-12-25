@@ -79,21 +79,21 @@ const AGENT_BINARY_SPECS = {
   },
   antigravity: {
     fallback: "agy",
-    candidates: () => process.platform === "win32"
+    acceptCandidate: (filePath) => isAgyCliCandidate(filePath),
+    candidates: ({ homeDir = home(), env = process.env, platform = process.platform } = {}) => platform === "win32"
       ? [
-          path.join(home(), ".local", "bin", "agy.exe"),
-          path.join(home(), ".gemini", "antigravity-cli", "bin", "agy.exe"),
-          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "Programs", "antigravity-cli", "agy.exe"),
-          path.join(home(), ".npm-global", "bin", "agy.cmd"),
+          path.join(osLocalAppDataDir({ homeDir, platform: "win32", env }), "agy", "bin", "agy.exe"),
+          path.join(homeDir, ".local", "bin", "agy.exe"),
+          path.join(homeDir, ".gemini", "antigravity-cli", "bin", "agy.exe"),
+          path.join(osLocalAppDataDir({ homeDir, platform: "win32", env }), "Programs", "antigravity-cli", "agy.exe"),
+          path.join(homeDir, ".npm-global", "bin", "agy.cmd"),
         ]
       : [
-          path.join(home(), ".local/bin/agy"),
-          path.join(home(), ".npm-global/bin/agy"),
+          path.join(homeDir, ".local/bin/agy"),
+          path.join(homeDir, ".npm-global/bin/agy"),
           "/opt/homebrew/bin/agy",
           "/usr/local/bin/agy",
           "/Applications/Antigravity.app/Contents/Resources/bin/agy",
-          "/Applications/Antigravity.app/Contents/Resources/app/bin/agy",
-          path.join(home(), "Applications/Antigravity.app/Contents/Resources/app/bin/agy"),
         ],
   },
   opencode: {
@@ -254,6 +254,119 @@ const AGENT_BINARY_SPECS = {
   },
 };
 
+const MACHO_MAGICS = new Set([
+  0xfeedface, 0xcefaedfe,
+  0xfeedfacf, 0xcffaedfe,
+  0xcafebabe, 0xbebafeca,
+  0xcafebabf, 0xbfbafeca,
+]);
+
+/**
+ * Accept native Mach-O/PE/ELF agy binaries and clean Homebrew-style `exec <native>` wrappers,
+ * while rejecting IDE launchers that reference ELECTRON_RUN_AS_NODE or cli.js.
+ */
+export function isAgyCliCandidate(filePath, _depth = 0) {
+  if (!filePath || _depth > 2) return false;
+  let fd = -1;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) return false;
+    fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(4096);
+    const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+    if (bytesRead < 2) return false;
+    const head = buf.subarray(0, bytesRead);
+    if (bytesRead >= 4 && head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46) return true;
+    if (head[0] === 0x4d && head[1] === 0x5a) return true;
+    if (bytesRead >= 4 && MACHO_MAGICS.has(head.readUInt32BE(0))) return true;
+    const text = head.toString("utf8");
+    if (/ELECTRON_RUN_AS_NODE|\bcli\.js\b/i.test(text)) return false;
+    if (/\.(?:cmd|bat)$/i.test(filePath)) {
+      const unwrapped = resolveWindowsTerminalCli(filePath);
+      if (!unwrapped || unwrapped.prefix.length > 0 || unwrapped.bin === filePath) return false;
+      return isAgyCliCandidate(unwrapped.bin, _depth + 1);
+    }
+    if (!/^#!/.test(text)) return false;
+    const execLine = /^[ \t]*exec[ \t]+(.+)$/m.exec(text);
+    if (!execLine) return false;
+    const normLine = execLine[1].replace(/\$\(dirname\s+"?\$0"?\)|\$\{0%\/\*\}/g, path.dirname(filePath));
+    const targetMatch = /^(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/.exec(normLine.trim());
+    const resolved = targetMatch ? (targetMatch[1] || targetMatch[2] || targetMatch[3] || "") : "";
+    if (!resolved || resolved.includes("$") || !path.isAbsolute(resolved)) return false;
+    return isAgyCliCandidate(resolved, _depth + 1);
+  } catch {
+    return false;
+  } finally {
+    if (fd >= 0) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
+export const AGY_MAX_PROMPT_BYTES = 160 * 1024;
+
+function sliceUtf8Tail(text, maxBytes) {
+  if (maxBytes <= 0 || !text) return "";
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  const chars = Array.from(text);
+  let used = 0;
+  let start = chars.length;
+  while (start > 0) {
+    const chBytes = Buffer.byteLength(chars[start - 1], "utf8");
+    if (used + chBytes > maxBytes) break;
+    used += chBytes;
+    start -= 1;
+  }
+  return chars.slice(start).join("");
+}
+
+/**
+ * Enforce agy's safe UTF-8 prompt budget (160 KB) because agy 1.6.4 stream-json
+ * silently truncates tail bytes past ~185-192 KB with exit 0 / status SUCCESS.
+ * Keeps a short leading pointer/system paragraph and the trailing core task intact.
+ */
+export function applyAgyPromptBudget(rawPrompt, maxBytes = AGY_MAX_PROMPT_BYTES) {
+  const prompt = String(rawPrompt ?? "");
+  const originalBytes = Buffer.byteLength(prompt, "utf8");
+  if (originalBytes <= maxBytes) {
+    return { prompt, truncated: false, originalBytes, finalBytes: originalBytes, droppedBytes: 0, note: "" };
+  }
+  const sepIdx = prompt.indexOf("\n\n");
+  const candidateLead = sepIdx > 0 ? prompt.slice(0, sepIdx) : "";
+  const lead = candidateLead && Buffer.byteLength(candidateLead, "utf8") <= Math.min(1024, Math.floor(maxBytes * 0.1))
+    ? candidateLead
+    : "";
+  const leadBytes = lead ? Buffer.byteLength(lead, "utf8") : 0;
+  const makeMarker = (dropped) => {
+    const core = t("[上下文已按 agy 160 KB 上限裁剪：原始 {orig} 字节，已省略 {dropped} 字节外围上下文，末尾核心任务已完整保留]", {
+      orig: originalBytes,
+      dropped,
+    });
+    return lead ? `\n\n${core}\n\n` : `${core}\n\n`;
+  };
+  const droppedEstimate = originalBytes - maxBytes;
+  let marker = makeMarker(droppedEstimate);
+  let markerBytes = Buffer.byteLength(marker, "utf8");
+  let tailBudget = Math.max(0, maxBytes - leadBytes - markerBytes);
+  let tail = sliceUtf8Tail(prompt.slice(leadBytes ? lead.length + 2 : 0), tailBudget);
+  let droppedBytes = Math.max(0, originalBytes - leadBytes - Buffer.byteLength(tail, "utf8"));
+  marker = makeMarker(droppedBytes);
+  markerBytes = Buffer.byteLength(marker, "utf8");
+  if (leadBytes + markerBytes + Buffer.byteLength(tail, "utf8") > maxBytes) {
+    tailBudget = Math.max(0, maxBytes - leadBytes - markerBytes);
+    tail = sliceUtf8Tail(tail, tailBudget);
+    droppedBytes = Math.max(0, originalBytes - leadBytes - Buffer.byteLength(tail, "utf8"));
+    marker = makeMarker(droppedBytes);
+  }
+  const out = `${lead}${marker}${tail}`;
+  const finalBytes = Buffer.byteLength(out, "utf8");
+  const note = t("提示词超过 agy 160 KB 安全上限（{orig} 字节），已省略 {dropped} 字节外围上下文并保留末尾核心任务。", {
+    orig: originalBytes,
+    dropped: droppedBytes,
+  });
+  return { prompt: out, truncated: true, originalBytes, finalBytes, droppedBytes, note };
+}
+
 function expandCandidateExts(p, platform = process.platform) {
   if (platform === "win32" && !/\.(?:exe|cmd|bat|com)$/i.test(p)) {
     return [`${p}.exe`, `${p}.cmd`, `${p}.bat`, p];
@@ -261,38 +374,44 @@ function expandCandidateExts(p, platform = process.platform) {
   return [p];
 }
 
-function resolveBinaryInEnv(configured, candidates, names) {
+function resolveBinaryInEnv(configured, candidates, names, { homeDir = home(), env = process.env, platform = process.platform, accept = null } = {}) {
   const custom = configured && String(configured).trim();
   if (custom) {
-    const p = norm(custom);
-    for (const cand of expandCandidateExts(p)) {
+    const p = expandHome(stripWinLongPrefix(custom), homeDir);
+    for (const cand of expandCandidateExts(p, platform)) {
       try { if (fs.statSync(cand).isFile()) return cand; } catch { /* next */ }
     }
-    return findInPathDirs(custom, expandedPathEntries());
+    return findInPathDirs(custom, expandedPathEntries(undefined, homeDir, { platform, env }), { platform, env });
   }
   for (const p of candidates) {
-    for (const cand of expandCandidateExts(p)) {
-      try { if (fs.statSync(cand).isFile()) return cand; } catch { /* next */ }
+    for (const cand of expandCandidateExts(p, platform)) {
+      try { if (fs.statSync(cand).isFile() && (!accept || accept(cand))) return cand; } catch { /* next */ }
     }
   }
-  const dirs = expandedPathEntries();
+  const dirs = expandedPathEntries(undefined, homeDir, { platform, env });
   for (const name of names) {
-    const hit = findInPathDirs(name, dirs);
+    const hit = findInPathDirs(name, dirs, { platform, env, accept });
     if (hit) return hit;
   }
   return "";
 }
 
-function findBinary(configured, candidates, fallback, altFallbacks = []) {
+function findBinary(configured, candidates, fallback, altFallbacks = [], opts = {}) {
   const custom = configured && String(configured).trim();
   if (custom) return norm(custom);
-  return resolveBinaryInEnv("", candidates, [fallback, ...altFallbacks]) || fallback;
+  return resolveBinaryInEnv("", candidates, [fallback, ...altFallbacks], opts) || fallback;
 }
 
-export function resolveInstalledAgentBinary(agent, configured = "") {
+export function resolveInstalledAgentBinary(agent, configured = "", { homeDir = home(), env = process.env, platform = process.platform } = {}) {
   const spec = AGENT_BINARY_SPECS[agent];
-  if (!spec) return resolveBinaryInEnv(configured, [], agent ? [agent] : []);
-  return resolveBinaryInEnv(configured, spec.candidates(), [spec.fallback, ...(spec.altFallbacks || [])]);
+  const opts = { homeDir, env, platform };
+  if (!spec) return resolveBinaryInEnv(configured, [], agent ? [agent] : [], opts);
+  return resolveBinaryInEnv(
+    configured,
+    spec.candidates(opts),
+    [spec.fallback, ...(spec.altFallbacks || [])],
+    { ...opts, accept: spec.acceptCandidate || null },
+  );
 }
 
 // 能否无人值守地后台执行：要有后台 runner；声明 handoffFallback 的 Agent 还得本机装了 CLI，否则只能复制交接。
@@ -351,7 +470,7 @@ export function findAgentBinary(agent, configured = "") {
     const custom = configured && String(configured).trim();
     return custom ? norm(custom) : agent || "";
   }
-  return findBinary(configured, spec.candidates(), spec.fallback, spec.altFallbacks || []);
+  return findBinary(configured, spec.candidates(), spec.fallback, spec.altFallbacks || [], { accept: spec.acceptCandidate || null });
 }
 
 export function findHermesCliBinary(configured = "", { platform = process.platform } = {}) {
