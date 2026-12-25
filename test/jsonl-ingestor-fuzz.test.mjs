@@ -516,7 +516,9 @@ test("bench-jsonl-search pure helpers compute median, iqr, p95, CLI args, and 7-
 
   assert.deepEqual(parseCliArgs(["--runs=3", "--warmup=1", "--json"]), { runs: 3, warmup: 1, json: true });
   assert.throws(() => parseCliArgs(["--runs=0"]), /Invalid --runs/);
+  assert.throws(() => parseCliArgs(["--runs=3abc"]), /Invalid --runs/);
   assert.throws(() => parseCliArgs(["--warmup=-1"]), /Invalid --warmup/);
+  assert.throws(() => parseCliArgs(["--warmup=1xyz"]), /Invalid --warmup/);
   assert.throws(() => parseCliArgs(["--bogus"]), /Unknown argument/);
 
   const goodStats = { count: 3, min: 1, max: 2, median: 1.5, p95: 1.9, iqr: 0.5 };
@@ -562,6 +564,10 @@ test("deterministic regressions: hostile null elements and non-finite/negative t
   assert.equal(safeNonNegFinite(-1), 0);
   assert.equal(safeNonNegFinite("1e309"), 0);
   assert.equal(safeNonNegFinite(NaN), 0);
+  assert.equal(safeNonNegFinite(true), 0);
+  assert.equal(safeNonNegFinite(false), 0);
+  assert.equal(safeNonNegFinite(""), 0);
+  assert.equal(safeNonNegFinite("   "), 0);
   assert.equal(safeNonNegFinite(42), 42);
   assert.deepEqual(
     extractClaudeMessageUsage({
@@ -570,6 +576,14 @@ test("deterministic regressions: hostile null elements and non-finite/negative t
       message: { id: "m1", usage: { output_tokens: -5, input_tokens: "Infinity", cache_creation_input_tokens: 7, cache_read_input_tokens: -10 } },
     }),
     { id: "m1:", at: Date.parse(now), model: "", out: 0, fresh: 7, cached: 0 },
+  );
+  assert.deepEqual(
+    extractClaudeMessageUsage({
+      type: "assistant",
+      timestamp: now,
+      message: { id: "m2", usage: { output_tokens: true, input_tokens: false, cache_creation_input_tokens: "", cache_read_input_tokens: "   " } },
+    }),
+    { id: "m2:", at: Date.parse(now), model: "", out: 0, fresh: 0, cached: 0 },
   );
   assert.equal(
     extractCodexTokenSnapshot({
@@ -585,6 +599,16 @@ test("deterministic regressions: hostile null elements and non-finite/negative t
     }),
     null,
   );
+  for (const badRaw of [true, false, "", "   "]) {
+    assert.equal(
+      extractCodexTokenSnapshot({
+        type: "event_msg",
+        payload: { type: "token_count", info: { total_token_usage: { output_tokens: badRaw, input_tokens: 100, cached_input_tokens: 10 } } },
+      }),
+      null,
+      `expected Codex snapshot to reject ${JSON.stringify(badRaw)}`,
+    );
+  }
   assert.deepEqual(
     diffCodexTokenUsage({ out: -5, fresh: Infinity, cached: NaN }, { out: 10, fresh: 20, cached: 5 }),
     { out: 10, fresh: 20, cached: 5 },
@@ -592,6 +616,10 @@ test("deterministic regressions: hostile null elements and non-finite/negative t
   assert.deepEqual(
     extractAntigravityStepUsage({ created_at: now, output_tokens: -3, input_tokens: 15, cache_read_tokens: "Infinity" }),
     { at: Date.parse(now), model: "", out: 0, fresh: 15, cached: 0 },
+  );
+  assert.equal(
+    extractAntigravityStepUsage({ created_at: now, output_tokens: true, input_tokens: "", cache_read_tokens: "   " }),
+    null,
   );
 
   // Claude null elements in assistant/isSidechain/user content and TodoWrite todos

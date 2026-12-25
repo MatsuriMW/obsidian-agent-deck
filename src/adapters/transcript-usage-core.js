@@ -5,6 +5,7 @@ import { toEpochMs } from "../infra/platform.js";
 
 /** Coerce a numeric token count to a non-negative finite number (0 for negative, NaN, or Infinity). */
 export function safeNonNegFinite(v) {
+  if (typeof v === "boolean" || (typeof v === "string" && !v.trim())) return 0;
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -43,6 +44,7 @@ export function extractCodexTokenSnapshot(d) {
   if (!tot || typeof tot !== "object" || Array.isArray(tot)) return null;
   for (const raw of [tot.output_tokens, tot.input_tokens, tot.cached_input_tokens]) {
     if (raw === undefined || raw === null) continue;
+    if (typeof raw === "boolean" || (typeof raw === "string" && !raw.trim())) return null;
     const n = Number(raw);
     if (!Number.isFinite(n) || n < 0) return null;
   }

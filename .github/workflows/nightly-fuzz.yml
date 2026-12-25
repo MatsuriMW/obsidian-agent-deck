@@ -1,5 +1,8 @@
 name: Nightly Property Fuzz
 
+permissions:
+  contents: read
+
 on:
   schedule:
     - cron: "43 3 * * *"

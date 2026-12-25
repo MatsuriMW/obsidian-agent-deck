@@ -75,13 +75,15 @@ export function parseCliArgs(argv = []) {
   let json = false;
   for (const arg of argv) {
     if (arg.startsWith("--runs=")) {
-      const n = Number.parseInt(arg.slice("--runs=".length), 10);
+      const raw = arg.slice("--runs=".length);
+      const n = /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : NaN;
       if (!Number.isInteger(n) || n < 1 || n > 100) {
         throw new Error(`Invalid --runs value: ${arg} (expected integer 1..100)`);
       }
       runs = n;
     } else if (arg.startsWith("--warmup=")) {
-      const w = Number.parseInt(arg.slice("--warmup=".length), 10);
+      const raw = arg.slice("--warmup=".length);
+      const w = /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : NaN;
       if (!Number.isInteger(w) || w < 0 || w > 20) {
         throw new Error(`Invalid --warmup value: ${arg} (expected integer 0..20)`);
       }
