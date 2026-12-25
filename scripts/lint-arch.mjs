@@ -1818,6 +1818,54 @@ export function checkNoRegexLookbehind(filesByRel) {
   return errors;
 }
 
+/**
+ * Verify every dependency and optionalDependency declared in `package-lock.json`
+ * resolves to an existing ancestor `node_modules/<dep>` entry inside `packages`.
+ * Catches cross-npm-version omissions (e.g. npm 11 dropping `@emnapi/*` needed by npm 10).
+ * @param {string | Record<string, any>} [rootOrLock]
+ * @returns {string[]}
+ */
+export function checkLockfileIntegrity(rootOrLock = DEFAULT_ROOT) {
+  let lock = null;
+  if (typeof rootOrLock === "string") {
+    const lockPath = path.join(rootOrLock, "package-lock.json");
+    if (!fs.existsSync(lockPath)) return [];
+    try {
+      lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    } catch (err) {
+      return [`Lockfile integrity error: failed to parse package-lock.json (${err?.message || err})`];
+    }
+  } else if (rootOrLock && typeof rootOrLock === "object") {
+    lock = rootOrLock;
+  }
+  const pkgs = lock?.packages;
+  if (!pkgs || typeof pkgs !== "object") return [];
+  const hasPkg = (fromKey, dep) => {
+    let dir = fromKey;
+    for (;;) {
+      const cand = dir ? `${dir}/node_modules/${dep}` : `node_modules/${dep}`;
+      if (Object.prototype.hasOwnProperty.call(pkgs, cand)) return true;
+      if (!dir) return false;
+      const idx = dir.lastIndexOf("/node_modules/");
+      dir = idx >= 0 ? dir.slice(0, idx) : "";
+    }
+  };
+  const errors = [];
+  for (const [pkgKey, meta] of Object.entries(pkgs)) {
+    if (!meta || typeof meta !== "object") continue;
+    for (const field of ["dependencies", "optionalDependencies"]) {
+      const deps = meta[field];
+      if (!deps || typeof deps !== "object") continue;
+      for (const dep of Object.keys(deps)) {
+        if (!hasPkg(pkgKey, dep)) {
+          errors.push(`Lockfile integrity violation: ${pkgKey || "<root>"} ${field}.${dep} is missing from package-lock.json packages`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
 export async function runArchLint(root = DEFAULT_ROOT) {
   const srcDir = path.join(root, "src");
   const absJs = walkJsFiles(srcDir);
@@ -1860,6 +1908,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkDocBloat(root));
   errors.push(...checkWikiHygiene(root));
   errors.push(...checkFeatureMap(root));
+  errors.push(...checkLockfileIntegrity(root));
   errors.push(...runDesignLint(root).errors);
 
   const [

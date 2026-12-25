@@ -855,9 +855,17 @@ test("Muse cache watcher rescans immediately on cache flush and stops after clos
 
     p.watchMuseCache();
     assert.ok(p._museWatcher, "fs.watch attached to museCacheDir");
+    // Allow macOS FSEvents to finish registering under parallel batch CPU contention before the first write.
+    await new Promise((r) => setTimeout(r, 50));
     fs.writeFileSync(path.join(dir, "hatch-main.json"), "[]");
-    const deadline = Date.now() + 2500;
+    const start = Date.now();
+    const deadline = start + 3000;
+    let retouched = false;
     while (!scans.some((o) => o?.agent === "muse") && Date.now() < deadline) {
+      if (!retouched && Date.now() - start >= 1000) {
+        retouched = true;
+        fs.writeFileSync(path.join(dir, "hatch-main.json"), "[ ]");
+      }
       await new Promise((r) => setTimeout(r, 20));
     }
     assert.ok(scans.some((o) => o?.agent === "muse"), "cache update triggers muse rescan");

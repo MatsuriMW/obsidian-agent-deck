@@ -359,6 +359,8 @@ export function planVerification({
   let needsBench = Boolean(bench);
   let needsModels = false;
   let needsOxlint = false;
+  let needsDead = false;
+  let needsDeployCheck = false;
   const matchedSrcFiles = new Set();
 
   // Layer A: docs/feature-map.json exact + dedicated subdir prefix match
@@ -483,7 +485,17 @@ export function planVerification({
       needsEslint = true;
       needsArch = true;
       testSuites.add("test/verify-loop.test.mjs");
-    } else if (file === "scripts/run-tests.mjs" || file === "package.json" || file === "knip.json") {
+    } else if (file === "scripts/check-dead-ratchet.mjs") {
+      needsEslint = true;
+      needsDead = true;
+      testSuites.add("test/verify-loop.test.mjs");
+    } else if (file === "scripts/knip-baseline.json") {
+      needsDead = true;
+      testSuites.add("test/verify-loop.test.mjs");
+    } else if (file === "scripts/check-deploy.mjs") {
+      needsEslint = true;
+      needsDeployCheck = true;
+    } else if (file === "scripts/run-tests.mjs" || file === "package.json" || file === "package-lock.json" || file === "knip.json") {
       needsArch = true;
     }
 
@@ -617,6 +629,22 @@ export function planVerification({
           { stripGitEnv: true },
         ),
       );
+    }
+    if (needsDeployCheck) {
+      steps.push(makeStep("check-deploy", "npm run check:deploy", "npm", ["run", "check:deploy"]));
+    }
+    if (needsDead && !skipDead) {
+      if (!hasLocalKnip) {
+        steps.push(
+          makeStep("dead-exports", "knip dead-export ratchet", "noop", [], {
+            skipReason: "local knip not installed (offline mode refuses npx --yes)",
+          }),
+        );
+      } else {
+        steps.push(
+          makeStep("dead-exports", "node scripts/check-dead-ratchet.mjs", "node", ["scripts/check-dead-ratchet.mjs"]),
+        );
+      }
     }
     if (hostSmoke) {
       addHostSmokeSteps(steps, env, existsSync, hasObsidianCli);

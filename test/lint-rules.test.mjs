@@ -1075,4 +1075,28 @@ test("Obsidian Community Review ESLint guards block localStorage, console.log/in
   }
 });
 
+test("checkLockfileIntegrity accepts valid repo lockfile and catches missing transitive/optional deps", async () => {
+  const { checkLockfileIntegrity } = await import("../scripts/lint-arch.mjs");
+  assert.deepEqual(checkLockfileIntegrity(ROOT_DIR), []);
+  const bad = checkLockfileIntegrity({
+    packages: {
+      "": { devDependencies: { "@napi-rs/wasm-runtime": "1.0.0" } },
+      "node_modules/@napi-rs/wasm-runtime": {
+        dependencies: { "@emnapi/core": "2.0.0-beta.3" },
+        optionalDependencies: { "@emnapi/runtime": "2.0.0-beta.3" },
+      },
+    },
+  });
+  assert.equal(bad.length, 2, bad.join("; "));
+  assert.ok(bad.some((e) => e.includes("@emnapi/core")));
+  assert.ok(bad.some((e) => e.includes("@emnapi/runtime")));
+  const okNested = checkLockfileIntegrity({
+    packages: {
+      "node_modules/a/node_modules/b": { dependencies: { shared: "1.0.0" } },
+      "node_modules/shared": { version: "1.0.0" },
+    },
+  });
+  assert.deepEqual(okNested, []);
+});
+
 }
