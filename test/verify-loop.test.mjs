@@ -27,12 +27,16 @@ test("normalizeRelPath and parseStatusPorcelain handle leading spaces, renames, 
     " M src/styles/views/sidebar.css",
     "M  package.json",
     "R  src/old.js -> src/new.js",
+    "R  \"docs/old -> name.md\" -> \"docs/new name.md\"",
+    " M \"docs/\\344\\270\\255\\346\\226\\207 \\\"note\\\".md\"",
     "?? scripts/verify-loop.mjs",
   ].join("\n"));
   assert.equal(parsed.hasChanges, true);
   assert.equal(parsed.hasStaged, true);
   assert.deepEqual(parsed.untracked, ["scripts/verify-loop.mjs"]);
   assert.deepEqual(parsed.changed, [
+    "docs/new name.md",
+    "docs/中文 \"note\".md",
     "package.json",
     "scripts/verify-loop.mjs",
     "src/new.js",
@@ -329,6 +333,20 @@ test("host-smoke includes install and syntax check when sandbox vault exists", (
     assert.ok(ids.includes("host-smoke-install"));
     assert.ok(ids.includes("host-smoke-syntax"));
     assert.ok(ids.indexOf("host-smoke-install") < ids.indexOf("host-smoke-syntax"));
+    const reloadSkip = plan.steps.find((s) => s.id === "host-smoke-reload");
+    assert.ok(reloadSkip?.skipReason?.includes("AGENT_DECK_SANDBOX_VAULT_NAME not set"));
+
+    const noCliPlan = planVerification({
+      changedFiles: ["src/ui/views/dashboard.js"],
+      featureMap: FEATURE_MAP,
+      mode: "fast",
+      hostSmoke: true,
+      env: { AGENT_DECK_SANDBOX_VAULT: sandbox, AGENT_DECK_SANDBOX_VAULT_NAME: "Sandbox" },
+      existsSync: fs.existsSync,
+      hasObsidianCli: false,
+    });
+    const cliSkip = noCliPlan.steps.find((s) => s.id === "host-smoke-reload");
+    assert.ok(cliSkip?.skipReason?.includes("obsidian CLI not found"));
   } finally {
     fs.rmSync(sandbox, { recursive: true, force: true });
   }

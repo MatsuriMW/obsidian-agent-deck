@@ -371,7 +371,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
       if (up.inserted) insertedTargets.push(ref.target);
     }
     const keepIds = autoLog.crossDayKeepIds(day);
-    if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds });
+    if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds, cursorText: base });
     if (text !== base && await autoLog.write(file, base, text, { keepIds })) {
       report.updated = true;
       for (const target of insertedTargets) report.changes.push(t("跨天续聊引用：{target}", { target }));
@@ -459,7 +459,7 @@ export async function archivePastDays(autoLog, arch, today) {
       if (info.segs.length) text = autoLog.autoClock(text, rec.key, info.segs, info.who, info.out + info.fresh, sid, rec.blockId || "", keepIds);
       out.push(rec.label);
     }
-    if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds });
+    if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds, cursorText: base });
     if (text !== base && !(await autoLog.write(file, base, text, { keepIds }))) {
       for (const [sid, rec] of hits) {
         const b = before.get(sid);
