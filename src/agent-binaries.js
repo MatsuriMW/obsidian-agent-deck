@@ -322,7 +322,7 @@ function sliceUtf8Tail(text, maxBytes) {
 
 /**
  * Enforce agy's safe UTF-8 prompt budget (160 KB) because agy 1.6.4 stream-json
- * silently truncates tail bytes past ~185-192 KB with exit 0 / status SUCCESS.
+ * silently truncates tail bytes past ~185-195 KB with exit 0 / status SUCCESS.
  * Keeps a short leading pointer/system paragraph and the trailing core task intact.
  */
 export function applyAgyPromptBudget(rawPrompt, maxBytes = AGY_MAX_PROMPT_BYTES) {

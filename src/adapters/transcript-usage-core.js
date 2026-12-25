@@ -3,10 +3,18 @@
 
 import { toEpochMs } from "../infra/platform.js";
 
-/** Coerce a numeric token count to a non-negative finite number (0 for negative, NaN, or Infinity). */
+/** Coerce a numeric token count to a non-negative finite number (0 for non-number/non-numeric-string, negative, NaN, or Infinity). */
 export function safeNonNegFinite(v) {
-  if (typeof v === "boolean" || (typeof v === "string" && !v.trim())) return 0;
-  const n = Number(v);
+  let n;
+  if (typeof v === "number") {
+    n = v;
+  } else if (typeof v === "string") {
+    const trimmed = v.trim();
+    if (!trimmed) return 0;
+    n = Number(trimmed);
+  } else {
+    return 0;
+  }
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
@@ -44,8 +52,16 @@ export function extractCodexTokenSnapshot(d) {
   if (!tot || typeof tot !== "object" || Array.isArray(tot)) return null;
   for (const raw of [tot.output_tokens, tot.input_tokens, tot.cached_input_tokens]) {
     if (raw === undefined || raw === null) continue;
-    if (typeof raw === "boolean" || (typeof raw === "string" && !raw.trim())) return null;
-    const n = Number(raw);
+    let n;
+    if (typeof raw === "number") {
+      n = raw;
+    } else if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      n = Number(trimmed);
+    } else {
+      return null;
+    }
     if (!Number.isFinite(n) || n < 0) return null;
   }
   const out = safeNonNegFinite(tot.output_tokens);
