@@ -31,6 +31,50 @@ export function normalizeRelPath(filePath) {
     .trim();
 }
 
+const PORCELAIN_SIMPLE_ESCAPES = {
+  "\\": 0x5c,
+  "\"": 0x22,
+  a: 0x07,
+  b: 0x08,
+  f: 0x0c,
+  n: 0x0a,
+  r: 0x0d,
+  t: 0x09,
+  v: 0x0b,
+};
+
+function readPorcelainPathToken(str, start) {
+  if (str[start] !== "\"") {
+    const arrowIdx = str.indexOf(" -> ", start);
+    const end = arrowIdx === -1 ? str.length : arrowIdx;
+    return { value: str.slice(start, end), nextIdx: end };
+  }
+  const bytes = [];
+  let i = start + 1;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch === "\"") {
+      return { value: Buffer.from(bytes).toString("utf8"), nextIdx: i + 1 };
+    }
+    if (ch === "\\" && i + 1 < str.length) {
+      const next = str[i + 1];
+      if (/^[0-7]{3}$/.test(str.slice(i + 1, i + 4))) {
+        bytes.push(Number.parseInt(str.slice(i + 1, i + 4), 8));
+        i += 4;
+        continue;
+      }
+      if (Object.hasOwn(PORCELAIN_SIMPLE_ESCAPES, next)) {
+        bytes.push(PORCELAIN_SIMPLE_ESCAPES[next]);
+        i += 2;
+        continue;
+      }
+    }
+    bytes.push(...Buffer.from(ch, "utf8"));
+    i += 1;
+  }
+  return { value: Buffer.from(bytes).toString("utf8"), nextIdx: str.length };
+}
+
 export function parseStatusPorcelain(stdout) {
   const lines = String(stdout || "").split(/\r?\n/);
   const changed = [];
@@ -41,12 +85,11 @@ export function parseStatusPorcelain(stdout) {
     if (rawLine.length < 4) continue;
     const x = rawLine[0];
     const y = rawLine[1];
-    let filePart = rawLine.slice(3);
-    const arrowIdx = filePart.indexOf(" -> ");
-    if (arrowIdx !== -1) {
-      filePart = filePart.slice(arrowIdx + 4);
+    let token = readPorcelainPathToken(rawLine, 3);
+    if (rawLine.startsWith(" -> ", token.nextIdx)) {
+      token = readPorcelainPathToken(rawLine, token.nextIdx + 4);
     }
-    const rel = normalizeRelPath(filePart);
+    const rel = normalizeRelPath(token.value);
     if (!rel) continue;
     changed.push(rel);
     if (x !== " " && x !== "?") hasStaged = true;
@@ -233,6 +276,15 @@ function addHostSmokeSteps(steps, env, existsSync, hasObsidianCli) {
       makeStep("host-smoke-clear-errors", "obsidian dev:errors clear", "obsidian", [`vault=${vaultName}`, "dev:errors", "clear"]),
       makeStep("host-smoke-reload", "obsidian plugin:reload id=agent-deck", "obsidian", [`vault=${vaultName}`, "plugin:reload", "id=agent-deck"]),
       makeStep("host-smoke-errors", "obsidian dev:errors", "obsidian", [`vault=${vaultName}`, "dev:errors"]),
+    );
+  } else {
+    const reason = !vaultName
+      ? "host-smoke-reload: AGENT_DECK_SANDBOX_VAULT_NAME not set"
+      : "host-smoke-reload: obsidian CLI not found";
+    steps.push(
+      makeStep("host-smoke-reload", "obsidian plugin:reload id=agent-deck", "noop", [], {
+        skipReason: reason,
+      }),
     );
   }
 }

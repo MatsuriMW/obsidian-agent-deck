@@ -283,17 +283,24 @@ export class AutoLog {
   cursorInLayout(filePath, text) {
     const editor = resolveKernelContext(this.p).host.viewForPath?.(filePath)?.editor;
     if (!editor?.hasFocus?.()) return false;
-    const sections = Object.values(readJournalLayout(text)?.sections || {});
+    let layout;
+    try {
+      layout = readJournalLayout(text);
+    } catch (err) {
+      if (isJournalLayoutIncompleteError(err)) return false;
+      throw err;
+    }
+    const sections = Object.values(layout?.sections || {});
     if (!sections.length) return false;
     const line = editor.getCursor().line;
     return line >= Math.min(...sections.map((s) => s.start)) - 2 && line <= Math.max(...sections.map((s) => s.end));
   }
 
-  applyConfiguredOrdering(text, filePath = "", { keepIds = null } = {}) {
+  applyConfiguredOrdering(text, filePath = "", { keepIds = null, cursorText = text } = {}) {
     const ordering = this.buildOrdering(filePath);
     const custom = isCustomOrdering(ordering);
     if ((!custom && this.cfg.journalAutoTidy === false) || !readJournalLayout(text)) return text;
-    if (!custom && this.cursorInLayout(filePath, text)) return text;
+    if (!custom && this.cursorInLayout(filePath, cursorText)) return text;
     const tracked = blockSessionMap(this.p, { filePath, excludeSkipped: true, includeUnboundBlock: true });
     const turns = new Map(Object.entries(this.cfg.archiveTaskTurns || {}));
     for (const [sid, meta] of this.usage?.meta || []) turns.set(sid, Math.max(meta?.turns || 0, meta?.rounds?.length || 0));
@@ -708,7 +715,7 @@ export class AutoLog {
         }),
       });
       const keepIds = this.crossDayKeepIds(day);
-      const nextText = result.text === base ? base : this.applyConfiguredOrdering(result.text, file.path, { keepIds });
+      const nextText = result.text === base ? base : this.applyConfiguredOrdering(result.text, file.path, { keepIds, cursorText: base });
       if (nextText === base || !(await this.write(file, base, nextText, { keepIds }))) return false;
       for (const { rec, label, project, assigned } of result.renamed) {
         Object.assign(rec, { label, key: J.workKey(label), proj: project });
@@ -948,7 +955,7 @@ export class AutoLog {
         const keepIds = this.crossDayKeepIds(day);
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
         text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }) }));
-        if (text !== base) text = this.applyConfiguredOrdering(text, file.path, { keepIds });
+        if (text !== base) text = this.applyConfiguredOrdering(text, file.path, { keepIds, cursorText: base });
         if (day === todayDay) report.diff = J.diffLines(base, text);
         if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }
         if (!(await this.write(file, base, text, { keepIds }))) {
