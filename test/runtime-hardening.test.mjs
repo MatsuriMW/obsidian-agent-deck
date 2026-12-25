@@ -341,17 +341,22 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     fs.mkdirSync(localBin, { recursive: true });
     fs.mkdirSync(pathBin, { recursive: true });
     fs.mkdirSync(path.join(fakeHome, ".gemini", "antigravity-cli"), { recursive: true });
-    const shimPath = path.join(localBin, "agy");
-    const realPath = path.join(pathBin, "agy");
+    const hostPlatform = process.platform === "win32" ? "win32" : "darwin";
+    const agyName = hostPlatform === "win32" ? "agy.exe" : "agy";
+    const nativeHeader = hostPlatform === "win32"
+      ? Buffer.from([0x4d, 0x5a, 0x90, 0x00])
+      : Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]);
+    const shimPath = path.join(localBin, agyName);
+    const realPath = path.join(pathBin, agyName);
     fs.writeFileSync(shimPath, '#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec node cli.js "$@"\n');
-    fs.writeFileSync(realPath, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]));
+    fs.writeFileSync(realPath, nativeHeader);
     fs.chmodSync(shimPath, 0o755);
     fs.chmodSync(realPath, 0o755);
 
     const resolved = resolveInstalledAgentBinary("antigravity", "", {
       homeDir: fakeHome,
       env: { PATH: pathBin },
-      platform: "darwin",
+      platform: hostPlatform,
     });
     assert.equal(resolved, realPath);
 
@@ -359,7 +364,7 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     const configured = resolveInstalledAgentBinary("antigravity", shimPath, {
       homeDir: fakeHome,
       env: { PATH: pathBin },
-      platform: "darwin",
+      platform: hostPlatform,
     });
     assert.equal(configured, shimPath);
 
@@ -367,7 +372,7 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     const detected = detectJournalProviders({
       homeDir: fakeHome,
       env: { PATH: pathBin },
-      platform: "darwin",
+      platform: hostPlatform,
     });
     assert.equal(detected.providers.find((p) => p.id === "agy")?.bin, realPath);
   } finally {
