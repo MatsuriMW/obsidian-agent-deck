@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.27.11
+
+- **统一「现在」分组切换文案（#60）**。侧栏、macOS 菜单栏、英文/繁体字典与 UI 规范统一将「按项目 / 按状态 / 列表」精简为「项目 / 状态 / 列表」，保留「按项目」供队列分组与日记排序按钮复用。
+- **AcpRunner 线流怪癖加固与审批暂停看门狗（#59）**。
+  - 过滤空 `tool_call_update` 心跳帧，避免覆盖当前步骤或虚增活跃时间；工具标题压成单行。
+  - 识别 `status: "completed"` 但 `rawOutput.exit_code` / `exitCode` / `_meta.terminal_exit` 非零的情况，通过 `acp.tool_error` 留痕；遇到 `elicitation/create` 优雅返回 `{ action: "cancel" }`。
+  - 用活跃时间看门狗（默认空闲 5 分钟 / 工具活跃 12 分钟 / 累计活跃 30 分钟 / 最多 3 次休眠时钟跳变重武装）替代死板的 30 分钟挂钟定时器，审批 `needs-approval` 期间暂停计时；修复审批请求到达瞬间撞上看门狗超时时把 `error` 覆盖回 `needs-approval` 的竞态。
+  - 补充确定性回归与 `fast-check` 有状态性质测试（200 轮随机交错，0 违例）。
+- **`agy` 原生二进制探测单源收口与 160 KB UTF-8 预算守卫（#58）**。
+  - Windows 将 `%LOCALAPPDATA%\agy\bin\agy.exe` 放首位，移除 macOS/Windows IDE 启动器路径；`isAgyCliCandidate()` 校验原生二进制魔数并放行干净的 `exec` / `.cmd/.bat` 包装脚本，`llm.js` 直接复用 `resolveInstalledAgentBinary("antigravity")`。
+  - `AntigravityRunner` 与 `runAgy` 的 `useStdin` 判断改为 `Buffer.byteLength(..., "utf8") > 60000`；针对实测 `agy 1.6.4` 在 185–195 KB 静默截尾问题，补齐 160 KB UTF-8 预算守卫，保留首行指引与尾部核心任务并显式提示裁剪（`runAgy` 另打 `console.warn`）。
+- **POSIX 进程树安全回收、脱敏补盲、Claude 认证清洗与 LLM 错误分类（#57）**。
+  - `spawnCli` 在 POSIX 下默认启用 `detached: true` 并打私有符号标记；`killChildProcess` 不再因 `child.killed === true` 提前返回，仅对 detached 子进程发 `-pid` 进程组信号，发信号前快照后代 PID，并在 `SIGTERM` 后挂 `unref()` 定时器二次快照升级 `SIGKILL`（实测清理忽略 `SIGTERM` 的父进程与 `setsid` 孙进程）。
+  - `redactSecrets` 补齐 PEM 私钥块、JWT、Google `AIza...`、含凭据 URL、Luhn 银行卡号（排除裸 13 位毫秒时间戳）与 US SSN（零 lookbehind）。
+  - 新增 `scrubConflictingAuthEnv()`，Claude 同时存在 `ANTHROPIC_AUTH_TOKEN` 与 `ANTHROPIC_API_KEY` 时移除后者。
+  - 新增 `classifyLlmError()` 沿 `err.cause` 最多遍历 4 层分类错误（HTTP 429/401/403 优先于配置提示），直接接入 `runJournalModel` 冷却与 failover。
+- **JSONL token 解析加固、基准七问、Fuzz 与 CI 对齐（#54、#55、#56）**。拒绝布尔/空串/尾随字符 token 强转并补空元素守卫，将 Fuzz 路由与 JSONL/FTS 基准七问接入 `verify-loop`，补充 nightly 工作流权限。
+
 ## 1.27.10
 
 - **补齐静态门禁运算符守卫、`color-mix()` `@supports` 回退与轮次数字居中微调（#53）**。

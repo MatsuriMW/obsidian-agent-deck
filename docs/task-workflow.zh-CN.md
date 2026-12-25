@@ -37,6 +37,10 @@
 
 ## 近期交付基线
 
+### 1.27.11 · 进程树安全回收、agy 160 KB 防护、ACP 看门狗、JSONL/Fuzz 门禁与文案统一（2026-12-26）
+
+- 集中交付 PR #54–#60：加固 JSONL token 与空元素守卫并将 Fuzz/基准七问接入 `verify-loop`（#54–#56）；`spawnCli` / `killChildProcess` 升级 POSIX 进程树快照与 `SIGKILL` 回收，扩展 `redactSecrets`、新增 `scrubConflictingAuthEnv` 与 4 层 `cause` `classifyLlmError` 并接入 `runJournalModel`（#57）；`agy` 原生探测单源收口并补齐 UTF-8 阈值与 160 KB 预算守卫（#58）；`AcpRunner` 过滤空心跳、记录非零 `exit_code`、取消 `elicitation/create` 并改为审批暂停看门狗，修复审批入口超时竞态（#59）；统一侧栏与菜单栏「现在」分组切换为「项目 / 状态 / 列表」（#60）。已过 macOS 全量门禁（90 套 + `eval` + `bench` + Swift 检查）、双端 CI（含 `windows-latest`、真 TLC）及 Obsidian `demo-vault` 与主库热重载实测（含 `agy` 短请求）；Windows 桌面真机、Linux `setsid`、Outline Journal 与移动端实机待测。
+
 ### 1.27.10 · 补齐 lint 运算符守卫、color-mix 回退与徽标垂直居中（2026-12-25）
 
 - 交付 PR #53：`checkTestHygiene()` 的 `AssignmentExpression` 补齐 `node.operator === "="` 守卫并新增 `+=` 正反回归用例；`.ad-mobile-banner` 与 `.ad-update-banner` 通过 `@supports` 恢复 `background: var(--ad-surface)` 回退（`esbuild` 扁平展开为独立规则块，无重复属性）；`.ad-round-badge__num` 改为 `inline-flex` 居中并加 `height: 1em`。已过 macOS 全量门禁、双端 CI（含 `windows-latest`、真 TLC）与 Gemini 审阅；Obsidian 社区审查 `1.27.9` 已 `Completed`（0 Error），Windows 真机与旧引擎 WebView 待测。
@@ -44,10 +48,6 @@
 ### 1.27.9 · 修复 Obsidian 社区审查兼容项并固化跨端路径与审查静态门禁（2026-12-25）
 
 - 交付 PR #51 与 #52：导出 `posixCwd()` 并新增 `posixHome()`，统一 `resolveVaultRoot`/`pathKey`/`uniqResolved`/`vaultStateKey` 跨端语义；清除 `src/` 全部 13 处正则 lookbehind（兼容 iOS < 16.4）；语言探测改走 Obsidian `getLanguage()`（去 `localStorage`）；清理 `\u3000`、`console.info/log`、空 `catch`、`text-box-trim` 与重复 `background`。固化 `checkPlatformPathPrimitives`/`checkNoRegexLookbehind`/`checkTestHygiene`（作用域栈/`badJoin`/计算属性/重赋值）、ESLint 收紧规则与 CSS 兼容/去重检查，并优化 `verify-loop` 隔离与路由。已过 macOS 全量门禁与双端 CI（含 `windows-latest`、真 TLC）；待重跑 Obsidian 社区审查与真机验收。
-
-### 1.27.8 · 统一项目登记与自动清理，并精简数据目录为三桶结构（2026-12-25）
-
-- 集中交付 PR #50 与工程加固（#45–#49）：收敛 `settings.projectFolders` 为唯一手动登记源并新增启动清理 `hygieneProjectRegistry()`（`ui.sidebarProjects.version = 3`），`resolveProjectNote()` 优先用已绑定 `notePath`，弹窗复用 `uniqueProjectLabelForFolder()`；修复 Windows 下 `pathKey()` 给 POSIX 路径拼盘符（`uniqResolved(..., "win32")` 保持不区分大小写去重）；`Agent Deck/` 精简为「`归档/`（首位）、`记忆/`、`流转/`」三桶，保留 `legacyDataPaths` 兼容与「一键整理」（冲突不改写 `doneArchivePath`），`共享记忆/` 独立创建，技术文件移至插件目录；递增 `STORE_VERSION = 5`、`MEMORY_QUERY_ASSET_VERSION = 30`、`MEMORY_MCP_ASSET_VERSION = 29`。已过 macOS 全量门禁（88 套）、隔离 E2E、`outline-journal-app`（12/12）、双端 CI 及主库整理重载；Windows 桌面、OJ 实机与移动端待测。
 
 ## 当前未测空白（待后续实机验证）
 
