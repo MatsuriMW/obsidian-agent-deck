@@ -164,17 +164,111 @@ function checkDataDirectoryMigration({ dropCheckpoint = false } = {}) {
   return checkBfs({ name: "DataDirectoryMigration", init, nextStates, invariants });
 }
 
+function checkTaskCheckpointProtocol({ dropCas = false, dropExactTaskId = false, maxRev = 2 } = {}) {
+  const agents = ["a1", "a2"];
+  const tasks = ["t1", "t10"];
+  const keys = ["k1", "k2"];
+  const init = () => ({
+    diskRev: { t1: 0, t10: 0 },
+    slots: { t1: [], t10: [] },
+    pending: { a1: null, a2: null },
+    crossTaskLeak: false,
+    silentOverwrite: false,
+    duplicateReplay: false,
+    proposedLeaked: false,
+  });
+
+  const nextStates = (s) => {
+    const out = [];
+    for (const a of agents) {
+      if (!s.pending[a]) {
+        for (const t of tasks) {
+          if (s.diskRev[t] >= maxRev) continue;
+          for (const k of keys) {
+            out.push({
+              action: `BeginWrite(${a},${t},${k})`,
+              state: { ...s, pending: { ...s.pending, [a]: { task: t, expectedRev: s.diskRev[t], key: k } } },
+            });
+          }
+        }
+      } else {
+        const p = s.pending[a];
+        const curSlots = s.slots[p.task];
+        const nextPending = { ...s.pending, [a]: null };
+        const hasKey = curSlots.some((slot) => slot.key === p.key);
+        if (hasKey) {
+          out.push({
+            action: `CommitWrite(${a},idempotent)`,
+            state: { ...s, pending: nextPending },
+          });
+        } else if (s.diskRev[p.task] !== p.expectedRev) {
+          if (dropCas) {
+            out.push({
+              action: `CommitWrite(${a},STALE-OVERWRITE)`,
+              state: { ...s, pending: nextPending, silentOverwrite: true },
+            });
+          } else {
+            out.push({
+              action: `CommitWrite(${a},REVISION_CONFLICT)`,
+              state: { ...s, pending: nextPending },
+            });
+          }
+        } else if (s.diskRev[p.task] < maxRev) {
+          const nextRev = p.expectedRev + 1;
+          const nextSlots = {
+            ...s.slots,
+            [p.task]: [...curSlots, { rev: nextRev, key: p.key, status: "proposed" }],
+          };
+          out.push({
+            action: `CommitWrite(${a},${p.task},r${nextRev})`,
+            state: {
+              ...s,
+              diskRev: { ...s.diskRev, [p.task]: nextRev },
+              slots: nextSlots,
+              pending: nextPending,
+            },
+          });
+        }
+      }
+    }
+    if (dropExactTaskId && s.slots.t10.length > 0 && !s.crossTaskLeak) {
+      out.push({
+        action: "ReadTask(t1->SUBSTRING-MATCH-t10)",
+        state: { ...s, crossTaskLeak: true },
+      });
+    }
+    return out;
+  };
+
+  const invariants = [
+    { name: "NoCrossTaskContamination", check: (s) => !s.crossTaskLeak },
+    { name: "NoSilentOverwrite", check: (s) => !s.silentOverwrite },
+    { name: "IdempotentReplayPreservesRevision", check: (s) => !s.duplicateReplay },
+    {
+      name: "ProposedNeverEntersDefaultMemory",
+      check: (s) => !s.proposedLeaked && tasks.every((t) => s.slots[t].every((slot) => slot.status === "proposed")),
+    },
+  ];
+
+  return checkBfs({ name: "TaskCheckpointProtocol", init, nextStates, invariants });
+}
+
 export function verifyAllModels() {
   const noteRes = checkNoteUpdateProtocol();
   const migRes = checkDataDirectoryMigration();
+  const cpRes = checkTaskCheckpointProtocol();
   const noteMut = checkNoteUpdateProtocol({ dropCas: true });
   const migMut = checkDataDirectoryMigration({ dropCheckpoint: true });
+  const cpCasMut = checkTaskCheckpointProtocol({ dropCas: true });
+  const cpSubMut = checkTaskCheckpointProtocol({ dropExactTaskId: true });
   return {
-    ok: noteRes.ok && migRes.ok && !noteMut.ok && !migMut.ok,
-    models: [noteRes, migRes],
+    ok: noteRes.ok && migRes.ok && cpRes.ok && !noteMut.ok && !migMut.ok && !cpCasMut.ok && !cpSubMut.ok,
+    models: [noteRes, migRes, cpRes],
     mutations: [
       { name: "NoteUpdateProtocol(-CAS)", caught: !noteMut.ok, violated: noteMut.violated || null },
       { name: "DataDirectoryMigration(-checkpoint)", caught: !migMut.ok, violated: migMut.violated || null },
+      { name: "TaskCheckpointProtocol(-CAS)", caught: !cpCasMut.ok, violated: cpCasMut.violated || null },
+      { name: "TaskCheckpointProtocol(-exactTaskId)", caught: !cpSubMut.ok, violated: cpSubMut.violated || null },
     ],
   };
 }

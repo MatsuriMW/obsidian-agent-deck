@@ -26,6 +26,7 @@ import {
   isMemoryCurrent,
   memoryInProject,
   memoryProjectKey,
+  memorySimilarity,
   projectScopeTerms,
 } from "../core/memory-query-core.js";
 import {
@@ -158,6 +159,8 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
   const cacheKey = `${realVault}|${realDir}|${normScope}|${includeArchived ? 1 : 0}`;
   const prevCache = !bypassCache ? MEM_CACHE.get(cacheKey)?.files : null;
   const nextFiles = new Map();
+  let cacheHits = 0;
+  let cacheMisses = 0;
 
   const loadFolder = (folderAbs, folderRel, archived = false, fileNames = []) => {
     const out = [];
@@ -171,10 +174,12 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
         const raw = readVaultFileStrict(vault, relPath, { realVault });
         const cached = prevCache?.get(abs);
         if (cached?.raw === raw) {
+          cacheHits++;
           nextFiles.set(abs, cached);
           out.push(cached.entry);
           continue;
         }
+        cacheMisses++;
         if (isPrivateFrontmatter(raw)) continue;
         const parsed = parseMemory(raw);
         if (!parsed || parsed.private) continue;
@@ -206,7 +211,7 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
 
   if (MEM_CACHE.size >= 32 && !MEM_CACHE.has(cacheKey)) MEM_CACHE.clear();
   MEM_CACHE.set(cacheKey, { files: nextFiles });
-  return { dir, entries: projectMemoryRevisions(entries) };
+  return { dir, entries: projectMemoryRevisions(entries), cacheStats: { hits: cacheHits, misses: cacheMisses, total: cacheHits + cacheMisses } };
 }
 
 export const visibleMemories = (entries, opts) => entries.filter((e) => isMemoryVisible(e, opts));
@@ -793,9 +798,9 @@ export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}
 
 /**
  * @param {string} vault
- * @param {{ text?: string, kind?: string, shortTitle?: string, description?: string, domain?: string, project?: string, projectLink?: string, concepts?: string[], extends?: string[], eventDate?: string, tags?: string[], source?: string, configDir?: string }} [opts]
+ * @param {{ text?: string, kind?: string, shortTitle?: string, description?: string, domain?: string, project?: string, projectLink?: string, concepts?: string[], extends?: string[], supersedes?: string[], conflictsWith?: string[], conflicts_with?: string[], eventDate?: string, tags?: string[], source?: string, force?: boolean, configDir?: string }} [opts]
  */
-export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], eventDate = "", tags = [], source = "agent-mcp", configDir = "" } = {}) {
+export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], supersedes = [], conflictsWith = [], conflicts_with = [], eventDate = "", tags = [], source = "agent-mcp", force = false, configDir = "" } = {}) {
   const clean = String(text || "").replace(/[\r\n]+/g, " ").trim();
   if (!clean || clean.length < 4 || clean.length > 500 || /[<>]/.test(clean)) {
     throw new Error("记忆正文需为 4–500 字的单行纯文本，且不能包含 <>");
@@ -806,6 +811,34 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
   const id = memoryIdOf(clean);
   const existing = entries.find((e) => e.id === id);
   if (existing) return { created: false, duplicate: true, rejected: existing.state === "已拒绝", entry: existing };
+  if (!force) {
+    const similar = [];
+    for (const candidate of entries) {
+      if (!candidate || candidate.private || candidate.state === "已被替代") continue;
+      const sim = memorySimilarity(clean, candidate.text);
+      if (sim.jaccard >= 0.55 || sim.containment >= 0.72) {
+        similar.push({
+          id: candidate.id,
+          name: candidate.name,
+          state: candidate.state,
+          text: candidate.text,
+          jaccard: Number(sim.jaccard.toFixed(3)),
+          containment: Number(sim.containment.toFixed(3)),
+          score: Math.max(sim.jaccard, sim.containment),
+        });
+      }
+    }
+    if (similar.length) {
+      similar.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      return {
+        created: false,
+        duplicate: false,
+        similarWarning: true,
+        rejected: similar.some((s) => s.state === "已拒绝"),
+        candidates: similar.slice(0, 3),
+      };
+    }
+  }
   fs.mkdirSync(dir, { recursive: true });
   const date = new Date().toISOString().slice(0, 10);
   const nameBase = shortTitle
@@ -816,16 +849,20 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
   const cleanSingleLineLink = (raw) => stripLink(String(raw || "").replace(/[\r\n]+/g, " ")).replace(/[\r\n]+/g, " ").trim();
+  const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : [])
+    .map((x) => cleanSingleLineLink(x))
+    .filter(Boolean)
+    .map((c) => (/^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`)))].slice(0, 4);
   const rawProjLink = cleanSingleLineLink(projectLink);
   const cleanProjLink = rawProjLink ? `[[${rawProjLink}]]` : "";
   const cleanConcepts = [...new Set((Array.isArray(concepts) ? concepts : [])
     .map((x) => cleanSingleLineLink(x))
     .filter(Boolean)
     .map((c) => `[[${c}]]`))].slice(0, 5);
-  const cleanExtends = [...new Set((Array.isArray(extendsArgs) ? extendsArgs : [])
-    .map((x) => cleanSingleLineLink(x))
-    .filter(Boolean)
-    .map((c) => (/^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`)))].slice(0, 4);
+  const cleanExtends = normalizeRefLinks(extendsArgs);
+  const cleanSupersedes = normalizeRefLinks(supersedes);
+  const rawConflicts = Array.isArray(conflictsWith) && conflictsWith.length ? conflictsWith : conflicts_with;
+  const cleanConflicts = normalizeRefLinks(rawConflicts);
   const cleanEventDate = DATE_RE.test(String(eventDate || "").trim()) ? String(eventDate).trim() : "";
   const cleanTags = (Array.isArray(tags) ? tags : []).map((x) => String(x || "").replace(/[\r\n<>]+/g, " ").trim()).filter(Boolean).slice(0, 5);
   const srcLine = String(source || "agent-mcp").replace(/[\r\n]+/g, " ").trim();
@@ -843,6 +880,8 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
     sourceNotes: srcLinks,
     concepts: cleanConcepts,
     extends: cleanExtends,
+    supersedes: cleanSupersedes,
+    conflictsWith: cleanConflicts,
     projectLink: cleanProjLink,
     project: cleanProj,
     domain: cleanDomain,

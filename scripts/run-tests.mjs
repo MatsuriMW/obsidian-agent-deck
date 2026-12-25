@@ -10,6 +10,7 @@ export const nodeTestBatches = [
   [
     "architecture-refactor.test.mjs",
     "context-core.test.mjs",
+    "context-protocol-properties.test.mjs",
     "fast-check-properties.test.mjs",
     "i18n.test.mjs",
     "jsonl-ingestor-fuzz.test.mjs",

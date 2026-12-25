@@ -1684,6 +1684,20 @@ function scoreMemoryEntry(entry, wanted, {
   if (hasGraph && graphHit.via) why.push(`\u56FE\u8C31:${graphHit.via}`);
   return { score, why, textHits, metaHits, projectMatch, trust, stale, distinctHits };
 }
+function memorySimilarity(aText, bText) {
+  const a = terms(aText);
+  const b = terms(bText);
+  if (!a.size || !b.size) return { jaccard: 0, containment: 0, shared: 0 };
+  let shared = 0;
+  for (const w of a) if (b.has(w)) shared++;
+  const union = a.size + b.size - shared;
+  const minSize = Math.min(a.size, b.size);
+  return {
+    jaccard: union ? shared / union : 0,
+    containment: minSize ? shared / minSize : 0,
+    shared
+  };
+}
 
 // src/memory-store.js
 var MEMORY_DIR_DEFAULT = DEFAULT_PATHS.memoryDir;
@@ -4688,6 +4702,8 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
   const cacheKey = `${realVault}|${realDir}|${normScope}|${includeArchived ? 1 : 0}`;
   const prevCache = !bypassCache ? MEM_CACHE2.get(cacheKey)?.files : null;
   const nextFiles = /* @__PURE__ */ new Map();
+  let cacheHits = 0;
+  let cacheMisses = 0;
   const loadFolder = (folderAbs, folderRel, archived = false, fileNames = []) => {
     const out = [];
     for (const name2 of [...fileNames].sort()) {
@@ -4699,10 +4715,12 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
         const raw = readVaultFileStrict(vault, relPath, { realVault });
         const cached = prevCache?.get(abs);
         if (cached?.raw === raw) {
+          cacheHits++;
           nextFiles.set(abs, cached);
           out.push(cached.entry);
           continue;
         }
+        cacheMisses++;
         if (isPrivateFrontmatter(raw)) continue;
         const parsed = parseMemory(raw);
         if (!parsed || parsed.private) continue;
@@ -4733,7 +4751,7 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
   }
   if (MEM_CACHE2.size >= 32 && !MEM_CACHE2.has(cacheKey)) MEM_CACHE2.clear();
   MEM_CACHE2.set(cacheKey, { files: nextFiles });
-  return { dir, entries: projectMemoryRevisions(entries) };
+  return { dir, entries: projectMemoryRevisions(entries), cacheStats: { hits: cacheHits, misses: cacheMisses, total: cacheHits + cacheMisses } };
 }
 var visibleMemories = (entries, opts) => entries.filter((e) => isMemoryVisible(e, opts));
 var activeMemories = (entries, opts) => entries.filter((e) => isMemoryCurrent(e, { ...opts, includeStale: true }));
@@ -5288,7 +5306,7 @@ function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
     `\u8D28\u91CF\uFF1A\u5DF2\u786E\u8BA4 ${verified}/${byState.\u6709\u6548} \xB7 \u8FC7\u590D\u6838\u671F ${staleCount} \u6761 \xB7 \u5E93\u5185\u53EF\u8865\u951A ${unanchoredVault} \u6761 \xB7 \u5916\u90E8\u5BFC\u5165\u514D\u8865\u951A ${externalImport} \u6761${archPart}`
   ].join("\n");
 }
-function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], eventDate = "", tags = [], source = "agent-mcp", configDir = "" } = {}) {
+function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], supersedes = [], conflictsWith = [], conflicts_with = [], eventDate = "", tags = [], source = "agent-mcp", force = false, configDir = "" } = {}) {
   const clean = String(text || "").replace(/[\r\n]+/g, " ").trim();
   if (!clean || clean.length < 4 || clean.length > 500 || /[<>]/.test(clean)) {
     throw new Error("\u8BB0\u5FC6\u6B63\u6587\u9700\u4E3A 4\u2013500 \u5B57\u7684\u5355\u884C\u7EAF\u6587\u672C\uFF0C\u4E14\u4E0D\u80FD\u5305\u542B <>");
@@ -5299,6 +5317,34 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const id = memoryIdOf(clean);
   const existing = entries.find((e) => e.id === id);
   if (existing) return { created: false, duplicate: true, rejected: existing.state === "\u5DF2\u62D2\u7EDD", entry: existing };
+  if (!force) {
+    const similar = [];
+    for (const candidate of entries) {
+      if (!candidate || candidate.private || candidate.state === "\u5DF2\u88AB\u66FF\u4EE3") continue;
+      const sim = memorySimilarity(clean, candidate.text);
+      if (sim.jaccard >= 0.55 || sim.containment >= 0.72) {
+        similar.push({
+          id: candidate.id,
+          name: candidate.name,
+          state: candidate.state,
+          text: candidate.text,
+          jaccard: Number(sim.jaccard.toFixed(3)),
+          containment: Number(sim.containment.toFixed(3)),
+          score: Math.max(sim.jaccard, sim.containment)
+        });
+      }
+    }
+    if (similar.length) {
+      similar.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      return {
+        created: false,
+        duplicate: false,
+        similarWarning: true,
+        rejected: similar.some((s) => s.state === "\u5DF2\u62D2\u7EDD"),
+        candidates: similar.slice(0, 3)
+      };
+    }
+  }
   fs7.mkdirSync(dir, { recursive: true });
   const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const nameBase = shortTitle ? String(shortTitle).replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24).replace(/[，。、；：！？,.;:!?（(【「《\s]+$/u, "") || "\u8BB0\u5FC6" : deriveShortMemoryTitle(clean, 22);
@@ -5307,10 +5353,14 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
   const cleanSingleLineLink = (raw) => stripLink(String(raw || "").replace(/[\r\n]+/g, " ")).replace(/[\r\n]+/g, " ").trim();
+  const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => /^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`))].slice(0, 4);
   const rawProjLink = cleanSingleLineLink(projectLink);
   const cleanProjLink = rawProjLink ? `[[${rawProjLink}]]` : "";
   const cleanConcepts = [...new Set((Array.isArray(concepts) ? concepts : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => `[[${c}]]`))].slice(0, 5);
-  const cleanExtends = [...new Set((Array.isArray(extendsArgs) ? extendsArgs : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => /^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`))].slice(0, 4);
+  const cleanExtends = normalizeRefLinks(extendsArgs);
+  const cleanSupersedes = normalizeRefLinks(supersedes);
+  const rawConflicts = Array.isArray(conflictsWith) && conflictsWith.length ? conflictsWith : conflicts_with;
+  const cleanConflicts = normalizeRefLinks(rawConflicts);
   const cleanEventDate = DATE_RE.test(String(eventDate || "").trim()) ? String(eventDate).trim() : "";
   const cleanTags = (Array.isArray(tags) ? tags : []).map((x) => String(x || "").replace(/[\r\n<>]+/g, " ").trim()).filter(Boolean).slice(0, 5);
   const srcLine = String(source || "agent-mcp").replace(/[\r\n]+/g, " ").trim();
@@ -5328,6 +5378,8 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
     sourceNotes: srcLinks,
     concepts: cleanConcepts,
     extends: cleanExtends,
+    supersedes: cleanSupersedes,
+    conflictsWith: cleanConflicts,
     projectLink: cleanProjLink,
     project: cleanProj,
     domain: cleanDomain,
@@ -6323,7 +6375,22 @@ import os2 from "node:os";
 import path10 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var HANDOFF_PROPOSALS_DIR = DEFAULT_PATHS.handoffDir;
+var FIELD_PATTERNS = [
+  { key: "constraints", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:🚧\s*|🔒\s*)?(?:\*\*|__)?(?:(?:🚧|🔒)\s*)?(?:硬约束|约束|Constraints?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "rejectedApproaches", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:🚫\s*)?(?:\*\*|__)?(?:🚫\s*)?(?:已否定方案|已否定|避免|Rejected(?:\s+Approaches?)?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "deliverables", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:📦\s*)?(?:\*\*|__)?(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "done", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:✅\s*)?(?:\*\*|__)?(?:✅\s*)?(?:已完成|Done)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "checks", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:🧪\s*)?(?:\*\*|__)?(?:🧪\s*)?(?:验证|Verified|Checks?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "next", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:⏭️?\s*)?(?:\*\*|__)?(?:⏭️?\s*)?(?:待办|Next|Todo)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "cwd", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:📁\s*)?(?:\*\*|__)?(?:📁\s*)?(?:工作目录|CWD)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "version", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:📌\s*)?(?:\*\*|__)?(?:📌\s*)?(?:版本|Branch|Commit|Version)(?:\*\*|__)?\s*[：:]\s*(.*)$/i }
+];
+var BULLET_CONTENT_RE = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
+var ANSWER_LINK_RE = /\[\[([^\]|\n#]+\/Answers\/[^\]|#]+)(?:#[^\]|\n]*)?(?:\|[^\]]*)?\]\]/i;
 var VERSION_HINT_RE = /\((v\d+(?:\.\d+)*|r\d+|@[a-z0-9._-]+)\)\s*$|@([a-f0-9]{7,40}|v\d+(?:\.\d+)*)\b/i;
+function stripWrappingQuotesAndTicks(s) {
+  return String(s || "").trim().replace(/^`([^`]+)`$/, "$1").replace(/^["'](.*)["']$/, "$1").trim();
+}
 function parseDeliverableItem(rawText) {
   const clean = cleanUserNoteLine(String(rawText || "").trim());
   if (!clean) return null;
@@ -6379,6 +6446,96 @@ function parseDeliverableItem(rawText) {
     version,
     isWikilink,
     isExternal
+  };
+}
+function parseTaskHandoff(blockText = "", dataDir) {
+  const lines = String(blockText || "").replace(/\r\n/g, "\n").split("\n");
+  const fenced = fencedLines(lines);
+  const constraints = [];
+  const rejectedApproaches = [];
+  const deliverables = [];
+  const done = [];
+  const checks = [];
+  const next = [];
+  const answers = [];
+  let cwd = "";
+  let version = "";
+  let sawHandoffHeader = false;
+  let activeField = "";
+  let activeIndent = -1;
+  const pushAnswer = (ref) => {
+    const clean = normalizeRelPath(ref);
+    if (clean && !answers.includes(clean)) answers.push(clean);
+  };
+  const pushFieldValue = (key, rawVal) => {
+    const val = cleanUserNoteLine(String(rawVal || "").trim());
+    if (!val) return;
+    if (key === "cwd") {
+      if (!cwd) cwd = stripWrappingQuotesAndTicks(val);
+    } else if (key === "version") {
+      if (!version) version = stripWrappingQuotesAndTicks(val);
+    } else if (key === "constraints") {
+      constraints.push(val);
+    } else if (key === "rejectedApproaches") {
+      rejectedApproaches.push(val);
+    } else if (key === "deliverables") {
+      const item = parseDeliverableItem(val);
+      if (item) deliverables.push(item);
+    } else if (key === "done") {
+      done.push(val);
+    } else if (key === "checks") {
+      checks.push(val);
+    } else if (key === "next") {
+      next.push(val);
+    }
+  };
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const rawLine = lines[i] || "";
+    if (!rawLine.trim()) continue;
+    const lineIndent = width(rawLine);
+    const am = ANSWER_LINK_RE.exec(rawLine);
+    if (am && outputLinkKind(am[1], dataDir) === "answersDir") pushAnswer(am[1]);
+    if (isHandoffHeaderLine(rawLine)) {
+      sawHandoffHeader = true;
+      activeField = "";
+      activeIndent = lineIndent;
+      continue;
+    }
+    let matchedField = false;
+    for (const { key, re } of FIELD_PATTERNS) {
+      const fm = re.exec(rawLine);
+      if (!fm) continue;
+      matchedField = true;
+      activeField = key;
+      activeIndent = lineIndent;
+      if (fm[1]?.trim()) pushFieldValue(key, fm[1]);
+      break;
+    }
+    if (matchedField) continue;
+    if (activeField && lineIndent > activeIndent) {
+      const bm = BULLET_CONTENT_RE.exec(rawLine);
+      const childVal = bm ? bm[1] : rawLine.trim();
+      if (childVal) pushFieldValue(activeField, childVal);
+    } else if (lineIndent <= activeIndent) {
+      activeField = "";
+      activeIndent = -1;
+    }
+  }
+  const hasHandoff = Boolean(
+    sawHandoffHeader || cwd || version || constraints.length || rejectedApproaches.length || deliverables.length || done.length || checks.length || next.length
+  );
+  return {
+    hasHandoff,
+    cwd,
+    version,
+    constraints,
+    rejectedApproaches,
+    deliverables,
+    done,
+    checks,
+    next,
+    answers
   };
 }
 function resolveCandidateFilePath(targetPath, { isWikilink = false, cwd = "", vaultPath = "", homeDir = os2.homedir() } = {}) {
@@ -6476,6 +6633,8 @@ function renderHandoffTemplate({
   indent = "  ",
   cwd = "",
   version = "",
+  constraints = [],
+  rejectedApproaches = [],
   deliverables = [],
   done = [],
   checks = [],
@@ -6489,6 +6648,10 @@ function renderHandoffTemplate({
   if (!headerTag) lines[0] = `${indent}- \u{1F501} \u4EA4\u63A5\uFF1A`;
   if (cwd) lines.push(`${childIndent}- \u{1F4C1} \u5DE5\u4F5C\u76EE\u5F55\uFF1A\`${String(cwd).trim()}\``);
   if (version) lines.push(`${childIndent}- \u{1F4CC} \u7248\u672C\uFF1A${String(version).trim()}`);
+  const constraintList = asArray(constraints);
+  for (const c of constraintList) lines.push(`${childIndent}- \u{1F512} \u786C\u7EA6\u675F\uFF1A${c}`);
+  const rejectedList = asArray(rejectedApproaches);
+  for (const r of rejectedList) lines.push(`${childIndent}- \u{1F6AB} \u5DF2\u5426\u5B9A\u65B9\u6848\uFF1A${r}`);
   const delivList = asArray(deliverables);
   if (delivList.length) {
     for (const d of delivList) lines.push(`${childIndent}- \u{1F4E6} \u4EA7\u7269\uFF1A${d}`);
@@ -6515,9 +6678,45 @@ function renderHandoffTemplate({
   }
   return lines.join("\n");
 }
-function sanitizeSlug(raw) {
-  const cleaned = String(raw || "").replace(/^.*\//, "").replace(/\.md$/i, "").replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "task";
+function sanitizeSlug(raw, maxLen = 32) {
+  const cleaned = String(raw || "").replace(/^.*\//, "").replace(/\.md$/i, "").replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, maxLen) || "task";
   return guardWinReservedFilename(cleaned);
+}
+var EXACT_BLOCK_ANCHOR_RE = /#\^([A-Za-z0-9_-]+)$/;
+function normalizeCanonicalTaskId(rawRef = "") {
+  const trimmed = String(rawRef || "").trim();
+  const unwrapped = trimmed.replace(/^\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim().replace(/\\/g, "/");
+  if (!unwrapped) {
+    return { canonicalTaskId: "", taskSlug: "task", taskIdHash8: "00000000", blockId: "", noteStem: "" };
+  }
+  const anchorMatch = EXACT_BLOCK_ANCHOR_RE.exec(unwrapped);
+  const blockId = anchorMatch ? anchorMatch[1] : "";
+  const notePart = anchorMatch ? unwrapped.slice(0, anchorMatch.index).trim() : unwrapped;
+  const noteStem = notePart ? normalizeRelPath(notePart).replace(/\.md$/i, "") : "";
+  const canonicalTaskId = blockId ? noteStem ? `${noteStem}#^${blockId}` : `#^${blockId}` : noteStem;
+  const taskIdHash8 = createHash5("sha256").update(canonicalTaskId.toLowerCase()).digest("hex").slice(0, 8);
+  const taskSlug = sanitizeSlug(blockId || noteStem || canonicalTaskId, 24);
+  return { canonicalTaskId, taskSlug, taskIdHash8, blockId, noteStem };
+}
+function exactTaskIdMatch(item, wantRef = "") {
+  const want = normalizeCanonicalTaskId(wantRef);
+  if (!want.canonicalTaskId) return false;
+  const itemTaskIdRaw = String(item?.taskId || "").trim();
+  const itemRefRaw = String(item?.taskRef || "").trim();
+  const itemNorm = normalizeCanonicalTaskId(itemTaskIdRaw || itemRefRaw);
+  if (!itemNorm.canonicalTaskId) return false;
+  if (itemNorm.canonicalTaskId.toLowerCase() === want.canonicalTaskId.toLowerCase()) return true;
+  if (itemRefRaw) {
+    const refNorm = normalizeCanonicalTaskId(itemRefRaw);
+    if (refNorm.canonicalTaskId.toLowerCase() === want.canonicalTaskId.toLowerCase()) return true;
+    if (want.blockId && refNorm.blockId && refNorm.blockId.toLowerCase() === want.blockId.toLowerCase()) {
+      if (!want.noteStem || !refNorm.noteStem || refNorm.noteStem.toLowerCase() === want.noteStem.toLowerCase()) return true;
+    }
+  }
+  if (want.blockId && itemNorm.blockId && itemNorm.blockId.toLowerCase() === want.blockId.toLowerCase()) {
+    if (!want.noteStem || !itemNorm.noteStem || itemNorm.noteStem.toLowerCase() === want.noteStem.toLowerCase()) return true;
+  }
+  return false;
 }
 function ensureSafeProposalDir(vault, proposalDir) {
   const realVault = realPathSafe(vault);
@@ -6541,12 +6740,66 @@ function ensureSafeProposalDir(vault, proposalDir) {
   }
   return { realVault, dir: realDir };
 }
-function proposeHandoff(vault, {
+function checkpointSummaryOf(item) {
+  if (!item) return "";
+  const parsed = parseTaskHandoff(item.body || "");
+  const bits = [];
+  if (parsed.done.length) bits.push(`\u5DF2\u5B8C\u6210\uFF1A${parsed.done[0]}`);
+  if (parsed.next.length) bits.push(`\u5F85\u529E\uFF1A${parsed.next[0]}`);
+  if (!bits.length && item.body) bits.push(String(item.body).replace(/\s+/g, " ").trim().slice(0, 120));
+  return bits.join("\uFF1B").slice(0, 180);
+}
+function parseCheckpointRecord(vault, relPath, absPath, fileName, realVault) {
+  const raw = readVaultFileStrict(vault, relPath, { realVault });
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  const fmEnd = frontmatterEnd(lines);
+  const { meta } = parseFrontmatterBlock(lines);
+  const status = String(meta.status || "").trim().toLowerCase() || "proposed";
+  const body = lines.slice(fmEnd).join("\n").trim();
+  const parsedBody = parseTaskHandoff(body);
+  const taskRef = String(meta.task_ref || "").trim();
+  const explicitTaskId = String(meta.task_id || "").trim();
+  const taskId = explicitTaskId || normalizeCanonicalTaskId(taskRef).canonicalTaskId;
+  const rawRev = Number(meta.revision);
+  const revision = Number.isInteger(rawRev) && rawRev >= 0 ? rawRev : 0;
+  const rawPrev = Number(meta.prev_revision);
+  const prevRevision = Number.isInteger(rawPrev) && rawPrev >= 0 ? rawPrev : Math.max(0, revision - 1);
+  const metaList = (val) => Array.isArray(val) ? val.map((x) => String(x || "").trim()).filter(Boolean) : [];
+  const constraints = metaList(meta.constraints).length ? metaList(meta.constraints) : parsedBody.constraints;
+  const rejectedApproaches = metaList(meta.rejected_approaches).length ? metaList(meta.rejected_approaches) : parsedBody.rejectedApproaches;
+  return {
+    fileName,
+    relPath,
+    absPath,
+    type: String(meta.type || "handoff-proposal").trim().toLowerCase(),
+    status,
+    taskId,
+    taskRef,
+    revision,
+    prevRevision,
+    idempotencyKey: String(meta.idempotency_key || "").trim(),
+    payloadHash: String(meta.payload_hash || "").trim(),
+    agent: String(meta.agent || "").trim(),
+    cwd: String(meta.cwd || "").trim(),
+    version: String(meta.version || "").trim(),
+    constraints,
+    rejectedApproaches,
+    deliveryStatus: String(meta.delivery_status || "").trim(),
+    createdAt: String(meta.created_at || "").trim(),
+    body,
+    raw
+  };
+}
+function writeTaskCheckpoint(vault, {
   configDir = "",
   taskRef = "",
+  expectedRevision = void 0,
+  idempotencyKey = "",
   agent = "",
   cwd = "",
   version = "",
+  constraints = [],
+  rejectedApproaches = [],
   deliverables = [],
   done = [],
   checks = [],
@@ -6556,35 +6809,100 @@ function proposeHandoff(vault, {
 } = {}) {
   const cleanRef = String(taskRef || "").trim();
   if (!cleanRef) throw new Error("\u7F3A\u5C11\u4EFB\u52A1\u5F15\u7528 task_ref");
+  const identity = normalizeCanonicalTaskId(cleanRef);
+  if (!identity.canonicalTaskId) throw new Error("\u65E0\u6548\u7684\u4EFB\u52A1\u5F15\u7528 task_ref");
+  const constraintArr = asArray(constraints);
+  const rejectedArr = asArray(rejectedApproaches);
   const delivArr = asArray(deliverables);
   const doneArr = asArray(done);
   const checkArr = asArray(checks);
   const nextArr = asArray(next);
   const cleanSummary = String(summary || "").trim();
-  if (!delivArr.length && !doneArr.length && !checkArr.length && !nextArr.length && !cleanSummary) {
-    throw new Error("\u4EA4\u63A5\u63D0\u6848\u81F3\u5C11\u9700\u8981\u5305\u542B\u4E00\u9879\u4EA7\u7269\u3001\u5DF2\u5B8C\u6210\u4E8B\u9879\u3001\u9A8C\u8BC1\u7ED3\u679C\u3001\u5F85\u529E\u6216\u6458\u8981");
+  if (!constraintArr.length && !rejectedArr.length && !delivArr.length && !doneArr.length && !checkArr.length && !nextArr.length && !cleanSummary) {
+    throw new Error("\u68C0\u67E5\u70B9\u81F3\u5C11\u9700\u8981\u5305\u542B\u4E00\u9879\u786C\u7EA6\u675F\u3001\u5DF2\u5426\u5B9A\u65B9\u6848\u3001\u4EA7\u7269\u3001\u5DF2\u5B8C\u6210\u4E8B\u9879\u3001\u9A8C\u8BC1\u7ED3\u679C\u3001\u5F85\u529E\u6216\u6458\u8981");
   }
   const parsedDeliverables = delivArr.map(parseDeliverableItem).filter(Boolean);
   const verified = verifyDeliverables(parsedDeliverables, { cwd, vaultPath: vault });
   const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
-  const { dir } = ensureSafeProposalDir(vault, proposalDir);
+  const { dir, realVault } = ensureSafeProposalDir(vault, proposalDir);
+  const payloadHash = createHash5("sha256").update(JSON.stringify({
+    taskId: identity.canonicalTaskId,
+    agent: String(agent || "").trim(),
+    cwd: String(cwd || "").trim(),
+    version: String(version || "").trim(),
+    constraintArr,
+    rejectedArr,
+    delivArr,
+    doneArr,
+    checkArr,
+    nextArr,
+    cleanSummary
+  })).digest("hex").slice(0, 16);
+  const explicitKey = String(idempotencyKey || "").trim();
+  const effectiveKey = explicitKey || payloadHash;
+  const existing = listHandoffProposals(vault, {
+    taskId: identity.canonicalTaskId,
+    includeApplied: true,
+    configDir
+  });
+  const currentRevision = existing.reduce((max, item) => Math.max(max, Number(item.revision) || 0), 0);
+  const latest = existing[0] || null;
+  const replayHit = explicitKey ? existing.find((item) => item.idempotencyKey && item.idempotencyKey === explicitKey) : latest && latest.payloadHash && latest.payloadHash === payloadHash ? latest : null;
+  if (replayHit) {
+    return {
+      ok: true,
+      idempotent: true,
+      taskId: identity.canonicalTaskId,
+      revision: replayHit.revision,
+      prevRevision: replayHit.prevRevision,
+      path: replayHit.absPath,
+      relPath: replayHit.relPath,
+      deliveryStatus: replayHit.deliveryStatus || verified.deliveryStatus,
+      verified,
+      status: replayHit.status || "proposed"
+    };
+  }
+  if (expectedRevision !== void 0 && expectedRevision !== null) {
+    const exp = Number(expectedRevision);
+    if (!Number.isInteger(exp) || exp < 0) {
+      throw new Error(`expected_revision \u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570\uFF0C\u6536\u5230\uFF1A${String(expectedRevision)}`);
+    }
+    if (exp !== currentRevision) {
+      return {
+        ok: false,
+        code: "REVISION_CONFLICT",
+        taskId: identity.canonicalTaskId,
+        expectedRevision: exp,
+        currentRevision,
+        latestRelPath: latest?.relPath || "",
+        latestSummary: checkpointSummaryOf(latest)
+      };
+    }
+  }
   const dateObj = now instanceof Date ? now : new Date(now);
   const createdAt = Number.isNaN(dateObj.getTime()) ? (/* @__PURE__ */ new Date()).toISOString() : dateObj.toISOString();
-  const day = createdAt.slice(0, 10);
-  const hash2 = createHash5("sha256").update(JSON.stringify({ cleanRef, agent, cwd, version, delivArr, doneArr, checkArr, nextArr, cleanSummary, createdAt })).digest("hex").slice(0, 8);
-  const fileName = `${day}-${sanitizeSlug(cleanRef)}-${hash2}.md`;
+  const nextRevision = currentRevision + 1;
+  const revTag = String(nextRevision).padStart(4, "0");
+  const fileName = `cp-${identity.taskSlug}-${identity.taskIdHash8}-r${revTag}.md`;
   const relPath = `${proposalDir}/${fileName}`;
   const absPath = path10.join(dir, fileName);
   const fm = [
     "---",
-    "type: handoff-proposal",
+    "type: task-checkpoint",
     "status: proposed",
     "generated_by: agent-deck",
+    `task_id: ${yamlStr(identity.canonicalTaskId)}`,
     `task_ref: ${yamlStr(cleanRef)}`,
+    `revision: ${nextRevision}`,
+    `prev_revision: ${currentRevision}`,
+    `idempotency_key: ${yamlStr(effectiveKey)}`,
+    `payload_hash: ${yamlStr(payloadHash)}`,
     ...agent ? [`agent: ${yamlStr(agent)}`] : [],
     ...cwd ? [`cwd: ${yamlStr(cwd)}`] : [],
     ...version ? [`version: ${yamlStr(version)}`] : [],
     `delivery_status: ${verified.deliveryStatus}`,
+    ...constraintArr.length ? ["constraints:", ...constraintArr.map((c) => `  - ${yamlStr(c)}`)] : [],
+    ...rejectedArr.length ? ["rejected_approaches:", ...rejectedArr.map((r) => `  - ${yamlStr(r)}`)] : [],
     `created_at: ${yamlStr(createdAt)}`,
     "---"
   ];
@@ -6592,6 +6910,8 @@ function proposeHandoff(vault, {
     indent: "",
     cwd,
     version,
+    constraints: constraintArr,
+    rejectedApproaches: rejectedArr,
     deliverables: delivArr,
     done: doneArr,
     checks: checkArr,
@@ -6599,11 +6919,59 @@ function proposeHandoff(vault, {
     agent,
     summary: cleanSummary
   });
-  writeAtomicSync(absPath, `${fm.join("\n")}
+  const content = `${fm.join("\n")}
 
 ${body}
-`);
+`;
+  try {
+    fs8.writeFileSync(absPath, content, { encoding: "utf8", flag: "wx" });
+  } catch (err) {
+    if (err?.code === "EEXIST") {
+      try {
+        const winner = parseCheckpointRecord(vault, relPath, absPath, fileName, realVault);
+        if (explicitKey && winner.idempotencyKey === explicitKey || winner.payloadHash === payloadHash) {
+          return {
+            ok: true,
+            idempotent: true,
+            taskId: identity.canonicalTaskId,
+            revision: winner.revision,
+            prevRevision: winner.prevRevision,
+            path: winner.absPath,
+            relPath: winner.relPath,
+            deliveryStatus: winner.deliveryStatus || verified.deliveryStatus,
+            verified,
+            status: winner.status || "proposed"
+          };
+        }
+        return {
+          ok: false,
+          code: "REVISION_CONFLICT",
+          taskId: identity.canonicalTaskId,
+          expectedRevision: currentRevision,
+          currentRevision: Math.max(nextRevision, winner.revision),
+          latestRelPath: winner.relPath,
+          latestSummary: checkpointSummaryOf(winner)
+        };
+      } catch {
+        return {
+          ok: false,
+          code: "REVISION_CONFLICT",
+          taskId: identity.canonicalTaskId,
+          expectedRevision: currentRevision,
+          currentRevision: nextRevision,
+          latestRelPath: relPath,
+          latestSummary: ""
+        };
+      }
+    }
+    throw err;
+  }
   return {
+    ok: true,
+    idempotent: false,
+    taskId: identity.canonicalTaskId,
+    revision: nextRevision,
+    prevRevision: currentRevision,
     path: absPath,
     relPath,
     deliveryStatus: verified.deliveryStatus,
@@ -6611,15 +6979,23 @@ ${body}
     status: "proposed"
   };
 }
-function listHandoffProposals(vault, { taskRef = "", includeApplied = false, configDir = "" } = {}) {
+function proposeHandoff(vault, opts = {}) {
+  const res = writeTaskCheckpoint(vault, opts);
+  if (!res.ok) {
+    const err = new Error(`\u68C0\u67E5\u70B9\u7248\u672C\u51B2\u7A81\uFF08\u5F53\u524D revision=${res.currentRevision}\uFF09\uFF1A${res.latestSummary || res.latestRelPath}`);
+    err.code = res.code;
+    throw err;
+  }
+  return res;
+}
+function listHandoffProposals(vault, { taskRef = "", taskId = "", includeApplied = false, configDir = "" } = {}) {
   const currentPaths = resolveDataPaths(readPluginConfig(vault, { configDir }));
   const proposalDirs = [...new Set([
     currentPaths.handoffDir,
     legacyDataPaths(currentPaths.root).handoffDir
   ].filter(Boolean))];
   const realVault = realPathSafe(vault);
-  const wantRef = String(taskRef || "").trim();
-  const wantBlockId = /#\^([A-Za-z0-9-]+)$/.exec(wantRef)?.[1] || "";
+  const wantFilter = String(taskId || taskRef || "").trim();
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const proposalDir of proposalDirs) {
@@ -6627,43 +7003,21 @@ function listHandoffProposals(vault, { taskRef = "", includeApplied = false, con
     const lst = fs8.lstatSync(dir, { throwIfNoEntry: false });
     if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) continue;
     for (const name2 of fs8.readdirSync(dir)) {
-      if (!/\.md$/i.test(name2)) continue;
+      if (!/\.md$/i.test(name2) || name2.startsWith(".")) continue;
       const relPath = `${proposalDir}/${name2}`;
       const normRel = normalizeRelPath(relPath);
       if (seen.has(normRel)) continue;
       seen.add(normRel);
       try {
-        const raw = readVaultFileStrict(vault, relPath, { realVault });
-        const lines = raw.replace(/\r\n/g, "\n").split("\n");
-        const fmEnd = frontmatterEnd(lines);
-        const { meta } = parseFrontmatterBlock(lines);
-        const status = String(meta.status || "").trim().toLowerCase() || "proposed";
-        if (!includeApplied && status !== "proposed") continue;
-        const itemRef = String(meta.task_ref || "").trim();
-        if (wantRef) {
-          const refMatch = itemRef === wantRef || wantBlockId && itemRef.includes(`#^${wantBlockId}`) || itemRef.includes(wantRef);
-          if (!refMatch) continue;
-        }
-        const body = lines.slice(fmEnd).join("\n").trim();
-        out.push({
-          fileName: name2,
-          relPath,
-          absPath: path10.join(dir, name2),
-          status,
-          taskRef: itemRef,
-          agent: String(meta.agent || "").trim(),
-          cwd: String(meta.cwd || "").trim(),
-          version: String(meta.version || "").trim(),
-          deliveryStatus: String(meta.delivery_status || "").trim(),
-          createdAt: String(meta.created_at || "").trim(),
-          body,
-          raw
-        });
+        const record = parseCheckpointRecord(vault, relPath, path10.join(dir, name2), name2, realVault);
+        if (!includeApplied && record.status !== "proposed") continue;
+        if (wantFilter && !exactTaskIdMatch(record, wantFilter)) continue;
+        out.push(record);
       } catch {
       }
     }
   }
-  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
+  out.sort((a, b) => b.revision - a.revision || b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
   return out;
 }
 
