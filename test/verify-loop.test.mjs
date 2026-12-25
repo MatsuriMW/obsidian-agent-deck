@@ -581,4 +581,9 @@ test("knip dead-export ratchet detects new exports, allows baseline, and reports
 
   const fullSkip = planVerification({ changedFiles: ["src/llm.js"], featureMap: FEATURE_MAP, mode: "full", skipDead: true, env: {} });
   assert.equal(fullSkip.steps.some((s) => s.id === "dead-exports"), false);
+
+  const fullNoLocalKnip = planVerification({ changedFiles: ["src/llm.js"], featureMap: FEATURE_MAP, mode: "full", hasLocalKnip: false, env: {} });
+  const deadNoLocal = fullNoLocalKnip.steps.find((s) => s.id === "dead-exports");
+  assert.equal(deadNoLocal?.cmd, "noop");
+  assert.match(deadNoLocal?.skipReason || "", /local knip not installed/i);
 });

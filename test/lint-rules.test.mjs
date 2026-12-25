@@ -189,6 +189,15 @@ test("staged assets check Unicode paths, renamed videos, and the CLI in a path w
     const res = validateStagedAssets({ root, allowLarge: false });
     assert.ok(res.errors.some((e) => e.includes("超限图片.png") && e.includes("oversized")));
     assert.ok(res.errors.some((e) => e.includes("改名视频.mp4") && e.includes("video")));
+
+    fs.mkdirSync(path.join(root, "docs"));
+    fs.writeFileSync(path.join(root, "docs", "stray.sqlite"), Buffer.alloc(1100 * 1024));
+    fs.writeFileSync(path.join(root, "main.js"), Buffer.alloc(1200 * 1024));
+    git("add", "docs/stray.sqlite", "main.js");
+    const nonAssetRes = validateStagedAssets({ root, allowLarge: false });
+    assert.ok(nonAssetRes.errors.some((e) => e.includes("docs/stray.sqlite") && e.includes("oversized")));
+    assert.ok(!nonAssetRes.errors.some((e) => e.includes("main.js")));
+
     const script = path.join(root, "check-staged-assets.mjs");
     fs.copyFileSync(path.join(ROOT_DIR, "scripts", "check-staged-assets.mjs"), script);
     assert.equal(spawnSync(process.execPath, [script], { cwd: root }).status, 1);
