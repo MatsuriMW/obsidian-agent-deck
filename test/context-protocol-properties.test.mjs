@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as fc from "fast-check";
+import { createMcpServer } from "../src/context-core/mcp.js";
 import { clearMemoryCache, loadMemories, proposeMemory } from "../src/context-core/memory-ops.js";
 import { listHandoffProposals, normalizeCanonicalTaskId, writeTaskCheckpoint } from "../src/context-core/task-handoff.js";
 
@@ -156,6 +157,64 @@ test("proposeMemory warns on near-duplicate (including rejected) and round-trips
     const raw = fs.readFileSync(forced.path, "utf8");
     assert.match(raw, /supersedes:\n  - "m-0123456789abcdef"/);
     assert.match(raw, /conflicts_with:\n  - "\[\[旧规范\]\]"/);
+
+    // MCP memory_propose must safely handle similarWarning (rejected & active) without crashing or fake success
+    const srv = createMcpServer({ vault, allowWrite: true });
+    const dupRej = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "memory_propose",
+        arguments: {
+          text: "使用 esbuild 打包插件时必须保留 obsidian 为外部依赖避免报错！",
+          kind: "lesson",
+        },
+      },
+    });
+    assert.equal(dupRej.result.isError, true);
+    assert.match(dupRej.result.content[0].text, /SIMILAR_MEMORY_EXISTS/);
+    assert.doesNotMatch(dupRej.result.content[0].text, /undefined/);
+
+    const activeMemText = "在 CI 中跑 verify:full 之前先确认 node_modules 已按 lockfile 安装完整。";
+    const firstActive = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "memory_propose", arguments: { text: activeMemText, kind: "lesson" } },
+    });
+    assert.equal(firstActive.result.isError, undefined);
+
+    const dupActive = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: {
+        name: "memory_propose",
+        arguments: { text: "在 CI 里面跑 verify:full 之前先确认 node_modules 已按 lockfile 完整安装好。", kind: "lesson" },
+      },
+    });
+    assert.equal(dupActive.result.isError, true);
+    assert.match(dupActive.result.content[0].text, /SIMILAR_MEMORY_EXISTS/);
+    assert.doesNotMatch(dupActive.result.content[0].text, /已写入候选记忆/);
+
+    const forcedMcp = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: {
+        name: "memory_propose",
+        arguments: {
+          text: "在 CI 里面跑 verify:full 之前先确认 node_modules 已按 lockfile 完整安装好。",
+          kind: "lesson",
+          supersedes: [oldId],
+          conflicts_with: ["[[旧规范]]"],
+          force: true,
+        },
+      },
+    });
+    assert.equal(forcedMcp.result.isError, undefined);
+    assert.match(forcedMcp.result.content[0].text, /已写入候选记忆/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }

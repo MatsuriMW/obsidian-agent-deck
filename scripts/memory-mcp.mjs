@@ -6406,11 +6406,14 @@ var PROPOSE_TOOL = {
       project_link: { type: "string", description: "\u9879\u76EE\u53CC\u94FE\uFF08\u5982 [[Agent Deck]]\uFF09" },
       concepts: { type: "array", items: { type: "string" }, description: "\u5173\u8054\u6982\u5FF5\u53CC\u94FE\u5217\u8868\uFF08\u5982 [[RAG]]\uFF09" },
       extends: { type: "array", items: { type: "string" }, description: "\u7ED9\u5DF2\u6709\u8BB0\u5FC6\u8865\u5145\u7EC6\u5219\u65F6\u6307\u5411\u6BCD\u8BB0\u5FC6\u7684\u53CC\u94FE\u6216 ID" },
+      supersedes: { type: "array", items: { type: "string" }, description: "\u672C\u63D0\u6848\u62DF\u53D6\u4EE3\u7684\u8FC7\u65F6\u8BB0\u5FC6 ID \u6216\u53CC\u94FE" },
+      conflicts_with: { type: "array", items: { type: "string" }, description: "\u5B58\u5728\u51B2\u7A81\u5F85\u88C1\u51B3\u7684\u8BB0\u5FC6 ID \u6216\u53CC\u94FE" },
       event_date: { type: "string", description: "\u4E8B\u4EF6\u5B9E\u9645\u53D1\u751F\u65E5\u671F YYYY-MM-DD\uFF08\u4EC5\u5F53\u4E0E\u8BB0\u5F55\u65E5\u4E0D\u540C\u65F6\u586B\uFF09" },
       tags: { type: "array", items: { type: "string" }, description: "\u6700\u591A 5 \u4E2A\u5173\u952E\u8BCD\u6807\u7B7E" },
       description: { type: "string", description: "\u7B80\u77ED\u89E6\u53D1/\u9002\u7528\u6761\u4EF6\u8BF4\u660E\uFF08OKF description\uFF09" },
       domain: { type: "string", description: "\u9886\u57DF\u540D\uFF0C\u5982 engineering / life / finance" },
-      source: { type: "string", description: "\u6765\u6E90\u8BF4\u660E\u6216\u4F1A\u8BDD\u5F15\u7528" }
+      source: { type: "string", description: "\u6765\u6E90\u8BF4\u660E\u6216\u4F1A\u8BDD\u5F15\u7528" },
+      force: { type: "boolean", description: "\u786E\u8BA4\u5DF2\u77E5\u6089\u8FD1\u4F3C\u9884\u8B66\u540E\u5F3A\u5236\u5199\u5165\u63D0\u6848" }
     },
     required: ["text", "kind"]
   }
@@ -6480,8 +6483,24 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
           projectLink: args.project_link || "",
           eventDate: args.event_date || "",
           extends: Array.isArray(args.extends) ? args.extends : [],
+          supersedes: Array.isArray(args.supersedes) ? args.supersedes : [],
+          conflictsWith: Array.isArray(args.conflicts_with) ? args.conflicts_with : Array.isArray(args.conflictsWith) ? args.conflictsWith : [],
+          force: Boolean(args.force),
           configDir
         });
+        if (res.similarWarning) {
+          const list = (res.candidates || []).map((c) => `- ${c.id} [${c.state}] (j=${c.jaccard}, c=${c.containment}): ${c.text}`).join("\n");
+          const rejNote = res.rejected ? "\u5176\u4E2D\u5305\u542B\u66FE\u88AB\u4EBA\u5DE5\u62D2\u7EDD\u7684\u8BB0\u5FC6\u3002" : "\u8BF7\u786E\u8BA4\u662F\u5426\u9700\u8981\u8986\u76D6\u6216\u5173\u8054\u65E7\u8BB0\u5FC6\u3002";
+          return {
+            isError: true,
+            content: [{
+              type: "text",
+              text: `[SIMILAR_MEMORY_EXISTS] \u68C0\u6D4B\u5230\u8FD1\u4F3C\u8BB0\u5FC6\uFF0C\u5DF2\u6682\u505C\u5199\u5165\u3002${rejNote}
+${list}
+\u6062\u590D\u5EFA\u8BAE\uFF1A\u5982\u786E\u9700\u8865\u5145\u6216\u7EA0\u9519\uFF0C\u8BF7\u643A\u5E26 supersedes/conflicts_with \u4E0E force: true \u91CD\u65B0\u8C03\u7528 memory_propose\u3002`
+            }]
+          };
+        }
         const msg = res.rejected ? `\u8BE5\u8BB0\u5FC6\u66FE\u88AB\u4EBA\u5DE5\u62D2\u7EDD\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002` : res.duplicate ? `\u5E93\u5185\u5DF2\u5B58\u5728\u76F8\u540C\u8BB0\u5FC6\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002` : `\u5DF2\u5199\u5165\u5019\u9009\u8BB0\u5FC6\uFF08\u5F85\u7528\u6237\u5BA1\u9605\u786E\u8BA4\uFF09\uFF1A${res.path}`;
         return { content: [{ type: "text", text: msg }] };
       } catch (e) {
