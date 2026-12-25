@@ -418,7 +418,11 @@ function flattenForCmd(text, bin) {
 
 async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
   if (signal?.aborted) throw createAbortError();
-  const rawPrompt = applyAgyPromptBudget(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`).prompt;
+  const budget = applyAgyPromptBudget(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`);
+  if (budget.truncated) {
+    console.warn(`[agent-deck] agy prompt trimmed: ${budget.note}`);
+  }
+  const rawPrompt = budget.prompt;
   const promptBytes = Buffer.byteLength(rawPrompt, "utf8");
   const wantStream = typeof onDelta === "function";
   const useStdin = wantStream || (process.platform === "win32" && promptBytes > 6000) || promptBytes > 60000;

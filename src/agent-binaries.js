@@ -281,6 +281,11 @@ export function isAgyCliCandidate(filePath, _depth = 0) {
     if (bytesRead >= 4 && MACHO_MAGICS.has(head.readUInt32BE(0))) return true;
     const text = head.toString("utf8");
     if (/ELECTRON_RUN_AS_NODE|\bcli\.js\b/i.test(text)) return false;
+    if (/\.(?:cmd|bat)$/i.test(filePath)) {
+      const unwrapped = resolveWindowsTerminalCli(filePath);
+      if (!unwrapped || unwrapped.prefix.length > 0 || unwrapped.bin === filePath) return false;
+      return isAgyCliCandidate(unwrapped.bin, _depth + 1);
+    }
     if (!/^#!/.test(text)) return false;
     const execLine = /^[ \t]*exec[ \t]+(.+)$/m.exec(text);
     if (!execLine) return false;

@@ -310,6 +310,8 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     const caskWrap = path.join(dir, "agy-cask");
     const relWrap = path.join(dir, "agy-rel");
     const badWrap = path.join(dir, "agy-bad-wrap");
+    const cmdOkWrap = path.join(dir, "agy-ok.cmd");
+    const cmdBadWrap = path.join(dir, "agy-bad.cmd");
 
     fs.writeFileSync(machoLe, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]));
     fs.writeFileSync(machoBe, Buffer.from([0xfe, 0xed, 0xfa, 0xcf, 0x00, 0x00]));
@@ -321,6 +323,8 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     fs.writeFileSync(caskWrap, `#!/bin/sh\nexec "${machoLe}" "$@"\n`);
     fs.writeFileSync(relWrap, '#!/bin/sh\nexec "$(dirname "$0")/agy-elf" "$@"\n');
     fs.writeFileSync(badWrap, `#!/bin/sh\nexec "${ideShim}" "$@"\n`);
+    fs.writeFileSync(cmdOkWrap, '@echo off\r\n"%~dp0\\agy-pe.exe" %*\r\n');
+    fs.writeFileSync(cmdBadWrap, '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%~dp0\\agy-pe.exe" cli.js %*\r\n');
 
     assert.equal(isAgyCliCandidate(machoLe), true);
     assert.equal(isAgyCliCandidate(machoBe), true);
@@ -332,6 +336,8 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
     assert.equal(isAgyCliCandidate(caskWrap), true);
     assert.equal(isAgyCliCandidate(relWrap), true);
     assert.equal(isAgyCliCandidate(badWrap), false);
+    assert.equal(isAgyCliCandidate(cmdOkWrap), true);
+    assert.equal(isAgyCliCandidate(cmdBadWrap), false);
     assert.equal(isAgyCliCandidate(path.join(dir, "missing")), false);
 
     // Auto-discovery skips IDE shim in ~/.local/bin and selects native binary from PATH.
