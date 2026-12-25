@@ -146,6 +146,8 @@ export function parseEvalMetrics(text) {
       evidenceTotal: parsed.evidence?.total ?? null,
       orthogonalPassed: parsed.orthogonal?.passed ?? null,
       orthogonalTotal: parsed.orthogonal?.total ?? null,
+      mcpV2Ok: parsed.mcpV2 ? Boolean(parsed.mcpV2.ok) : null,
+      mcpV2TokenSavings: parsed.mcpV2?.tokenSavingsRatio ?? null,
     };
   } catch {
     return null;
@@ -168,6 +170,9 @@ export function parseBenchMetrics(text) {
           ingestCodexLineMs: s.ingestCodexLine?.stats?.median ?? null,
           syncFtsColdMs: s.syncFtsCold?.stats?.median ?? null,
           searchFtsIndexMs: s.searchFtsIndex?.stats?.median ?? null,
+          contextBriefColdMs: s.contextBriefCold?.stats?.median ?? null,
+          contextBriefHotMs: s.contextBriefHot?.stats?.median ?? null,
+          loadMemoriesCacheHitMs: s.loadMemoriesCacheHit?.stats?.median ?? null,
         };
       }
     } catch {
@@ -182,6 +187,9 @@ export function parseBenchMetrics(text) {
   const ingestCodexLineMs = medianOf("ingestCodexLine");
   const syncFtsColdMs = medianOf("syncFtsCold");
   const searchFtsIndexMs = medianOf("searchFtsIndex");
+  const contextBriefColdMs = medianOf("contextBriefCold");
+  const contextBriefHotMs = medianOf("contextBriefHot");
+  const loadMemoriesCacheHitMs = medianOf("loadMemoriesCacheHit");
   const leakMatch = /\bprivacyLeaks=(\d+)/.exec(raw);
   const privacyLeaks = leakMatch ? Number(leakMatch[1]) : null;
   const checklistMatches = [...raw.matchAll(/^\s*\[(PASS|FAIL)\]\s+Q\d+_/gm)];
@@ -201,6 +209,9 @@ export function parseBenchMetrics(text) {
     ingestCodexLineMs,
     syncFtsColdMs,
     searchFtsIndexMs,
+    contextBriefColdMs,
+    contextBriefHotMs,
+    loadMemoriesCacheHitMs,
   };
 }
 
@@ -464,6 +475,7 @@ export function planVerification({
 
     if (file.startsWith("src/context-core/") || /^scripts\/memory-[^/]+\.mjs$/.test(file)) {
       needsEval = true;
+      testSuites.add("test/context-protocol-properties.test.mjs");
     }
 
     if (file.startsWith("formal/")) {
@@ -1097,13 +1109,15 @@ async function main() {
         + ` harness=${evalMetrics.harnessPassed}/${evalMetrics.harnessTotal}`
         + ` scale_p50=${evalMetrics.scaleP50Ms}ms scale_p95=${evalMetrics.scaleP95Ms}ms`
         + ` evidence=${evalMetrics.evidencePassed}/${evalMetrics.evidenceTotal}`
-        + ` orthogonal=${evalMetrics.orthogonalPassed}/${evalMetrics.orthogonalTotal}`,
+        + ` orthogonal=${evalMetrics.orthogonalPassed}/${evalMetrics.orthogonalTotal}`
+        + (evalMetrics.mcpV2Ok !== null ? ` mcpV2=${evalMetrics.mcpV2Ok ? "ok" : "fail"}(savings=${evalMetrics.mcpV2TokenSavings})` : ""),
       );
     }
     if (benchMetrics) {
       console.log(
         `Metrics: bench claude=${benchMetrics.ingestClaudeLineMs}ms codex=${benchMetrics.ingestCodexLineMs}ms`
         + ` fts_cold=${benchMetrics.syncFtsColdMs}ms fts_search=${benchMetrics.searchFtsIndexMs}ms`
+        + (benchMetrics.contextBriefColdMs !== null ? ` brief_cold=${benchMetrics.contextBriefColdMs}ms brief_hot=${benchMetrics.contextBriefHotMs}ms mem_cache=${benchMetrics.loadMemoriesCacheHitMs}ms` : "")
         + ` privacyLeaks=${benchMetrics.privacyLeaks} ok=${benchMetrics.allPassed}`,
       );
     }

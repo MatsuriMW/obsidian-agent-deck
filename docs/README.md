@@ -16,7 +16,7 @@
 | 扫描、驱动、用量 | 22 类内置客户端和自定义 ACP 的日志、逐行解析、伪标题、心跳与去重差异归 `src/adapters/`、`src/agent-ingestors.js` 或读取适配层，`src/readers.js` 只协调扫描。核对 `delegatedOwners` 去重、历史范围、远程读取、Worker 与本地缓存。SQLite 优先 `node:sqlite`，回退 `sqlite3` CLI。 |
 | 委派、Harness、终端 | 核对 `src/delegation*.js`、`src/staged-queue*.js`、`src/note-delegation.js`、`src/terminals.js`、`src/custom-acp.js` 的入口，跨 Agent 交接和按条共享遵守 Context 协议。 |
 | 日记、结论、块号、回复 | 核对写入格式、手写区、会话归属及去重。UI 和编辑器通过 `src/outline.js`、`src/journal-child-executions.js` 写内部标记，禁止手写文法。标题经 `src/session-title-core.js`，禁直读 `menuBarAutoTitles[...]`。 |
-| 记忆、CLI、MCP | 只有显式 `include_handoff=true` 可放行结构化交接子块及数据目录的 `Answers/`、`交接/`，仍须执行私密和排除规则。`memory_propose`、`handoff_propose` 遵守提案隔离。 |
+| 记忆、CLI、MCP | 只有显式 `include_handoff=true` 可放行结构化交接子块及数据目录的 `Answers/`、`交接/`，仍须执行私密和排除规则。`memory_propose`、`task_checkpoint` 遵守提案隔离。 |
 | 记忆、CLI、MCP | `src/context-core/` 只可引入架构白名单内的内部模块。禁引用 `obsidian`、`electron`、`@codemirror/*`、`i18n.js`、`locales/*`，禁 `app.*`、DOM 全局、`eval()` 和 `new Function()`。`context-core/index.js` 不重导出 `vault-ops.js`。 |
 | 设置、界面、样式 | 设置保持 5 页唯一入口。`UI_SUBLAYER_ALLOW` 约束共享原语与界面子目录的依赖方向。样式只改 `src/styles/base/` 或对应 `src/styles/views/`，复用 `--ad-*` 和容器查询，默认左对齐。`CSS_VIEW_SURFACES` 一一对应，`index.css` 只含完整且不重复的 `@import`。视觉检查走 `scripts/lint-design.mjs` 和 `.swiftlint.yml`，豁免写明 `-- <reason>`。 |
 | 文案、菜单栏 | UI 使用 `t()` 字面量 key，同步 `zh`、`zh-TW`、`en` 和 Swift，兼容自定义语言包。Swift 只改 `src/menubar/*.swift` 分片，构建前由 `scripts/sync-menubar-swift.mjs` 合成并内联。 |

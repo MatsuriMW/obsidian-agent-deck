@@ -5,8 +5,9 @@
 // 3) external Vault script ASSET_VERSION alignment
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -54,6 +55,44 @@ if (!cVer || !mVer || cVer !== mVer) {
 }
 if (!cMcpVer || !mMcpVer || cMcpVer !== mMcpVer) {
   errors.push(`memory-mcp asset version drift: constants=${cMcpVer || "missing"} vs script=${mMcpVer || "missing"}`);
+}
+let tmpMcpDir = "";
+try {
+  tmpMcpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-check-deploy-mcp-"));
+  fs.mkdirSync(path.join(tmpMcpDir, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+  const mcpMod = await import(pathToFileURL(path.join(root, "scripts/memory-mcp.mjs")).href);
+  const srv = mcpMod.createMcpServer({ vault: tmpMcpDir, allowWrite: true });
+  const initRes = srv.handleRequest({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2024-11-05", clientInfo: { name: "check-deploy", version: "1" }, capabilities: {} },
+  });
+  const srvVer = String(initRes?.result?.serverInfo?.version || "");
+  if (srvVer !== String(cMcpVer)) {
+    errors.push(`memory-mcp serverInfo.version drift: initialize=${srvVer || "missing"} vs constants=${cMcpVer}`);
+  }
+  const instructions = String(initRes?.result?.instructions || "").trim();
+  if (!instructions || instructions.length > 300) {
+    errors.push(`memory-mcp initialize.result.instructions invalid length: ${instructions.length} (expected 1..300)`);
+  }
+  const listRes = srv.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+  const tools = Array.isArray(listRes?.result?.tools) ? listRes.result.tools : [];
+  if (tools.length !== 8) {
+    errors.push(`memory-mcp tools/list count drift: got ${tools.length} (expected 8 with --allow-write)`);
+  }
+  const roTools = tools.filter((tool) => tool?.annotations?.readOnlyHint === true);
+  const rwTools = tools.filter((tool) => tool?.annotations?.readOnlyHint === false).map((tool) => tool.name).sort();
+  if (roTools.length !== 6) {
+    errors.push(`memory-mcp readOnlyHint count drift: got ${roTools.length} (expected 6)`);
+  }
+  if (rwTools.join(",") !== "memory_propose,task_checkpoint") {
+    errors.push(`memory-mcp write tool set drift: got [${rwTools.join(",")}] (expected [memory_propose,task_checkpoint])`);
+  }
+} catch (error) {
+  errors.push(`memory-mcp contract check failed: ${error?.message || error}`);
+} finally {
+  if (tmpMcpDir) fs.rmSync(tmpMcpDir, { recursive: true, force: true });
 }
 
 // Obsidian installs only main.js, manifest.json and styles.css from a release.

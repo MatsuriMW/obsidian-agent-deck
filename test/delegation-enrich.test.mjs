@@ -257,13 +257,13 @@ test("memoryToolHint 包含全库 vault-* 入口与仓库 AGENTS.md / CLAUDE.md 
 
     const d = makeDelegator(vault);
     const hint = await d.memoryToolHint({ projectName: "agent-deck", repoRuleFiles: ["AGENTS.md"] });
-    assert.match(hint, /vault-find "关键词"｜vault-outline <笔记>｜vault-read <笔记#章节>｜vault-related <笔记>/);
+    assert.match(hint, /vault_find \/ vault_read\(mode="outline"\|"read"\) \/ vault_related/);
     assert.match(hint, /仓内规范以 AGENTS\.md 为准/);
 
     const noMemVault = makeVault({ script: true, memory: false });
     try {
       const hintEntry = await makeDelegator(noMemVault).memoryToolHint({ hasEntryMap: true });
-      assert.match(hintEntry, /vault-outline <笔记>｜vault-read <笔记#章节>/);
+      assert.match(hintEntry, /vault_read\(mode="outline"\|"read"\)/);
     } finally {
       fs.rmSync(noMemVault, { recursive: true, force: true });
     }

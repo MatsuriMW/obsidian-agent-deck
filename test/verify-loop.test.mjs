@@ -445,6 +445,9 @@ test("JSONL fuzz, fast-check properties, and bench-jsonl routing plus parseBench
     ingestCodexLineMs: 5.65,
     syncFtsColdMs: 31,
     searchFtsIndexMs: 4.49,
+    contextBriefColdMs: null,
+    contextBriefHotMs: null,
+    loadMemoriesCacheHitMs: null,
   });
 
   const jsonOut = JSON.stringify({
@@ -465,6 +468,9 @@ test("JSONL fuzz, fast-check properties, and bench-jsonl routing plus parseBench
     ingestCodexLineMs: 5.1,
     syncFtsColdMs: 29.4,
     searchFtsIndexMs: 3.8,
+    contextBriefColdMs: null,
+    contextBriefHotMs: null,
+    loadMemoriesCacheHitMs: null,
   });
   assert.equal(parseBenchMetrics("unrelated text"), null);
 });
@@ -604,4 +610,35 @@ test("fast mode routes package-lock.json, knip baseline/ratchet, and check-deplo
   const deployPlan = planVerification({ changedFiles: ["scripts/check-deploy.mjs"], featureMap: FEATURE_MAP, mode: "fast" });
   assert.ok(deployPlan.steps.some((s) => s.id === "lint-eslint"));
   assert.ok(deployPlan.steps.some((s) => s.id === "check-deploy"));
+
+  const ctxPlan = planVerification({ changedFiles: ["src/context-core/mcp.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.ok(ctxPlan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/context-protocol-properties.test.mjs"));
+  assert.ok(ctxPlan.steps.some((s) => s.id === "eval"));
+
+  const evalParsed = parseEvalMetrics(JSON.stringify({
+    ok: true,
+    memory: { cases: 1, recall: 1, precision: 1, privacyLeaks: 0 },
+    mcpV2: { ok: true, tokenSavingsRatio: 0.197 },
+  }));
+  assert.equal(evalParsed?.mcpV2Ok, true);
+  assert.equal(evalParsed?.mcpV2TokenSavings, 0.197);
+
+  const benchText = [
+    "ingestClaudeLine           median=   5.10ms  p95= 6.0ms  iqr= 0.5ms",
+    "contextBriefCold           median=   5.80ms  p95= 6.1ms  iqr= 0.2ms",
+    "contextBriefHot            median=   4.20ms  p95= 4.5ms  iqr= 0.1ms",
+    "loadMemoriesCacheHit       median=   2.40ms  p95= 2.8ms  iqr= 0.2ms",
+    "Work Equivalence: privacyLeaks=0",
+    "  [PASS] Q1_a",
+    "  [PASS] Q2_b",
+    "  [PASS] Q3_c",
+    "  [PASS] Q4_d",
+    "  [PASS] Q5_e",
+    "  [PASS] Q6_f",
+    "  [PASS] Q7_g",
+  ].join("\n");
+  const benchParsed = parseBenchMetrics(benchText);
+  assert.equal(benchParsed?.contextBriefColdMs, 5.8);
+  assert.equal(benchParsed?.contextBriefHotMs, 4.2);
+  assert.equal(benchParsed?.loadMemoriesCacheHitMs, 2.4);
 });

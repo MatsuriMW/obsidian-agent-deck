@@ -37,7 +37,6 @@
     "src/context-core/project-glossary.js::exports::parseProjectGlossary",
     "src/context-core/shared-memory.js::exports::buildPrivateTargetChecker",
     "src/context-core/shared-memory.js::exports::sanitizeSharedSourceLine",
-    "src/context-core/vault-index.js::exports::DEFAULT_INDEX_DIR",
     "src/context-core/vault-index.js::exports::isInternalTaskBlockId",
     "src/core/memory-query-core.js::exports::MIN_MEMORY_OVERLAP",
     "src/core/memory-query-core.js::exports::scoreMemoryRelevance",

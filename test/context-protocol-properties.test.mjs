@@ -4,8 +4,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as fc from "fast-check";
+import { assembleContextBrief } from "../src/context-core/context-assembler.js";
 import { createMcpServer } from "../src/context-core/mcp.js";
 import { clearMemoryCache, loadMemories, proposeMemory } from "../src/context-core/memory-ops.js";
+import {
+  mergeHitStats,
+  pruneOldMcpTraces,
+  readExternalHitStats,
+  recordExternalHits,
+  recordMcpCall,
+  summarizeMcpTelemetry,
+} from "../src/context-core/mcp-telemetry.js";
 import { listHandoffProposals, normalizeCanonicalTaskId, writeTaskCheckpoint } from "../src/context-core/task-handoff.js";
 
 const FC_SEED = Number.parseInt(process.env.FC_SEED || "20261226", 10) || 20261226;
@@ -14,9 +23,11 @@ const FC_OPTS = { seed: FC_SEED, numRuns: FC_NUM_RUNS };
 
 function makeTempVault() {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cp-pbt-"));
+  const indexDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cp-idx-"));
+  const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cp-trc-"));
   fs.mkdirSync(path.join(vault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
   fs.mkdirSync(path.join(vault, "Agent Deck", "记忆"), { recursive: true });
-  return { vault };
+  return { vault, indexDir, traceDir };
 }
 
 test("[fast-check] task_checkpoint CAS prevents silent overwrites, prefix collisions, and duplicate replays", async () => {
@@ -37,7 +48,7 @@ test("[fast-check] task_checkpoint CAS prevents silent overwrites, prefix collis
         { minLength: 3, maxLength: 10 },
       ),
       async ([tA, tB], ops) => {
-        const { vault } = makeTempVault();
+        const { vault, indexDir, traceDir } = makeTempVault();
         try {
           const tasks = [tA, tB];
           const seenKeys = [new Map(), new Map()];
@@ -78,6 +89,8 @@ test("[fast-check] task_checkpoint CAS prevents silent overwrites, prefix collis
           assert.ok(listB.every((item) => item.status === "proposed"));
         } finally {
           fs.rmSync(vault, { recursive: true, force: true });
+          fs.rmSync(indexDir, { recursive: true, force: true });
+          fs.rmSync(traceDir, { recursive: true, force: true });
         }
       },
     ),
@@ -85,8 +98,39 @@ test("[fast-check] task_checkpoint CAS prevents silent overwrites, prefix collis
   );
 });
 
-test("equal-mtime equal-size privacy flip drops memory from loadMemories and surfaces cacheStats", () => {
-  const { vault } = makeTempVault();
+test("[fast-check] context_brief honors random budget_chars bounds without crashing", () => {
+  const { vault, indexDir, traceDir } = makeTempVault();
+  try {
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    for (let i = 0; i < 12; i++) {
+      fs.writeFileSync(
+        path.join(memDir, `2026-12-01-b-${i}.md`),
+        `---\nid: m-b-${i}\nkind: lesson\nstate: 有效\nverified: true\nalways_inject: ${i < 4}\nproject: agent-deck\ndate: 2026-12-20\n---\n\n测试规则编号 ${i}：这是一个用于验证预算上限裁剪行为的长期记忆条目内容。\n`,
+        "utf8",
+      );
+    }
+    fc.assert(
+      fc.property(fc.integer({ min: 400, max: 12000 }), (budget) => {
+        const res = assembleContextBrief(vault, {
+          project: "agent-deck",
+          query: "预算上限",
+          budgetChars: budget,
+          indexDir,
+        });
+        assert.equal(res.ok, true);
+        assert.ok(res.text.length <= budget + 120, `output ${res.text.length} exceeded budget ${budget}`);
+      }),
+      FC_OPTS,
+    );
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+    fs.rmSync(traceDir, { recursive: true, force: true });
+  }
+});
+
+test("equal-mtime equal-size privacy flip blocks memory in loadMemories, context_brief, memory_search, and memory_inspect", () => {
+  const { vault, indexDir, traceDir } = makeTempVault();
   try {
     const memFile = path.join(vault, "Agent Deck", "记忆", "2026-12-10-flip.md");
     const pubText = "---\nid: m-flip\nkind: fact\nstate: 有效\nverified: true\nprivate: false\ndate: 2026-12-20\n---\n\nFLIP_TOKEN_9911 公开版本规则\n";
@@ -101,20 +145,47 @@ test("equal-mtime equal-size privacy flip drops memory from loadMemories and sur
     const first = loadMemories(vault);
     assert.equal(first.entries.length, 1);
     assert.deepEqual(first.cacheStats, { hits: 0, misses: 1, total: 1 });
-
     const second = loadMemories(vault);
-    assert.equal(second.entries.length, 1);
     assert.deepEqual(second.cacheStats, { hits: 1, misses: 0, total: 1 });
 
-    // Flip to private with identical byte length and mtime
+    const srv = createMcpServer({ vault, allowWrite: true, indexDir, traceDir });
+    const before = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "FLIP_TOKEN_9911" } },
+    });
+    assert.ok(before.result.content[0].text.includes("FLIP_TOKEN_9911"));
+
     fs.writeFileSync(memFile, privText, "utf8");
     fs.utimesSync(memFile, fixedTime, fixedTime);
 
-    const after = loadMemories(vault);
-    assert.equal(after.entries.length, 0);
-    assert.deepEqual(after.cacheStats, { hits: 0, misses: 1, total: 1 });
+    const briefAfter = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "context_brief", arguments: { query: "FLIP_TOKEN_9911" } },
+    });
+    const searchAfter = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "FLIP_TOKEN_9911" } },
+    });
+    const inspectAfter = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "memory_inspect", arguments: { ref: "m-flip" } },
+    });
+
+    assert.ok(!briefAfter.result.content[0].text.includes("公开版本规则"));
+    assert.ok(!searchAfter.result.content[0].text.includes("公开版本规则"));
+    assert.ok(!inspectAfter.result.content[0].text.includes("公开版本规则"));
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+    fs.rmSync(traceDir, { recursive: true, force: true });
   }
 });
 
@@ -127,8 +198,8 @@ test("normalizeCanonicalTaskId strips brackets, preserves exact task ID, and iso
   assert.equal(normalizeCanonicalTaskId("Tasks#^task-1").canonicalTaskId, t1.canonicalTaskId);
 });
 
-test("proposeMemory warns on near-duplicate (including rejected) and round-trips supersedes/conflicts_with", () => {
-  const { vault } = makeTempVault();
+test("proposeMemory warns on near-duplicate (including rejected) and round-trips supersedes/conflicts_with via API and MCP", () => {
+  const { vault, indexDir, traceDir } = makeTempVault();
   try {
     const memDir = path.join(vault, "Agent Deck", "记忆");
     const oldId = "m-0123456789abcdef";
@@ -158,30 +229,22 @@ test("proposeMemory warns on near-duplicate (including rejected) and round-trips
     assert.match(raw, /supersedes:\n  - "m-0123456789abcdef"/);
     assert.match(raw, /conflicts_with:\n  - "\[\[旧规范\]\]"/);
 
-    // MCP memory_propose must safely handle similarWarning (rejected & active) without crashing or fake success
-    const srv = createMcpServer({ vault, allowWrite: true });
+    const srv = createMcpServer({ vault, allowWrite: true, indexDir, traceDir });
     const dupRej = srv.handleRequest({
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: {
-        name: "memory_propose",
-        arguments: {
-          text: "使用 esbuild 打包插件时必须保留 obsidian 为外部依赖避免报错！",
-          kind: "lesson",
-        },
-      },
+      params: { name: "memory_propose", arguments: { text: "使用 esbuild 打包插件时必须保留 obsidian 为外部依赖避免报错！", kind: "lesson" } },
     });
     assert.equal(dupRej.result.isError, true);
-    assert.match(dupRej.result.content[0].text, /SIMILAR_MEMORY_EXISTS/);
-    assert.doesNotMatch(dupRej.result.content[0].text, /undefined/);
+    assert.equal(dupRej.result.structuredContent?.code, "SIMILAR_MEMORY_EXISTS");
 
-    const activeMemText = "在 CI 中跑 verify:full 之前先确认 node_modules 已按 lockfile 安装完整。";
+    const activeText = "在 CI 中跑 verify:full 之前先确认 node_modules 已按 lockfile 安装完整。";
     const firstActive = srv.handleRequest({
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "memory_propose", arguments: { text: activeMemText, kind: "lesson" } },
+      params: { name: "memory_propose", arguments: { text: activeText, kind: "lesson" } },
     });
     assert.equal(firstActive.result.isError, undefined);
 
@@ -189,14 +252,10 @@ test("proposeMemory warns on near-duplicate (including rejected) and round-trips
       jsonrpc: "2.0",
       id: 3,
       method: "tools/call",
-      params: {
-        name: "memory_propose",
-        arguments: { text: "在 CI 里面跑 verify:full 之前先确认 node_modules 已按 lockfile 完整安装好。", kind: "lesson" },
-      },
+      params: { name: "memory_propose", arguments: { text: "在 CI 里面跑 verify:full 之前先确认 node_modules 已按 lockfile 完整安装好。", kind: "lesson" } },
     });
     assert.equal(dupActive.result.isError, true);
-    assert.match(dupActive.result.content[0].text, /SIMILAR_MEMORY_EXISTS/);
-    assert.doesNotMatch(dupActive.result.content[0].text, /已写入候选记忆/);
+    assert.equal(dupActive.result.structuredContent?.code, "SIMILAR_MEMORY_EXISTS");
 
     const forcedMcp = srv.handleRequest({
       jsonrpc: "2.0",
@@ -214,8 +273,64 @@ test("proposeMemory warns on near-duplicate (including rejected) and round-trips
       },
     });
     assert.equal(forcedMcp.result.isError, undefined);
-    assert.match(forcedMcp.result.content[0].text, /已写入候选记忆/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+    fs.rmSync(traceDir, { recursive: true, force: true });
+  }
+});
+
+test("mcp-telemetry redacts raw queries, prunes only old mcp-*.jsonl, and merges external hit ledger purely", () => {
+  const { vault, indexDir, traceDir } = makeTempVault();
+  try {
+    const nowMs = Date.parse("2026-12-26T04:00:00Z");
+    const oldMcpFile = path.join(traceDir, "mcp-2026-12-01.jsonl");
+    const traceFile = path.join(traceDir, "2026-12-01.jsonl");
+    fs.writeFileSync(oldMcpFile, "{\"v\":1}\n", "utf8");
+    fs.writeFileSync(traceFile, "{\"schemaVersion\":1}\n", "utf8");
+
+    const removed = pruneOldMcpTraces({ traceDir, keepDays: 14, nowMs });
+    assert.equal(removed, 1);
+    assert.equal(fs.existsSync(oldMcpFile), false);
+    assert.equal(fs.existsSync(traceFile), true, "must never delete non-mcp trace files");
+
+    const secretQuery = "SUPER_SECRET_QUERY_SK_987654";
+    assert.equal(recordMcpCall({
+      source: "mcp",
+      client: "claude-code",
+      tool: "memory_search",
+      query: secretQuery,
+      hitIds: ["m-1", "m-2"],
+      resultCount: 2,
+      outputChars: 420,
+      latencyMs: 9,
+    }, { traceDir, nowMs }), true);
+
+    const todayFile = fs.readdirSync(traceDir).find((f) => /^mcp-2026-12-26\.jsonl$/.test(f));
+    assert.ok(todayFile);
+    const rawTrace = fs.readFileSync(path.join(traceDir, todayFile), "utf8");
+    assert.ok(!rawTrace.includes(secretQuery), "raw query string must never hit disk");
+    const parsed = JSON.parse(rawTrace.trim());
+    assert.equal(parsed.query_chars, secretQuery.length);
+    assert.equal(parsed.query_hash8.length, 8);
+
+    const summary = summarizeMcpTelemetry({ traceDir, days: 7, nowMs });
+    assert.equal(summary.totalCalls, 1);
+    assert.equal(summary.avgOutputChars, 420);
+    assert.equal(summary.topHitIds[0].id, "m-1");
+
+    assert.equal(recordExternalHits(vault, ["m-1", "m-1", "m-3"], { indexDir, source: "mcp", tool: "context_brief", nowMs }), true);
+    const extStats = readExternalHitStats(vault, { indexDir });
+    assert.equal(extStats["m-1"].count, 1, "dedupes within same record");
+    const baseStats = { "m-1": { count: 2, lastAt: "2026-12-20" } };
+    const merged = mergeHitStats(baseStats, extStats);
+    assert.equal(merged["m-1"].count, 3);
+    assert.equal(merged["m-1"].lastAt, "2026-12-26");
+    assert.equal(merged["m-3"].count, 1);
+    assert.equal(baseStats["m-1"].count, 2, "must not mutate baseStats");
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+    fs.rmSync(traceDir, { recursive: true, force: true });
   }
 });

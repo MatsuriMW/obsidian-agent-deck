@@ -287,15 +287,15 @@ export async function buildMemoryToolHint(delegator, { projectName = "", repoRul
     if (count > 0) {
       parts.push(t("库内共 {n} 条有效记忆", { n: count }));
       if (projectName) {
-        parts.push(t("按项目筛选：search \"关键词\" --project {project}", { project: JSON.stringify(projectName) }));
+        parts.push(t("开工优先：context_brief(project={project}) 或 CLI search \"关键词\" --project {project}", { project: JSON.stringify(projectName) }));
         const entry = findProjectQuickstartEntry(delegator.vaultPath, projectName);
-        if (entry) parts.push(t("项目入口：vault-outline {entry}", { entry: JSON.stringify(entry) }));
+        if (entry) parts.push(t("项目入口：vault_read(ref={entry}, mode=\"outline\")", { entry: JSON.stringify(entry) }));
       }
-      parts.push(t("画像：profile｜图谱：graph \"概念\"｜目录：index｜单条：read <id/文件名>｜近期：recent 10"));
-      parts.push(t("全库：vault-find \"关键词\"｜vault-outline <笔记>｜vault-read <笔记#章节>｜vault-related <笔记>"));
+      parts.push(t("MCP v2：context_brief（开工）/ memory_search / memory_inspect / task_checkpoint"));
+      parts.push(t("全库：vault_find / vault_read(mode=\"outline\"|\"read\") / vault_related"));
       if (topics.length) parts.push(t("常见主题：{topics}", { topics: topics.join(" / ") }));
     } else if (hasEntryMap) {
-      parts.push(t("全库：vault-find \"关键词\"｜vault-outline <笔记>｜vault-read <笔记#章节>｜vault-related <笔记>"));
+      parts.push(t("全库：vault_find / vault_read(mode=\"outline\"|\"read\") / vault_related"));
     }
     if (repoRuleFiles.length) {
       parts.push(t("仓内规范以 {files} 为准；跨仓经验与笔记上下文按需调用上述工具或 MCP 检索", { files: repoRuleFiles.join(" / ") }));

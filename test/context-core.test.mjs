@@ -841,7 +841,7 @@ test("context-core L0/L1/L2 CLI read + MCP memory_read/memory_search(--trust mac
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "memory_read", arguments: { ref: "m-ba01" } },
+      params: { name: "memory_inspect", arguments: { ref: "m-ba01" } },
     });
     assert.match(badRead.result.content[0].text, /证据核验：无法核实（1\/1：引文不匹配）/);
   } finally {

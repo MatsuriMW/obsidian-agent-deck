@@ -130,17 +130,19 @@ test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 11 工�
 
     const ro = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: false, indexDir });
     assert.equal(ro.ok, true);
-    assert.equal(ro.toolsCount, 11);
-    assert.ok(ro.toolNames.includes("memory_profile"));
-    assert.ok(ro.toolNames.includes("memory_glossary"));
+    assert.equal(ro.toolsCount, 6);
+    assert.equal(ro.hasInstructions, true);
+    assert.ok(ro.toolNames.includes("context_brief"));
+    assert.ok(ro.toolNames.includes("memory_inspect"));
     assert.ok(ro.toolNames.includes("vault_find"));
     assert.ok(!ro.toolNames.includes("memory_propose"));
+    assert.ok(!ro.toolNames.includes("task_checkpoint"));
 
     const rw = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: true, indexDir });
     assert.equal(rw.ok, true);
-    assert.equal(rw.toolsCount, 13);
+    assert.equal(rw.toolsCount, 8);
     assert.ok(rw.toolNames.includes("memory_propose"));
-    assert.ok(rw.toolNames.includes("handoff_propose"));
+    assert.ok(rw.toolNames.includes("task_checkpoint"));
 
     const cfgDir = path.join(vault, ".outline-journal", "plugins", "agent-deck");
     fs.mkdirSync(cfgDir, { recursive: true });
@@ -148,16 +150,17 @@ test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 11 工�
 
     const roMemOnly = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: false, configDir: ".outline-journal", indexDir });
     assert.equal(roMemOnly.ok, true);
-    assert.equal(roMemOnly.toolsCount, 7);
-    assert.ok(roMemOnly.toolNames.includes("memory_profile"));
+    assert.equal(roMemOnly.toolsCount, 3);
+    assert.ok(roMemOnly.toolNames.includes("context_brief"));
     assert.ok(!roMemOnly.toolNames.includes("vault_find"));
     assert.ok(!roMemOnly.toolNames.includes("memory_propose"));
 
     const rwMemOnly = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: true, toolsMode: "memory-only", configDir: ".outline-journal", indexDir });
     assert.equal(rwMemOnly.ok, true);
-    assert.equal(rwMemOnly.toolsCount, 8);
+    assert.equal(rwMemOnly.toolsCount, 4);
     assert.ok(!rwMemOnly.toolNames.includes("vault_find"));
     assert.ok(rwMemOnly.toolNames.includes("memory_propose"));
+    assert.ok(!rwMemOnly.toolNames.includes("task_checkpoint"));
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(indexDir, { recursive: true, force: true });

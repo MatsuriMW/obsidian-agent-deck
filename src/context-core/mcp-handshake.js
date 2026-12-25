@@ -1,4 +1,5 @@
 // Pure Node stdio MCP handshake verifier (`initialize` -> `notifications/initialized` -> `tools/list`).
+// Validates MCP v2 contract: instructions, serverInfo.version, tool counts, and readOnlyHint annotations.
 // Zero Obsidian / Electron / i18n dependencies.
 
 import fs from "node:fs";
@@ -17,6 +18,8 @@ const child = spawn(cfg.bin, cfg.args, { stdio: ["pipe", "pipe", "pipe"], window
 let buf = "";
 let errBuf = "";
 let initDone = false;
+let serverVersion = "";
+let hasInstructions = false;
 let settled = false;
 const finish = (res) => {
   if (settled) return;
@@ -27,10 +30,10 @@ const finish = (res) => {
   process.exit(0);
 };
 const timer = setTimeout(() => {
-  finish({ ok: false, toolsCount: 0, toolNames: [], error: initDone ? "tools/list 超时" : "initialize 握手超时" });
+  finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: initDone ? "tools/list 超时" : "initialize 握手超时" });
 }, cfg.timeoutMs);
 child.stderr.on("data", (d) => { errBuf += String(d); });
-child.on("error", (e) => finish({ ok: false, toolsCount: 0, toolNames: [], error: e && e.message || String(e) }));
+child.on("error", (e) => finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: e && e.message || String(e) }));
 child.stdout.on("data", (chunk) => {
   buf += String(chunk);
   for (;;) {
@@ -40,33 +43,55 @@ child.stdout.on("data", (chunk) => {
     buf = buf.slice(nl + 1);
     if (!line) continue;
     let msg;
-    try { msg = JSON.parse(line); } catch (e) { return finish({ ok: false, toolsCount: 0, toolNames: [], error: "无效 JSON 响应" }); }
+    try { msg = JSON.parse(line); } catch (e) { return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: "无效 JSON 响应" }); }
     if (msg.id === 1) {
-      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], error: msg.error.message || "initialize rejected" });
+      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: msg.error.message || "initialize rejected" });
       const ver = msg.result && msg.result.protocolVersion;
       if (!supported.has(ver) || !msg.result || typeof msg.result.capabilities !== "object") {
-        return finish({ ok: false, toolsCount: 0, toolNames: [], error: "不支持的 MCP 协议版本：" + String(ver || "") });
+        return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: "不支持的 MCP 协议版本：" + String(ver || "") });
       }
+      serverVersion = String((msg.result.serverInfo && msg.result.serverInfo.version) || "");
+      hasInstructions = typeof msg.result.instructions === "string" && msg.result.instructions.trim().length > 0;
       initDone = true;
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\\n");
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\\n");
     } else if (msg.id === 2) {
-      if (!initDone) return finish({ ok: false, toolsCount: 0, toolNames: [], error: "未完成 initialize 即返回 tools/list" });
-      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], error: msg.error.message || "tools/list error" });
+      if (!initDone) return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: "未完成 initialize 即返回 tools/list" });
+      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: msg.error.message || "tools/list error" });
       const tools = Array.isArray(msg.result && msg.result.tools) ? msg.result.tools : [];
       const toolNames = tools.map((t) => t.name);
+      const hasBrief = toolNames.includes("context_brief");
+      const hasInspect = toolNames.includes("memory_inspect");
       const hasPropose = toolNames.includes("memory_propose");
+      const hasCheckpoint = toolNames.includes("task_checkpoint");
       const hasVaultTools = toolNames.includes("vault_find");
       const wantMode = cfg.toolsMode === "memory-only" ? "memory-only" : "all";
-      const okCount = wantMode === "memory-only" ? (tools.length >= 6 && !hasVaultTools) : (tools.length >= 10 && hasVaultTools);
-      const ok = okCount && (cfg.allowWrite ? hasPropose : !hasPropose);
+      const expectedCount = wantMode === "memory-only"
+        ? (cfg.allowWrite ? 4 : 3)
+        : (cfg.allowWrite ? 8 : 6);
+      const readOnlySet = new Set(["context_brief", "memory_search", "memory_inspect", "vault_find", "vault_read", "vault_related"]);
+      const annotationsOk = tools
+        .filter((t) => readOnlySet.has(t.name))
+        .every((t) => t.annotations && t.annotations.readOnlyHint === true);
+      const okMode = wantMode === "memory-only"
+        ? (!hasVaultTools && !hasCheckpoint)
+        : (hasVaultTools && (cfg.allowWrite ? hasCheckpoint : !hasCheckpoint));
+      const okWrite = cfg.allowWrite ? hasPropose : !hasPropose;
+      const ok = hasInstructions && Boolean(serverVersion) && hasBrief && hasInspect && tools.length === expectedCount && okMode && okWrite && annotationsOk;
       try { child.stdin.end(); } catch {}
-      return finish({ ok, toolsCount: tools.length, toolNames, error: ok ? "" : "工具列表异常（mode=" + wantMode + ", count=" + tools.length + ", allowWrite=" + Boolean(cfg.allowWrite) + "）" });
+      return finish({
+        ok,
+        toolsCount: tools.length,
+        toolNames,
+        serverVersion,
+        hasInstructions,
+        error: ok ? "" : "工具契约异常（mode=" + wantMode + ", count=" + tools.length + "/" + expectedCount + ", allowWrite=" + Boolean(cfg.allowWrite) + ", instructions=" + hasInstructions + ", annotationsOk=" + annotationsOk + "）",
+      });
     }
   }
 });
 child.on("close", (code) => {
-  if (!settled) finish({ ok: false, toolsCount: 0, toolNames: [], error: errBuf.trim() || ("exit " + code) });
+  if (!settled) finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: errBuf.trim() || ("exit " + code) });
 });
 child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", clientInfo: { name: "agent-deck-check", version: "1" }, capabilities: {} } }) + "\\n");
 `;
@@ -85,10 +110,10 @@ export function verifyMcpHandshake({
   nodeBin = "",
 } = {}) {
   if (!mcpScript || !fs.existsSync(mcpScript)) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs: 0, error: `找不到 MCP 脚本：${mcpScript || "(未指定)"}` };
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs: 0, error: `找不到 MCP 脚本：${mcpScript || "(未指定)"}` };
   }
   if (!vaultPath || !fs.existsSync(vaultPath)) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs: 0, error: `找不到 Vault 目录：${vaultPath || "(未指定)"}` };
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs: 0, error: `找不到 Vault 目录：${vaultPath || "(未指定)"}` };
   }
   const resolved = nodeBin && fs.existsSync(nodeBin) ? nodeBin : resolveNodeBinary();
   let bin = resolved;
@@ -114,9 +139,9 @@ export function verifyMcpHandshake({
     windowsHide: true,
   });
   const latencyMs = Date.now() - t0;
-  if (res.error) return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: res.error.message || String(res.error) };
+  if (res.error) return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs, error: res.error.message || String(res.error) };
   if (res.status !== 0 && !String(res.stdout || "").trim()) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: (res.stderr || "").trim() || `exit ${res.status}` };
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs, error: (res.stderr || "").trim() || `exit ${res.status}` };
   }
 
   try {
@@ -125,10 +150,12 @@ export function verifyMcpHandshake({
       ok: Boolean(parsed.ok),
       toolsCount: Number(parsed.toolsCount) || 0,
       toolNames: Array.isArray(parsed.toolNames) ? parsed.toolNames : [],
+      serverVersion: String(parsed.serverVersion || ""),
+      hasInstructions: Boolean(parsed.hasInstructions),
       latencyMs,
       error: parsed.error || "",
     };
   } catch (e) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: `解析 MCP 响应失败：${e?.message || e}` };
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs, error: `解析 MCP 响应失败：${e?.message || e}` };
   }
 }

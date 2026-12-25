@@ -1,6 +1,7 @@
 // Dreaming health audit, metadata backfill, short-title polishing, and source anchoring.
 import { LIST_RE, frontmatterEnd, parentItem, subtreeEnd, unYamlStr } from "./core/outline.js";
 import { PROPOSAL_ONLY_AUDIT_RE, callJsonModelWithRetry, extractDreamJson } from "./dream-parser.js";
+import { mergeHitStats, readExternalHitStats } from "./context-core/mcp-telemetry.js";
 import { collectDecayCandidates, collectProfilePromotionHints, dreamModelConfig, ensureMemoryBase, formatHealthReport, memoryId } from "./dream-entries.js";
 import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLine, isMemoryStale, memoryAnchorId, memoryFileName, memorySlug, parseMemoryFile, parseSourceLine, yamlStr } from "./memory-store.js";
 import { matchConceptLinks, suggestConceptPromotions } from "./memory-graph.js";
@@ -285,7 +286,10 @@ export async function runAudit(dream) {
     minCount: 5,
   });
   const cutoff = Date.now() - 180 * 86400000;
-  const hitStats = dream.cfg?.hitStats && typeof dream.cfg.hitStats === "object" ? dream.cfg.hitStats : {};
+  const hitStats = mergeHitStats(
+    dream.cfg?.hitStats && typeof dream.cfg.hitStats === "object" ? dream.cfg.hitStats : {},
+    readExternalHitStats(resolveKernelContext(dream.plugin).host.vaultPath),
+  );
   const hitEntries = active.map((e) => ({ entry: e, hits: Number(hitStats[e.id]?.count || 0) }));
   const hitActiveCount = hitEntries.filter((x) => x.hits > 0).length;
   const topHits = hitEntries.filter((x) => x.hits > 0).sort((a, b) => b.hits - a.hits).slice(0, 5);

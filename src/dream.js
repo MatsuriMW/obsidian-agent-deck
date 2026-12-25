@@ -12,6 +12,7 @@ import { expandImportedDocs } from "./memory-import-parser.js";
 import { buildConceptAliasMap, buildVaultConceptCatalog, expandExtendsMemories, expandGraphMemories, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
 import { isMemoryCurrent, isPathExcluded, memoryInProject, memoryProjectKey, normalizeProjectKey, pickMemoriesFromEntries, selectMemoryProfile } from "./core/memory-query-core.js";
 import { formatProjectGlossary, loadProjectDomain, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./context-core/project-glossary.js";
+import { mergeHitStats, readExternalHitStats } from "./context-core/mcp-telemetry.js";
 import { DreamSharing } from "./dream-sharing.js";
 import { PROFILE_DYNAMIC_CAVEAT, PROFILE_STATIC_CAVEAT, callJsonModelWithRetry, formatMemoryBlock, memoryLine, memorySection, parseConsolidationPlan, parseMemories, pickMemories } from "./dream-parser.js";
 import { addDreamEntryLinks, appendDreamLog, archiveDeprecatedDreamEntries, clearDreamConflictEdges, importDreamEntries, inferDreamProjectName, listDreamArchivedPaths, listDreamEntryPaths, loadDreamArchivedEntries, loadDreamEntries, migrateDreamToStore, moveDreamVaultFile, readDreamFile, reconcileDreamEntryFile, resolveDreamSourceNotes, restoreArchivedDreamEntry, setDreamEntryState, syncDreamOverview, updateDreamEntry, writeDreamEntry, writeDreamFile } from "./dream-store.js";
@@ -225,12 +226,16 @@ export class Dreaming {
       const glossary = this.projectGlossary(projectName);
       const glossarySection = formatProjectGlossary(glossary, matchGlossary(glossary, text));
       const domainName = loadProjectDomain(resolveKernelContext(this.plugin).host.vaultPath, projectName, { configDir: resolveKernelContext(this.plugin).host.app.vault?.configDir, excludedDirs: resolveKernelContext(this.plugin).host.settings?.delegate?.excludedDirs, projectFolders: resolveKernelContext(this.plugin).host.settings?.projectFolders });
+      const mergedHitStats = mergeHitStats(
+        this.cfg?.hitStats,
+        readExternalHitStats(resolveKernelContext(this.plugin).host.vaultPath),
+      );
       const profile = selectMemoryProfile(entries, {
         projectName, projectScopedDynamic: Boolean(domainName),
         isCodeProject,
         excludeIds,
         nowMs: now,
-        hitStats: this.cfg?.hitStats,
+        hitStats: mergedHitStats,
       });
       const excludedWithStatic = new Set([
         ...(excludeIds instanceof Set ? excludeIds : (Array.isArray(excludeIds) ? excludeIds : [])),
@@ -248,7 +253,7 @@ export class Dreaming {
         excludeIds: excludedWithStatic,
         graphHits,
         aliasMap: withGlossaryAliases(aliasMap, glossary),
-        hitStats: this.cfg?.hitStats,
+        hitStats: mergedHitStats,
         returnDetails: true,
       };
       let queryDetails = pickMemoriesFromEntries(candidates, text, pickOpts);

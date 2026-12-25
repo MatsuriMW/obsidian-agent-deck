@@ -47,9 +47,20 @@ export function computeAnchorHash(text) {
   return createHash("sha256").update(norm).digest("hex").slice(0, 8);
 }
 
+export function vaultIndexKey(realVault) {
+  const raw = String(realVault || "");
+  return createHash("sha256").update(process.platform === "win32" ? raw.toLowerCase() : raw).digest("hex").slice(0, 16);
+}
+
+export function vaultHitsFilePath(cacheFile) {
+  const s = String(cacheFile || "");
+  if (!s) return "";
+  return s.endsWith(".json") ? `${s.slice(0, -5)}.hits.jsonl` : `${s}.hits.jsonl`;
+}
+
 function indexFilePath(realVault, indexDir = "") {
   const dir = indexDir ? path.resolve(indexDir) : DEFAULT_INDEX_DIR();
-  const key = createHash("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
+  const key = vaultIndexKey(realVault);
   return { dir, file: path.join(dir, `${key}.json`) };
 }
 
