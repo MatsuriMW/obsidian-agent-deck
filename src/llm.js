@@ -12,7 +12,7 @@ import https from "https";
 import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
-import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "./cli-env.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv, scrubConflictingAuthEnv } from "./cli-env.js";
 import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
 import { expandPath, homeDir as home, osLocalAppDataDir, rmTempDirSync, stripBom } from "./infra/platform.js";
 
@@ -316,6 +316,7 @@ async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 12
       label: "claude",
       timeout,
       stdin: prompt,
+      env: scrubConflictingAuthEnv("claude", buildEnv()),
       signal,
       onStdout: (chunk) => {
         if (signal?.aborted) return;
@@ -346,7 +347,7 @@ async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 12
   }
   const args = ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user,project", "--tools", "", "--system-prompt", system || JOURNAL_SYSTEM_PREFIX];
   if (model) args.push("--model", model);
-  const { code, out, err } = await runProcess(bin, args, { label: "claude", timeout, stdin: prompt, signal });
+  const { code, out, err } = await runProcess(bin, args, { label: "claude", timeout, stdin: prompt, env: scrubConflictingAuthEnv("claude", buildEnv()), signal });
   let d;
   try { d = JSON.parse(out); } catch { throw new Error((err || out || t("claude 退出码 {code}", { code })).trim().slice(0, 300)); }
   if (d.is_error) throw new Error(String(d.result || t("claude 返回错误")).slice(0, 300));
@@ -692,7 +693,9 @@ export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", 
   try { parsed = JSON.parse(text); } catch { /* non-JSON body */ }
   if (status < 200 || status >= 300) {
     const msg = parsed?.error?.message || parsed?.message || text || `HTTP ${status}`;
-    throw new Error(redactSecrets(String(msg)).slice(0, 300));
+    const err = new Error(redactSecrets(String(msg)).slice(0, 300));
+    /** @type {any} */ (err).status = status;
+    throw err;
   }
   const content = parsed?.choices?.[0]?.message?.content;
   const answer = Array.isArray(content) ? content.map((c) => c?.text || "").join("\n").trim() : String(content || "").trim();
@@ -711,8 +714,38 @@ export async function fetchAgyModels(configured = "") {
 // 主来源撞限额、超时或起不来时换下一个来源（另一个 CLI 或自填 API），
 // 全部问不到才退回本地规则。冷却期内的来源直接跳过，上次成功的来源优先。
 export const QUOTA_ERROR_RE = /限额|额度|余额|quota|rate.?limit|too many requests|\b429\b|usage limit|insufficient|overloaded|超频/i;
-const CONFIG_ERROR_RE = /请先填写/;
+const CONFIG_ERROR_RE = /请先填写|missing.*(?:api.?key|base.?url|endpoint)|invalid.*url/i;
+const AUTH_ERROR_RE = /\b(?:401|403)\b|unauthorized|forbidden|authentication required|invalid api key|not logged in|please log in|permission denied|未授权|未登录/i;
+const STREAM_TERMINATED_RE = /stream.?terminated|terminated unexpectedly|premature close|unexpected eof|unexpected end of (?:json|stream|input)|ERR_STREAM_PREMATURE_CLOSE|UND_ERR_BODY_TIMEOUT|socket hang up/i;
+const UNREACHABLE_ERROR_RE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ECONNRESET|ETIMEDOUT|fetch failed|network error|connect(?:ion)? (?:refused|reset|failed)|unable to connect|启动 .+ 失败/i;
+const TRANSIENT_ERROR_RE = /\b(?:500|502|503|504)\b|bad gateway|service unavailable|gateway timeout|internal server error|temporarily unavailable|try again|没回来|超时|timed? ?out|EBUSY|EAGAIN/i;
 const DEFAULT_COOLDOWN_MIN = 30;
+
+/** Classify an LLM error by walking `err.cause` up to 4 levels deep. */
+export function classifyLlmError(err) {
+  let cur = err;
+  const seen = new Set();
+  for (let depth = 0; cur != null && depth < 4; depth++) {
+    if (typeof cur === "object") {
+      if (seen.has(cur)) break;
+      seen.add(cur);
+    }
+    const status = Number(cur?.status ?? cur?.statusCode);
+    const code = typeof cur?.code === "string" ? cur.code : "";
+    const msg = typeof cur === "string" ? cur : String(cur?.message || "");
+    const text = `${code} ${msg}`.trim();
+    if (CONFIG_ERROR_RE.test(text)) return "config";
+    if (status === 429 || QUOTA_ERROR_RE.test(text)) return "usage-limit";
+    if (status === 401 || status === 403 || AUTH_ERROR_RE.test(text)) return "auth";
+    if (code === "ERR_STREAM_PREMATURE_CLOSE" || code === "UND_ERR_BODY_TIMEOUT" || STREAM_TERMINATED_RE.test(text)) {
+      return "stream-terminated";
+    }
+    if (UNREACHABLE_ERROR_RE.test(text)) return "unreachable";
+    if ((status >= 500 && status <= 504) || TRANSIENT_ERROR_RE.test(text)) return "transient";
+    cur = typeof cur === "object" ? cur.cause : null;
+  }
+  return "unknown";
+}
 const coolingUntil = new Map();
 let lastGoodProvider = "";
 
@@ -847,10 +880,12 @@ export async function runJournalModel(prompt, cfg = {}, { polish = false, env = 
     } catch (e) {
       lastError = e;
       if (signal?.aborted || isAbortError(e) || emitted) throw e;
-      const message = String(e?.message || e);
+      const category = classifyLlmError(e);
       // 配置没填全时换一家也没用，直接报出来。
-      if (chain.length === 1 || CONFIG_ERROR_RE.test(message)) throw e;
-      if (QUOTA_ERROR_RE.test(message)) coolingUntil.set(entry.id, Date.now() + cooldownMs);
+      if (chain.length === 1 || category === "config") throw e;
+      if (category === "usage-limit" || category === "auth") {
+        coolingUntil.set(entry.id, Date.now() + cooldownMs);
+      }
       if (i === chain.length - 1) throw e;
     }
   }

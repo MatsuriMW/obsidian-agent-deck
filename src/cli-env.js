@@ -259,6 +259,22 @@ export function normalizeEnvPath(env, basePath, { platform = process.platform, h
   return out;
 }
 
+/**
+ * Remove conflicting ANTHROPIC_API_KEY when ANTHROPIC_AUTH_TOKEN is also set for Claude.
+ * @param {string} agent
+ * @param {Record<string, any>} [env]
+ * @returns {Record<string, any>}
+ */
+export function scrubConflictingAuthEnv(agent, env = {}) {
+  const out = { ...(env || {}) };
+  if (String(agent || "").toLowerCase() === "claude") {
+    const hasToken = Boolean(String(out.ANTHROPIC_AUTH_TOKEN || "").trim());
+    const hasKey = Boolean(String(out.ANTHROPIC_API_KEY || "").trim());
+    if (hasToken && hasKey) delete out.ANTHROPIC_API_KEY;
+  }
+  return out;
+}
+
 export function cleanEnv(extra = {}, { baseEnv = process.env, platform = process.platform, homeDir = home() } = {}) {
   const proxyKeys = ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"];
   const hasExplicitProxy = proxyKeys.some(

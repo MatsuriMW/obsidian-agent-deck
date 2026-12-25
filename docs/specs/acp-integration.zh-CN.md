@@ -12,7 +12,7 @@
 
 | 类别 | 接法与运行时约束 |
 | --- | --- |
-| **原生 CLI / App Server** | Claude Code（无头 `claude` + `claude://resume`，未信任库切已信任目录 + `--add-dir`）；Codex（`codex app-server` + `codex://threads/<id>`）；Qoder（`qodercli -p/-r`，与桌面 SQLite 不互通）；Antigravity（官方 `agy` `--output-format stream-json` / `--input-format stream-json` `stdin`、`--resume`、`agy -i`，**严禁 `agy acp`**）。 |
+| **原生 CLI / App Server** | Claude Code（无头 `claude` + `claude://resume`，未信任库切已信任目录 + `--add-dir`，存在 `ANTHROPIC_AUTH_TOKEN` 时自动剥离冲突的 `ANTHROPIC_API_KEY`）；Codex（`codex app-server` + `codex://threads/<id>`）；Qoder（`qodercli -p/-r`，与桌面 SQLite 不互通）；Antigravity（官方 `agy` `--output-format stream-json` / `--input-format stream-json` `stdin`、`--resume`、`agy -i`，**严禁 `agy acp`**）。 |
 | **标准 ACP 接入** | DeepSeek Harness（`dsh acp`）、OpenCode（`opencode-cli acp`）、Hermes Agent（`hermes-acp`，权限兼容 `allow*`/`reject*`/`deny*`）、MiniMax Code（`mcode acp`）、Cursor（Grok Build，内部 ID `cursor`，`agent acp` 兼容 `cursor-agent`，`continueRequiresAcp: true`）、Trae（`traecli acp serve`，`continueRequiresAcp: true`）、Kimi Code（`kimi acp`，`EFFORTS.kimicode`，`continueRequiresAcp: true`）、Gemini CLI（`gemini --acp`）、WorkBuddy（`codebuddy --acp`，`handoffFallback`：未装 CLI 退回桌面复制；跑出的是 CLI 会话，落 `~/.codebuddy/projects`，不进 WorkBuddy 桌面版）。 |
 | **编排型 CLI / 自定义 ACP** | T3 Code（`t3 thread start/send`，未登记项目自动 `t3 project add`）；自定义 ACP（`settings.customAcpAgents`，经 `syncCustomAcpRegistry` 动态注入能力表与 `secret:`/`env:` 环境变量，免受 `harness-detect` 自动关闭）。 |
 | **仅追踪 / 桌面填入** | 千问办公、Grok Bot、Cindy、Orca、Muse、豆包工作、ChatCut、TeleAgent（Windows UIA / Linux `xdotool` 填入不自动提交）均 `trackingOnly: true`，不参与后台 ACP/CLI 委派；详情见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5。 |

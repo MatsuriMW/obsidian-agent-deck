@@ -549,10 +549,15 @@ export class AcpRunner extends BaseRunner {
   close() {
     if (this.sessionId && this.capabilities?.sessionCapabilities?.close) { try { this.send({ jsonrpc: "2.0", id: this.nextId++, method: "session/close", params: { sessionId: this.sessionId } }); } catch { /* closed */ } }
     if (this.child) {
-      this.child.stdin.end();
-      const timer = setTimeout(() => killChildProcess(this.child, "SIGTERM"), 1200);
-      this.child.once("close", () => clearTimeout(timer));
-      if (typeof timer?.unref === "function") timer.unref();
+      const child = this.child;
+      child.stdin?.end?.();
+      if (child.exitCode != null || child.signalCode != null) {
+        killChildProcess(child, "SIGTERM");
+      } else {
+        const timer = setTimeout(() => killChildProcess(child, "SIGTERM"), 1200);
+        child.once?.("close", () => clearTimeout(timer));
+        if (typeof timer?.unref === "function") timer.unref();
+      }
     }
     this.d.refreshUI();
   }

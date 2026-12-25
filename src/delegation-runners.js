@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
 import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { redactSecrets, spawnCli, execCli } from "./security.js";
+import { scrubConflictingAuthEnv } from "./cli-env.js";
 import { sameFolder } from "./project-folders.js";
 import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
 import {
@@ -148,7 +149,7 @@ export class ClaudeRunner extends BaseRunner {
       const args = ["--bg", ...common, "--", prompt];
       this.job.command = redactSecrets(`${bin} ${args.slice(0, -2).join(" ")} …`);
       this.trace?.recordFrame("claude.bg_spawn", `${path.basename(bin)} --bg`);
-      const res = await captureCliProcess(bin, args, { cwd, env: cleanEnv(), timeout: 30000, maxStdout: 20000, maxStderr: 10000 });
+      const res = await captureCliProcess(bin, args, { cwd, env: scrubConflictingAuthEnv("claude", cleanEnv()), timeout: 30000, maxStdout: 20000, maxStderr: 10000 });
       if (res.ok) {
         const m = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(res.out || "");
         if (m) {
@@ -178,7 +179,7 @@ export class ClaudeRunner extends BaseRunner {
       : ["-p", ...sessionArgs, ...common, "--", rawPrompt];
     this.job.command = redactSecrets(`${bin} ${(useStdin ? args2 : args2.slice(0, -2)).join(" ")} …`);
     this.trace?.recordFrame("claude.headless_spawn", `${path.basename(bin)} -p${isFollowUp ? " --resume" : ""}`);
-    const child = spawnCli(bin, args2, { cwd, env: cleanEnv(), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
+    const child = spawnCli(bin, args2, { cwd, env: scrubConflictingAuthEnv("claude", cleanEnv()), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
     if (useStdin && child.stdin) {
       child.stdin.on("error", () => {});
       try { child.stdin.write(rawPrompt); child.stdin.end(); } catch { /* closed */ }
@@ -221,7 +222,7 @@ export class ClaudeRunner extends BaseRunner {
   async watchAgents() {
     if (this.finished) return;
     const bin = findClaudeBinary(this.d.settings.delegate.claude.path || "");
-    const res = await captureCliProcess(bin, ["agents", "--json"], { cwd: this.d.vaultPath, env: cleanEnv(), timeout: 10000 });
+    const res = await captureCliProcess(bin, ["agents", "--json"], { cwd: this.d.vaultPath, env: scrubConflictingAuthEnv("claude", cleanEnv()), timeout: 10000 });
     let found = false;
     if (res.ok) {
       try {
@@ -261,7 +262,7 @@ export class ClaudeRunner extends BaseRunner {
     if (reason !== "cancel") return;
     if (this.short) {
       const bin = findClaudeBinary(this.d.settings.delegate.claude.path || "");
-      execCli(bin, ["stop", this.short], { env: cleanEnv(), timeout: 5000 }).catch(() => {});
+      execCli(bin, ["stop", this.short], { env: scrubConflictingAuthEnv("claude", cleanEnv()), timeout: 5000 }).catch(() => {});
     }
     this._killChild();
   }
