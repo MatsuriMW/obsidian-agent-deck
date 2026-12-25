@@ -3,14 +3,19 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { spawn, execFile } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
 import { agentDeckHomeDir, expandHome, isPathInsideDir, quoteWinCmdArg, stripBom, stripWinLongPrefix, writeAtomicSync } from "./infra/platform.js";
 
 export { quoteWinCmdArg };
 
 export const DEFAULT_SECRETS_FILE = () => path.join(agentDeckHomeDir(), "secrets.json");
 
+const DETACHED_PGID = Symbol("ad.detachedPgid");
+
 const SECRET_PATTERNS = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{32,45}\b/g,
   /(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi,
   /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b/g,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b/g,
@@ -20,12 +25,44 @@ const SECRET_PATTERNS = [
   /((?:ANTHROPIC|OPENAI|DEEPSEEK|DASHSCOPE|OPENROUTER|GEMINI)_(?:API_KEY|AUTH_TOKEN)\s*[:=]\s*["']?)[^\s"'`]+/gi,
 ];
 
-/** Redact API keys, Bearer tokens, and common secret patterns from logs or diagnostics. */
+const URL_CREDENTIALS_RE = /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi;
+const US_SSN_RE = /(^|[^0-9A-Za-z_-])((?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4})(?![0-9A-Za-z_-])/g;
+const CARD_CANDIDATE_RE = /(^|[^0-9A-Za-z])(\d(?:[ -]?\d){12,18})(?![0-9A-Za-z])/g;
+
+function isValidLuhn(digits) {
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  // Avoid false positives on bare 13-digit Unix millisecond timestamps in logs.
+  if (digits.length === 13 && /^1[5-9]\d{11}$/.test(digits)) return false;
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = digits.charCodeAt(i) - 48;
+    if (shouldDouble) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
+/** Redact API keys, Bearer tokens, PEM blocks, JWTs, credentialed URLs, Luhn cards, and SSNs. */
 export function redactSecrets(value) {
   let out = String(value ?? "");
   for (const re of SECRET_PATTERNS) {
-    out = out.replace(re, (match, prefix) => (prefix ? `${prefix}[REDACTED]` : "[REDACTED]"));
+    out = out.replace(re, (_match, prefix) => (prefix ? `${prefix}[REDACTED]` : "[REDACTED]"));
   }
+  out = out.replace(URL_CREDENTIALS_RE, "$1[REDACTED]$3");
+  out = out.replace(US_SSN_RE, "$1[REDACTED]");
+  out = out.replace(CARD_CANDIDATE_RE, (match, prefix, candidate) => {
+    const hasSpace = candidate.includes(" ");
+    const hasDash = candidate.includes("-");
+    if (hasSpace && hasDash) return match;
+    const digits = candidate.replace(/[ -]/g, "");
+    return isValidLuhn(digits) ? `${prefix}[REDACTED]` : match;
+  });
   return out;
 }
 
@@ -227,7 +264,7 @@ export function safeWarpConfigName(seed = "") {
   return slug ? `agent-deck-${slug}-${stamp}` : `agent-deck-${stamp}`;
 }
 
-/** Spawn a CLI binary safely, quoting arguments for Windows .cmd/.bat shims. */
+/** Spawn a CLI binary safely, quoting Windows .cmd/.bat shims and detaching POSIX process groups. */
 export function spawnCli(bin, args = [], opts = {}) {
   const b = String(bin || "");
   if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(b)) {
@@ -236,21 +273,77 @@ export function spawnCli(bin, args = [], opts = {}) {
   if (process.platform === "win32") {
     return spawn(b, args, { windowsHide: true, ...opts });
   }
-  return spawn(b, args, opts);
+  const detach = opts?.detached !== false;
+  const child = spawn(b, args, { ...opts, detached: detach });
+  if (detach && child && typeof child === "object") child[DETACHED_PGID] = true;
+  return child;
 }
 
-/** Terminate a spawned CLI process (and its tree on Windows .cmd shims). */
-export function killChildProcess(child, signal = "SIGTERM") {
+function isChildExited(child) {
+  return child.exitCode != null || child.signalCode != null;
+}
+
+function sendSignalToPid(pid, sig) {
+  if (!Number.isInteger(pid) || pid === 0 || pid === 1 || pid === -1 || Math.abs(pid) === process.pid) return;
+  try { process.kill(pid, sig); } catch { /* ESRCH or EPERM */ }
+}
+
+function snapshotDescendantPids(rootPid) {
+  if (!Number.isInteger(rootPid) || rootPid <= 1) return [];
+  let raw = "";
+  try {
+    raw = execFileSync("ps", ["-A", "-o", "pid=,ppid="], {
+      encoding: "utf8",
+      timeout: 3000,
+      windowsHide: true,
+    });
+  } catch {
+    return [];
+  }
+  const childrenByParent = new Map();
+  for (const line of String(raw || "").split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const ppid = Number(m[2]);
+    if (!Number.isInteger(pid) || pid <= 1 || !Number.isInteger(ppid)) continue;
+    let list = childrenByParent.get(ppid);
+    if (!list) {
+      list = [];
+      childrenByParent.set(ppid, list);
+    }
+    list.push(pid);
+  }
+  const out = [];
+  const visited = new Set([rootPid]);
+  const queue = [rootPid];
+  while (queue.length) {
+    const cur = queue.shift();
+    const kids = childrenByParent.get(cur);
+    if (!kids) continue;
+    for (const kid of kids) {
+      if (visited.has(kid) || kid === process.pid) continue;
+      visited.add(kid);
+      out.push(kid);
+      queue.push(kid);
+    }
+  }
+  return out;
+}
+
+/** Terminate a spawned CLI process tree with POSIX descendant snapshotting and SIGKILL escalation. */
+export function killChildProcess(child, signal = "SIGTERM", { escalateMs = 1200, immediate = false } = {}) {
   if (!child) return;
-  if (process.platform === "win32" && child.pid) {
-    if (child.exitCode !== null || child.signalCode !== null) return;
+  const pid = Number.isInteger(child.pid) && child.pid > 1 ? child.pid : 0;
+  if (process.platform === "win32" && pid) {
+    if (isChildExited(child)) return;
     try {
       const killer = execFile(
         "taskkill",
-        ["/PID", String(child.pid), "/T", "/F"],
+        ["/PID", String(pid), "/T", "/F"],
         { windowsHide: true },
         (err) => {
-          if (err && child.exitCode === null && child.signalCode === null) {
+          if (err && !isChildExited(child)) {
             try { child.kill(signal); } catch { /* gone */ }
           }
         },
@@ -261,7 +354,38 @@ export function killChildProcess(child, signal = "SIGTERM") {
       // Fall back to direct kill if taskkill cannot be spawned.
     }
   }
-  try { child.kill(signal); } catch { /* gone */ }
+  if (process.platform === "win32") {
+    if (!isChildExited(child)) {
+      try { child.kill(signal); } catch { /* gone */ }
+    }
+    return;
+  }
+  // Never early-return on child.killed === true: Node flips it after the first SIGTERM.
+  const isDetached = child[DETACHED_PGID] === true;
+  const preDescendants = pid ? snapshotDescendantPids(pid) : [];
+  const sweep = (sig, descendants) => {
+    const exited = isChildExited(child);
+    if (isDetached && pid && pid !== process.pid && !exited) {
+      sendSignalToPid(-pid, sig);
+    }
+    if (!exited && typeof child.kill === "function") {
+      try { child.kill(sig); } catch { /* gone */ }
+    } else if (!exited && pid) {
+      sendSignalToPid(pid, sig);
+    }
+    for (const descPid of descendants) {
+      sendSignalToPid(descPid, sig);
+    }
+  };
+  sweep(signal, preDescendants);
+  if (!immediate && signal === "SIGTERM" && escalateMs > 0 && pid && (!isChildExited(child) || preDescendants.length > 0)) {
+    const timer = setTimeout(() => {
+      // Skip re-snapshotting after parent exit to avoid blocking on ps or killing a reused PID.
+      const postDescendants = !isChildExited(child) ? snapshotDescendantPids(pid) : [];
+      sweep("SIGKILL", new Set([...preDescendants, ...postDescendants]));
+    }, escalateMs);
+    if (typeof timer?.unref === "function") timer.unref();
+  }
 }
 
 /**

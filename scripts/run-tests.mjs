@@ -23,6 +23,7 @@ export const nodeTestBatches = [
     "note-updates.test.mjs",
     "path-layer-properties.test.mjs",
     "platform-and-bridge.test.mjs",
+    "runtime-hardening.test.mjs",
     "security-audit.test.mjs",
     "verify-loop.test.mjs",
     "windows-compat.test.mjs",
