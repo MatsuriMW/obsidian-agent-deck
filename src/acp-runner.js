@@ -233,6 +233,40 @@ export class CliProcessRunner extends BaseRunner {
   }
 }
 
+function singleLineTitle(value, max = 40) {
+  return truncate(String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim(), max);
+}
+
+function isEmptyToolUpdateHeartbeat(u) {
+  const status = u?.status;
+  const idleStatus = status === undefined || status === null || status === "" || status === "in_progress";
+  if (!idleStatus) return false;
+  const hasTitle = Boolean(String(u?.title || u?.toolName || u?.kind || "").trim());
+  const hasInput = u?.rawInput !== undefined && u?.rawInput !== null;
+  const hasOutput = u?.rawOutput !== undefined && u?.rawOutput !== null;
+  const hasContent = Array.isArray(u?.content) ? u.content.length > 0 : Boolean(u?.content);
+  const hasLocations = Array.isArray(u?.locations) && u.locations.length > 0;
+  return !hasTitle && !hasInput && !hasOutput && !hasContent && !hasLocations;
+}
+
+function extractToolNonZeroExit(u) {
+  if (u?.status !== "completed") return null;
+  const termExit = u?._meta?.terminal_exit;
+  const rawCode = u?.rawOutput?.exit_code
+    ?? u?.rawOutput?.exitCode
+    ?? (typeof termExit === "number" ? termExit : (termExit?.exit_code ?? termExit?.exitCode));
+  if (typeof rawCode !== "number" || !Number.isFinite(rawCode) || rawCode === 0) return null;
+  const detail = u?.rawOutput?.stderr || u?.rawOutput?.error || u?.rawOutput?.output || extractAcpText(u?.content) || "";
+  return { exitCode: rawCode, detail: singleLineTitle(detail, 120) };
+}
+
+const ACP_IDLE_TIMEOUT_MS = 5 * 60000;
+const ACP_TOOL_IDLE_TIMEOUT_MS = 12 * 60000;
+const ACP_MAX_ACTIVE_MS = 30 * 60000;
+const ACP_MAX_SLEEP_REARMS = 3;
+const ACP_WATCHDOG_TICK_MS = 15000;
+const ACP_SLEEP_JUMP_MIN_MS = 30000;
+
 // ----- Local ACP agents: Harness, Antigravity, OpenCode, Cursor, Trae, Hermes, MiniMax, Gemini, KimiCode -----
 export class AcpRunner extends BaseRunner {
   constructor(delegator, job) {
@@ -249,6 +283,134 @@ export class AcpRunner extends BaseRunner {
     this.sessionId = "";
     this._closeTimer = null;
     this._closeRequested = false;
+    this._watchdogTimer = null;
+    this._watchdogActive = false;
+    this._watchdogPaused = false;
+    this._activeElapsedMs = 0;
+    this._idleElapsedMs = 0;
+    this._lastTickAt = 0;
+    this._expectedDelayMs = 0;
+    this._sleepRearms = 0;
+    this._activeToolIds = new Set();
+    this._watchdogNow = () => Date.now();
+    this._watchdogCfg = {
+      idleMs: ACP_IDLE_TIMEOUT_MS,
+      toolIdleMs: ACP_TOOL_IDLE_TIMEOUT_MS,
+      maxActiveMs: ACP_MAX_ACTIVE_MS,
+      maxRearms: ACP_MAX_SLEEP_REARMS,
+      tickMs: ACP_WATCHDOG_TICK_MS,
+      sleepJumpMs: ACP_SLEEP_JUMP_MIN_MS,
+    };
+  }
+
+  _clearTimers() {
+    super._clearTimers();
+    if (this._watchdogTimer) clearTimeout(this._watchdogTimer);
+    this._watchdogTimer = null;
+    this._watchdogActive = false;
+    this._watchdogPaused = false;
+  }
+
+  _startWatchdog(now = this._watchdogNow()) {
+    this._watchdogActive = true;
+    this._watchdogPaused = this.permissionSteps.size > 0;
+    this._activeElapsedMs = 0;
+    this._idleElapsedMs = 0;
+    this._lastTickAt = now;
+    this._sleepRearms = 0;
+    this._activeToolIds.clear();
+    if (!this._watchdogPaused) this._scheduleWatchdog(now);
+  }
+
+  _accountWatchdog(now = this._watchdogNow()) {
+    if (!this._watchdogActive || this.finished) return null;
+    if (this._lastTickAt <= 0) {
+      this._lastTickAt = now;
+      return { ok: true };
+    }
+    const dt = Math.max(0, now - this._lastTickAt);
+    this._lastTickAt = now;
+    if (this._watchdogPaused) return { paused: true };
+    const cfg = this._watchdogCfg;
+    if (this._expectedDelayMs > 0 && dt > this._expectedDelayMs + cfg.sleepJumpMs && this._sleepRearms < cfg.maxRearms) {
+      this._sleepRearms += 1;
+      this._idleElapsedMs = 0;
+      this.trace?.recordFrame("acp.watchdog_rearm", `sleep_jump dt=${Math.round(dt)}ms rearm=${this._sleepRearms}/${cfg.maxRearms}`);
+      return { rearmed: true };
+    }
+    this._activeElapsedMs += dt;
+    this._idleElapsedMs += dt;
+    if (this._activeElapsedMs >= cfg.maxActiveMs) {
+      return { expired: "max_active", reason: t("委派累计活跃时间超过 30 分钟没有结束") };
+    }
+    const idleLimit = this._activeToolIds.size > 0 ? cfg.toolIdleMs : cfg.idleMs;
+    if (this._idleElapsedMs >= idleLimit) {
+      return {
+        expired: "idle",
+        reason: this._activeToolIds.size > 0
+          ? t("工具执行超过 12 分钟没有新进展")
+          : t("委派超过 5 分钟没有新进展"),
+      };
+    }
+    return { ok: true, remainingMs: Math.min(cfg.maxActiveMs - this._activeElapsedMs, idleLimit - this._idleElapsedMs) };
+  }
+
+  _scheduleWatchdog(_now = this._watchdogNow()) {
+    if (this._watchdogTimer) {
+      clearTimeout(this._watchdogTimer);
+      this._watchdogTimer = null;
+    }
+    if (!this._watchdogActive || this._watchdogPaused || this.finished) return;
+    const cfg = this._watchdogCfg;
+    const idleLimit = this._activeToolIds.size > 0 ? cfg.toolIdleMs : cfg.idleMs;
+    const remaining = Math.max(1, Math.min(cfg.maxActiveMs - this._activeElapsedMs, idleLimit - this._idleElapsedMs));
+    const delay = Math.min(remaining, cfg.tickMs);
+    this._expectedDelayMs = delay;
+    this._watchdogTimer = setTimeout(() => this._onWatchdogTick(), delay);
+    if (typeof this._watchdogTimer?.unref === "function") this._watchdogTimer.unref();
+  }
+
+  _onWatchdogTick(now = this._watchdogNow()) {
+    this._watchdogTimer = null;
+    const res = this._accountWatchdog(now);
+    if (!res || res.paused || this.finished) return;
+    if (res.expired) {
+      this.fail(res.reason);
+      return;
+    }
+    this._scheduleWatchdog(now);
+  }
+
+  _touchWatchdog(now = this._watchdogNow()) {
+    if (!this._watchdogActive || this.finished) return;
+    const res = this._accountWatchdog(now);
+    if (res?.expired) {
+      this.fail(res.reason);
+      return;
+    }
+    if (!res?.paused) {
+      this._idleElapsedMs = 0;
+      this._scheduleWatchdog(now);
+    }
+  }
+
+  _syncWatchdogPause(now = this._watchdogNow()) {
+    if (!this._watchdogActive || this.finished) return;
+    const shouldPause = this.permissionSteps.size > 0;
+    if (shouldPause === this._watchdogPaused) return;
+    const res = this._accountWatchdog(now);
+    if (res?.expired) {
+      this.fail(res.reason);
+      return;
+    }
+    this._watchdogPaused = shouldPause;
+    if (shouldPause) {
+      if (this._watchdogTimer) clearTimeout(this._watchdogTimer);
+      this._watchdogTimer = null;
+    } else {
+      this._idleElapsedMs = 0;
+      this._scheduleWatchdog(now);
+    }
   }
 
   async start(opts) {
@@ -357,8 +519,8 @@ export class AcpRunner extends BaseRunner {
       this.job.step = t("等待回复…");
       this.d.saveJobsSoon();
       this.d.refreshUI();
-      this.timer = setTimeout(() => this.fail(t("委派超过 30 分钟没有结束")), 30 * 60000);
-      this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: opts.prompt }] }, 31 * 60000)
+      this._startWatchdog();
+      this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: opts.prompt }] }, 0)
         .then((r) => this.done(r))
         .catch((e) => {
           const msg = (e && e.message) || String(e);
@@ -386,7 +548,7 @@ export class AcpRunner extends BaseRunner {
     if (msg.id != null && this.pending.has(msg.id)) {
       const p = this.pending.get(msg.id);
       this.pending.delete(msg.id);
-      clearTimeout(p.timer);
+      if (p.timer) clearTimeout(p.timer);
       if (msg.error) {
         const errMsg = msg.error.message || JSON.stringify(msg.error);
         this.trace?.recordFrame("acp.rpc_error", errMsg);
@@ -403,21 +565,47 @@ export class AcpRunner extends BaseRunner {
       const kind = u.sessionUpdate;
       if (kind === "agent_message_chunk" && !this.loadingSession) {
         const text = extractAcpText(u.content);
-        if (text) { this.assistantText += text; this.job.lastText = this.assistantText.slice(-2000); }
+        if (text) {
+          this.assistantText += text;
+          this.job.lastText = this.assistantText.slice(-2000);
+          this._touchWatchdog();
+        }
       } else if (kind === "agent_thought_chunk") {
         const text = extractAcpText(u.content);
         if (text) {
           this.job.thought = text.slice(-500);
           if (!this.lastStep && !this.permissionSteps.size) this.job.step = t("思考中…");
+          this._touchWatchdog();
         }
       } else if (kind === "tool_call" || kind === "tool_call_update") {
-        const name = u.title || u.kind || u.toolName || "tool";
-        this.lastStep = truncate(name, 40);
-        if (!this.permissionSteps.size) { this.job.step = this.lastStep; this.job.state = "running"; }
-        if (kind === "tool_call") this.trace?.recordFrame("acp.tool_call", name);
+        if (kind === "tool_call_update" && isEmptyToolUpdateHeartbeat(u)) return;
+        const toolId = String(u.toolCallId || u.id || "_default");
+        if (u.status === "completed" || u.status === "failed" || u.status === "cancelled") {
+          this._activeToolIds.delete(toolId);
+        } else {
+          this._activeToolIds.add(toolId);
+        }
+        const rawTitle = u.title || u.kind || u.toolName || "";
+        const cleanTitle = rawTitle ? singleLineTitle(rawTitle, 40) : "";
+        if (kind === "tool_call") {
+          const display = cleanTitle || "tool";
+          this.lastStep = display;
+          if (!this.permissionSteps.size) { this.job.step = display; this.job.state = "running"; }
+          this.trace?.recordFrame("acp.tool_call", singleLineTitle(rawTitle || "tool", 120));
+        } else if (cleanTitle) {
+          this.lastStep = cleanTitle;
+          if (!this.permissionSteps.size) { this.job.step = cleanTitle; this.job.state = "running"; }
+        }
+        const toolErr = extractToolNonZeroExit(u);
+        if (toolErr) {
+          const label = cleanTitle || this.lastStep || "tool";
+          this.trace?.recordFrame("acp.tool_error", `${label} exit=${toolErr.exitCode}${toolErr.detail ? `: ${toolErr.detail}` : ""}`);
+        }
+        this._touchWatchdog();
       } else if (kind === "usage_update") {
         this.job.contextUsed = u.used;
         this.job.contextSize = u.size;
+        this._touchWatchdog();
       }
       this.d.saveJobsSoon();
       this.d.refreshUI();
@@ -439,6 +627,7 @@ export class AcpRunner extends BaseRunner {
           ? t("高风险操作需确认：{title}", { title: params.toolCall?.title || policy.risk })
           : (params.toolCall?.title || t("等待工具授权"));
         this.permissionSteps.set(msg.id, step);
+        this._syncWatchdogPause();
         this.job.state = "needs-approval";
         this.job.step = this.permissionSteps.values().next().value;
         this.d.saveJobs(); this.d.refreshUI();
@@ -453,6 +642,7 @@ export class AcpRunner extends BaseRunner {
           this.respond(msg.id, { outcome: selected ? { outcome: "selected", optionId: selected.optionId } : { outcome: "cancelled" } });
           this.job.state = this.permissionSteps.size ? "needs-approval" : "running";
           this.job.step = this.permissionSteps.values().next().value ?? stepText;
+          this._syncWatchdogPause();
           this.d.saveJobs(); this.d.refreshUI();
         };
         Promise.resolve().then(() => resolveKernelContext(this.d.plugin).delegation.requestAcpPermission({
@@ -479,6 +669,13 @@ export class AcpRunner extends BaseRunner {
         this.d.notify({ title: t("{agent} 需要你允许", { agent: this.label }), body: t("「{name}」的工具调用已拒绝。可在委派设置中调整权限后重试。", { name: this.job.name }), job: this.job });
       }
       this.respond(msg.id, { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } });
+      this._touchWatchdog();
+      return;
+    }
+    if (method === "elicitation/create" && msg.id != null) {
+      this.trace?.recordFrame("acp.elicitation_cancelled", singleLineTitle(params?.message || params?.mode || "elicitation", 120));
+      this.respond(msg.id, { action: "cancel" });
+      this._touchWatchdog();
       return;
     }
     if (msg.id != null) this.send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Unsupported method: ${method}` } });
@@ -495,13 +692,13 @@ export class AcpRunner extends BaseRunner {
     if (this.finished) return Promise.reject(new Error(t("{agent} 连接已关闭", { agent: this.label })));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = timeout > 0 ? setTimeout(() => {
         this.pending.delete(id);
         this.trace?.recordFrame("acp.rpc_timeout", `${method} (${timeout}ms)`);
         const base = t("{method} 超时", { method });
         const extra = this.stderrTail?.trim();
         reject(new Error(extra ? `${base}: ${redactSecrets(extra).slice(-240)}` : base));
-      }, timeout);
+      }, timeout) : null;
       this.pending.set(id, { resolve, reject, timer });
       this.send({ jsonrpc: "2.0", id, method, params });
     });
@@ -544,7 +741,7 @@ export class AcpRunner extends BaseRunner {
   }
 
   clearPending() {
-    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(t("{agent} 连接已结束", { agent: this.label }))); }
+    for (const p of this.pending.values()) { if (p.timer) clearTimeout(p.timer); p.reject(new Error(t("{agent} 连接已结束", { agent: this.label }))); }
     this.pending.clear();
   }
 

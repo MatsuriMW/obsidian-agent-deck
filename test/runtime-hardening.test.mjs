@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import * as fc from "fast-check";
 import { spawnCli, killChildProcess, redactSecrets } from "../src/security.js";
 import { scrubConflictingAuthEnv } from "../src/cli-env.js";
 import {
@@ -14,6 +15,7 @@ import {
   AGY_MAX_PROMPT_BYTES,
   applyAgyPromptBudget,
 } from "../src/agent-binaries.js";
+import { AcpRunner } from "../src/acp-runner.js";
 import { AntigravityRunner, ClaudeRunner } from "../src/delegation-runners.js";
 import {
   classifyLlmError,
@@ -51,7 +53,7 @@ async function waitForDone(job, timeoutMs = 4000) {
   }
 }
 
-function makeFakeDelegator(dir, { agent = "claude" } = {}) {
+function makeFakeDelegator(dir, { agent = "claude", requestAcpPermission = null } = {}) {
   const settings = structuredClone(DEFAULTS);
   settings.delegate[agent] = { ...(settings.delegate[agent] || {}), cwd: dir, autoApprove: false };
   const notices = [];
@@ -59,6 +61,7 @@ function makeFakeDelegator(dir, { agent = "claude" } = {}) {
     settings,
     vaultPath: dir,
     notice: (msg) => notices.push(msg),
+    requestAcpPermission,
   };
   return {
     plugin,
@@ -471,6 +474,278 @@ test("WP4: AntigravityRunner uses stdin for CJK UTF-8 > 60 KB and trims 215 KB p
     assert.ok(Buffer.byteLength(calls[1].content, "utf8") <= AGY_MAX_PROMPT_BYTES);
     assert.ok(calls[1].content.startsWith(lead));
     assert.ok(calls[1].content.endsWith(tail));
+  } finally {
+    rmDirSafe(dir);
+  }
+});
+
+// ----- WP3: AcpRunner wire quirks, elicitation/create, approval-paused watchdog, fast-check PBT -----
+
+const FC_SEED = Number.parseInt(process.env.FC_SEED || "20261225", 10) || 20261225;
+const FC_NUM_RUNS = Number.parseInt(process.env.FC_NUM_RUNS || "200", 10) || 200;
+
+test("WP3: AcpRunner filters empty heartbeats, logs completed non-zero exit_code, cancels elicitation, and pauses watchdog during approval", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-wp3-"));
+  try {
+    const sent = [];
+    let settlePerm;
+    const d = makeFakeDelegator(dir, {
+      agent: "dsh",
+      requestAcpPermission: () => new Promise((res) => { settlePerm = res; }),
+    });
+    const job = { id: "j-wp3", agent: "dsh", name: "WP3", state: "running", step: "Initial step" };
+    const runner = new AcpRunner(d, job);
+    const trace = new RunTrace({ agent: "dsh", jobId: job.id, writeEnabled: false });
+    runner.trace = trace;
+    let fakeNow = 1000;
+    runner._watchdogNow = () => fakeNow;
+    runner._watchdogCfg = {
+      idleMs: 5000,
+      toolIdleMs: 12000,
+      maxActiveMs: 30000,
+      maxRearms: 3,
+      tickMs: 60000,
+      sleepJumpMs: 30000,
+    };
+    runner.send = (m) => sent.push(m);
+    runner._startWatchdog(fakeNow);
+
+    // 1. Empty tool_call_update heartbeat must not overwrite step or reset idle timer.
+    fakeNow += 2000;
+    runner.onMessage({
+      method: "session/update",
+      params: { update: { sessionUpdate: "tool_call_update", status: "in_progress", content: [], locations: [] } },
+    });
+    assert.equal(job.step, "Initial step");
+    assert.equal(runner._idleElapsedMs, 0, "heartbeat must not trigger watchdog accounting");
+
+    // 2. Multi-line tool_call collapses to single line and activates tool idle limit (12s).
+    runner.onMessage({
+      method: "session/update",
+      params: { update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "run\nline2\tcmd", status: "in_progress" } },
+    });
+    assert.equal(job.step, "run line2 cmd");
+    assert.equal(runner._activeToolIds.size, 1);
+
+    // 3. status:"completed" with non-zero exit_code records acp.tool_error without failing job.
+    fakeNow += 1000;
+    runner.onMessage({
+      method: "session/update",
+      params: {
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "t1",
+          status: "completed",
+          rawOutput: { exit_code: 2, stderr: "boom\nline2" },
+        },
+      },
+    });
+    assert.equal(runner.finished, false);
+    assert.equal(runner._activeToolIds.size, 0);
+    assert.equal(job.step, "run line2 cmd", "titleless completed update preserves previous tool step");
+    assert.ok(trace.recentFrames.some((f) => f.kind === "acp.tool_error" && f.summary.includes("exit=2")));
+
+    // 4. elicitation/create returns { action: "cancel" } and logs trace frame (no -32601).
+    runner.onMessage({ id: 55, method: "elicitation/create", params: { message: "Enter token" } });
+    assert.deepEqual(sent.at(-1), { jsonrpc: "2.0", id: 55, result: { action: "cancel" } });
+    assert.ok(trace.recentFrames.some((f) => f.kind === "acp.elicitation_cancelled"));
+
+    // 5. Watchdog pauses during needs-approval and resumes afterwards.
+    runner.onMessage({
+      id: 77,
+      method: "session/request_permission",
+      params: { toolCall: { title: "Edit file" }, options: [{ optionId: "ok", kind: "allow_once" }] },
+    });
+    assert.equal(job.state, "needs-approval");
+    assert.equal(runner._watchdogPaused, true);
+    const activeBeforePause = runner._activeElapsedMs;
+    fakeNow += 600000;
+    assert.deepEqual(runner._accountWatchdog(fakeNow), { paused: true });
+    assert.equal(runner._activeElapsedMs, activeBeforePause);
+    await Promise.resolve();
+    await Promise.resolve();
+    settlePerm("ok");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(job.state, "running");
+    assert.equal(runner._watchdogPaused, false);
+    assert.equal(runner._idleElapsedMs, 0);
+
+    // 6. Sleep clock-jump re-arm allows up to 3 jumps; 4th triggers timeout.
+    runner._expectedDelayMs = 1000;
+    for (let i = 1; i <= 3; i++) {
+      fakeNow += 120000;
+      const r = runner._accountWatchdog(fakeNow);
+      assert.equal(r.rearmed, true);
+      assert.equal(runner._sleepRearms, i);
+    }
+    fakeNow += 120000;
+    const fourth = runner._accountWatchdog(fakeNow);
+    assert.equal(fourth.expired, "max_active");
+
+    runner.cancel();
+    assert.equal(runner._watchdogTimer, null);
+  } finally {
+    rmDirSafe(dir);
+  }
+});
+
+test("[fast-check] WP3: AcpRunner preserves step, approval pause, elicitation cancel, and watchdog invariants under random interleaving", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-pbt-"));
+  const opArb = fc.oneof(
+    fc.record({ type: fc.constant("chunk"), text: fc.string({ minLength: 1, maxLength: 12 }), split: fc.integer({ min: 1, max: 16 }) }),
+    fc.record({ type: fc.constant("heartbeat"), hasStatus: fc.boolean() }),
+    fc.record({ type: fc.constant("tool_call"), id: fc.integer({ min: 1, max: 4 }), title: fc.constantFrom("read\nfile", "exec\tcmd", "grep\r\nfoo") }),
+    fc.record({ type: fc.constant("tool_err"), id: fc.integer({ min: 1, max: 4 }), code: fc.integer({ min: 1, max: 9 }), shape: fc.constantFrom("snake", "camel", "meta") }),
+    fc.record({ type: fc.constant("tool_ok"), id: fc.integer({ min: 1, max: 4 }) }),
+    fc.record({ type: fc.constant("perm_open") }),
+    fc.record({ type: fc.constant("perm_settle") }),
+    fc.record({ type: fc.constant("elicitation") }),
+    fc.record({ type: fc.constant("tick"), dt: fc.integer({ min: 100, max: 120000 }) }),
+    fc.record({ type: fc.constant("cancel") }),
+  );
+  try {
+    await fc.assert(
+      fc.asyncProperty(fc.array(opArb, { minLength: 1, maxLength: 40 }), async (ops) => {
+        const resolvers = [];
+        const sent = [];
+        const d = makeFakeDelegator(dir, {
+          agent: "dsh",
+          requestAcpPermission: () => new Promise((resolve) => {
+            resolvers.push(resolve);
+          }),
+        });
+        const job = { id: "j-pbt", agent: "dsh", name: "PBT", state: "running", step: "Start" };
+        const runner = new AcpRunner(d, job);
+        const trace = new RunTrace({ agent: "dsh", jobId: job.id, writeEnabled: false });
+        runner.trace = trace;
+        let fakeNow = 1000;
+        runner._watchdogNow = () => fakeNow;
+        runner._watchdogCfg = {
+          idleMs: 5000,
+          toolIdleMs: 12000,
+          maxActiveMs: 30000,
+          maxRearms: 3,
+          tickMs: 5000,
+          sleepJumpMs: 30000,
+        };
+        runner.send = (m) => sent.push(m);
+        runner._startWatchdog(fakeNow);
+        runner._expectedDelayMs = 1000;
+
+        let rpcId = 100;
+        let expectedElicits = 0;
+        let expectedToolErrs = 0;
+        let cancelled = false;
+
+        for (const op of ops) {
+          if (op.type === "chunk") {
+            const line = JSON.stringify({
+              method: "session/update",
+              params: { update: { sessionUpdate: "agent_message_chunk", content: op.text } },
+            }) + "\n";
+            const mid = Math.min(line.length, op.split);
+            runner.onData(line.slice(0, mid));
+            runner.onData(line.slice(mid));
+          } else if (op.type === "heartbeat") {
+            const beforeStep = job.step;
+            const beforeIdle = runner._idleElapsedMs;
+            runner.onMessage({
+              method: "session/update",
+              params: {
+                update: {
+                  sessionUpdate: "tool_call_update",
+                  ...(op.hasStatus ? { status: "in_progress" } : {}),
+                  content: [],
+                  locations: [],
+                },
+              },
+            });
+            assert.equal(job.step, beforeStep);
+            if (!runner.finished) assert.equal(runner._idleElapsedMs, beforeIdle);
+          } else if (op.type === "tool_call") {
+            runner.onMessage({
+              method: "session/update",
+              params: { update: { sessionUpdate: "tool_call", toolCallId: `t${op.id}`, title: op.title, status: "in_progress" } },
+            });
+            assert.equal(/[\r\n]/.test(String(job.step || "")), false);
+          } else if (op.type === "tool_err") {
+            const update = { sessionUpdate: "tool_call_update", toolCallId: `t${op.id}`, status: "completed" };
+            if (op.shape === "snake") update.rawOutput = { exit_code: op.code, stderr: "err" };
+            else if (op.shape === "camel") update.rawOutput = { exitCode: op.code, stderr: "err" };
+            else update._meta = { terminal_exit: { exit_code: op.code } };
+            const prevErrs = trace.recentFrames.filter((f) => f.kind === "acp.tool_error").length;
+            runner.onMessage({ method: "session/update", params: { update } });
+            if (!runner.finished) {
+              expectedToolErrs += 1;
+              const nextErrs = trace.recentFrames.filter((f) => f.kind === "acp.tool_error").length;
+              assert.ok(nextErrs >= prevErrs || trace.recentFrames.length === 30);
+            }
+          } else if (op.type === "tool_ok") {
+            runner.onMessage({
+              method: "session/update",
+              params: { update: { sessionUpdate: "tool_call_update", toolCallId: `t${op.id}`, status: "completed", rawOutput: { exit_code: 0 } } },
+            });
+          } else if (op.type === "perm_open") {
+            const id = rpcId++;
+            runner.onMessage({
+              id,
+              method: "session/request_permission",
+              params: { toolCall: { title: "Tool" }, options: [{ optionId: "allow", kind: "allow_once" }] },
+            });
+          } else if (op.type === "perm_settle") {
+            const res = resolvers.shift();
+            if (res) {
+              res("allow");
+              await Promise.resolve();
+              await Promise.resolve();
+            }
+          } else if (op.type === "elicitation") {
+            const id = rpcId++;
+            const prevSent = sent.length;
+            runner.onMessage({ id, method: "elicitation/create", params: { message: "ask" } });
+            if (!runner.finished) {
+              expectedElicits += 1;
+              assert.equal(sent.length, prevSent + 1);
+              assert.deepEqual(sent.at(-1), { jsonrpc: "2.0", id, result: { action: "cancel" } });
+            }
+          } else if (op.type === "tick") {
+            const beforeActive = runner._activeElapsedMs;
+            const beforePaused = runner.permissionSteps.size > 0;
+            fakeNow += op.dt;
+            runner._onWatchdogTick(fakeNow);
+            if (!runner.finished && beforePaused) {
+              assert.equal(runner._activeElapsedMs, beforeActive, "paused watchdog must not charge active time");
+            }
+          } else if (op.type === "cancel") {
+            if (!runner.finished) cancelled = true;
+            runner.cancel();
+            if (cancelled) assert.equal(job.state, "cancelled");
+          }
+
+          assert.ok(runner._sleepRearms <= 3);
+          if (!runner.finished && runner.permissionSteps.size > 0) {
+            assert.equal(job.state, "needs-approval");
+            assert.equal(runner._watchdogPaused, true);
+          }
+          if (runner.finished) {
+            assert.equal(runner._watchdogTimer, null);
+          }
+          if (cancelled) {
+            assert.equal(job.state, "cancelled");
+          }
+        }
+
+        const elicitReplies = sent.filter((m) => m.result?.action === "cancel").length;
+        assert.equal(elicitReplies, expectedElicits);
+        assert.equal(sent.some((m) => m.error?.code === -32601), false);
+        if (expectedToolErrs > 0 && trace.recentFrames.length < 30) {
+          assert.ok(trace.recentFrames.some((f) => f.kind === "acp.tool_error"));
+        }
+        runner.cancel();
+        assert.equal(runner._watchdogTimer, null);
+      }),
+      { seed: FC_SEED, numRuns: FC_NUM_RUNS },
+    );
   } finally {
     rmDirSafe(dir);
   }
