@@ -354,9 +354,10 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
     assert.equal(plugin.settings.ui.recentGroupBy, "project");
     assert.equal(contentEl.querySelectorAll(".ad-stack--project").length, 1, "app-one with 2 sessions renders as a project stack");
 
-    // 「按状态」view: the third chip buckets the same live rows by status.
+    // 「状态」view: the second chip buckets the same live rows by status.
     const nowChips = contentEl.querySelectorAll(".ad-nowgroup__btn");
-    assert.equal(nowChips.length, 3, "Now offers 按项目 / 按状态 / 列表");
+    assert.equal(nowChips.length, 3, "Now offers 项目 / 状态 / 列表");
+    assert.deepEqual(nowChips.map((b) => b.textContent), ["项目", "状态", "列表"]);
     nowChips[1].onclick();
     assert.equal(plugin.settings.ui.nowGroupBy, "status");
     const statusGroups = contentEl.querySelectorAll(".ad-projgroup");
@@ -373,7 +374,7 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
     assert.equal(collapsed[0].querySelectorAll(".ad-sess").length, 0, "collapsed status bucket hides its cards");
 
     plugin.settings.ui.nowGroupBy = "nonsense";
-    assert.equal(view.nowGroupBy(), "project", "unknown Now modes fall back to 按项目");
+    assert.equal(view.nowGroupBy(), "project", "unknown Now modes fall back to 项目");
   } finally {
     delete globalThis.document;
   }

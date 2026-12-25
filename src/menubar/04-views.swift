@@ -921,8 +921,8 @@ struct NowGroupBar: View {
     @ObservedObject var model: MenuModel
 
     private let options: [(id: String, label: String)] = [
-        ("project", "按项目"),
-        ("status", "按状态"),
+        ("project", "项目"),
+        ("status", "状态"),
         ("flat", "列表"),
     ]
 

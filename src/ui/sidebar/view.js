@@ -377,7 +377,7 @@ export class AgentDeckView extends ItemView {
 
     const nowSec = body.createDiv({ cls: "ad-sec ad-sec--now" });
     const nowHead = this.secHead(nowSec, t("现在"), " ");
-    const nowRangeItems = [["project", t("按项目")], ["status", t("按状态")], ["flat", t("列表")]];
+    const nowRangeItems = [["project", t("项目")], ["status", t("状态")], ["flat", t("列表")]];
     const nowSeg = renderSegControl(nowHead, "ad-range", "ad-nowgroup__btn",
       nowRangeItems,
       this.nowGroupBy(),

@@ -151,7 +151,7 @@ export default {
   // Project-first process view & Fractal board
   "打开项目工作台（小队编排与拆解派发）": "Open Project Workbench (team setup & task planning)",
   "按项目": "By project",
-  "按状态": "By status",
+  "状态": "Status",
   "列表": "List",
   "⏳ 待认领": "⏳ Unclaimed",
   "异常": "Issues",
