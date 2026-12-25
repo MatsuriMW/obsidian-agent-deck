@@ -714,7 +714,7 @@ export async function fetchAgyModels(configured = "") {
 // 主来源撞限额、超时或起不来时换下一个来源（另一个 CLI 或自填 API），
 // 全部问不到才退回本地规则。冷却期内的来源直接跳过，上次成功的来源优先。
 export const QUOTA_ERROR_RE = /限额|额度|余额|quota|rate.?limit|too many requests|\b429\b|usage limit|insufficient|overloaded|超频/i;
-const CONFIG_ERROR_RE = /请先填写|missing.*(?:api.?key|base.?url|endpoint)|invalid.*url/i;
+const CONFIG_ERROR_RE = /请先填写/;
 const AUTH_ERROR_RE = /\b(?:401|403)\b|unauthorized|forbidden|authentication required|invalid api key|not logged in|please log in|permission denied|未授权|未登录/i;
 const STREAM_TERMINATED_RE = /stream.?terminated|terminated unexpectedly|premature close|unexpected eof|unexpected end of (?:json|stream|input)|ERR_STREAM_PREMATURE_CLOSE|UND_ERR_BODY_TIMEOUT|socket hang up/i;
 const UNREACHABLE_ERROR_RE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ECONNRESET|ETIMEDOUT|fetch failed|network error|connect(?:ion)? (?:refused|reset|failed)|unable to connect|启动 .+ 失败/i;
@@ -734,9 +734,11 @@ export function classifyLlmError(err) {
     const code = typeof cur?.code === "string" ? cur.code : "";
     const msg = typeof cur === "string" ? cur : String(cur?.message || "");
     const text = `${code} ${msg}`.trim();
+    if (status === 429) return "usage-limit";
+    if (status === 401 || status === 403) return "auth";
     if (CONFIG_ERROR_RE.test(text)) return "config";
-    if (status === 429 || QUOTA_ERROR_RE.test(text)) return "usage-limit";
-    if (status === 401 || status === 403 || AUTH_ERROR_RE.test(text)) return "auth";
+    if (QUOTA_ERROR_RE.test(text)) return "usage-limit";
+    if (AUTH_ERROR_RE.test(text)) return "auth";
     if (code === "ERR_STREAM_PREMATURE_CLOSE" || code === "UND_ERR_BODY_TIMEOUT" || STREAM_TERMINATED_RE.test(text)) {
       return "stream-terminated";
     }

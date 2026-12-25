@@ -247,6 +247,8 @@ export class AcpRunner extends BaseRunner {
     this.assistantText = "";
     this.lastStep = "";
     this.sessionId = "";
+    this._closeTimer = null;
+    this._closeRequested = false;
   }
 
   async start(opts) {
@@ -548,15 +550,22 @@ export class AcpRunner extends BaseRunner {
 
   close() {
     if (this.sessionId && this.capabilities?.sessionCapabilities?.close) { try { this.send({ jsonrpc: "2.0", id: this.nextId++, method: "session/close", params: { sessionId: this.sessionId } }); } catch { /* closed */ } }
-    if (this.child) {
+    if (this.child && !this._closeRequested) {
       const child = this.child;
+      this._closeRequested = true;
       child.stdin?.end?.();
       if (child.exitCode != null || child.signalCode != null) {
-        killChildProcess(child, "SIGTERM");
+        killChildProcess(child, "SIGTERM", { immediate: true });
       } else {
-        const timer = setTimeout(() => killChildProcess(child, "SIGTERM"), 1200);
-        child.once?.("close", () => clearTimeout(timer));
-        if (typeof timer?.unref === "function") timer.unref();
+        this._closeTimer = setTimeout(() => {
+          this._closeTimer = null;
+          killChildProcess(child, "SIGTERM");
+        }, 1200);
+        child.once?.("close", () => {
+          if (this._closeTimer) clearTimeout(this._closeTimer);
+          this._closeTimer = null;
+        });
+        if (typeof this._closeTimer?.unref === "function") this._closeTimer.unref();
       }
     }
     this.d.refreshUI();

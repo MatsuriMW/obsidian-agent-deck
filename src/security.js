@@ -378,9 +378,10 @@ export function killChildProcess(child, signal = "SIGTERM", { escalateMs = 1200,
     }
   };
   sweep(signal, preDescendants);
-  if (!immediate && signal === "SIGTERM" && escalateMs > 0 && pid) {
+  if (!immediate && signal === "SIGTERM" && escalateMs > 0 && pid && (!isChildExited(child) || preDescendants.length > 0)) {
     const timer = setTimeout(() => {
-      const postDescendants = snapshotDescendantPids(pid);
+      // Skip re-snapshotting after parent exit to avoid blocking on ps or killing a reused PID.
+      const postDescendants = !isChildExited(child) ? snapshotDescendantPids(pid) : [];
       sweep("SIGKILL", new Set([...preDescendants, ...postDescendants]));
     }, escalateMs);
     if (typeof timer?.unref === "function") timer.unref();

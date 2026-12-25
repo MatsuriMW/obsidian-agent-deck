@@ -236,6 +236,8 @@ test("WP5: classifyLlmError traverses up to 4 cause levels and drives runJournal
   assert.equal(classifyLlmError(Object.assign(new Error("cut"), { code: "ERR_STREAM_PREMATURE_CLOSE" })), "stream-terminated");
   assert.equal(classifyLlmError(Object.assign(new Error("bad gw"), { status: 502 })), "transient");
   assert.equal(classifyLlmError(new Error("请先填写 API Base URL")), "config");
+  assert.equal(classifyLlmError(Object.assign(new Error("Missing API key"), { status: 401 })), "auth");
+  assert.equal(classifyLlmError(new Error("invalid url from upstream")), "unknown");
   assert.equal(classifyLlmError(new Error("something odd")), "unknown");
 
   // Depth 3 (4th node) is classified; depth 4 (5th node) stops and returns unknown.
