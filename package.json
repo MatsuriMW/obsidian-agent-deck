@@ -19,7 +19,7 @@
     "lint": "npm run lint:eslint && npm run lint:arch && npm run typecheck",
     "verify:fast": "node scripts/verify-loop.mjs --mode fast",
     "verify:full": "node scripts/verify-loop.mjs --mode full",
-    "check:dead": "npx --yes knip --no-exit-code",
+    "check:dead": "knip --no-exit-code",
     "check:dead:ratchet": "node scripts/check-dead-ratchet.mjs",
     "lint:sonar": "sonar-scanner",
     "test": "node scripts/run-tests.mjs"
@@ -43,6 +43,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "fast-check": "^5.0.1",
+    "knip": "^6.58.0",
     "typescript": "^7.1.2"
   },
   "dependencies": {
