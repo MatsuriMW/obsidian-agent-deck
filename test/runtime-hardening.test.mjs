@@ -589,6 +589,48 @@ test("WP3: AcpRunner filters empty heartbeats, logs completed non-zero exit_code
   }
 });
 
+test("WP3: AcpRunner keeps error state when watchdog expires exactly on session/request_permission", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-wp3-race-"));
+  try {
+    let promptCount = 0;
+    const d = makeFakeDelegator(dir, {
+      agent: "dsh",
+      requestAcpPermission: () => {
+        promptCount += 1;
+        return Promise.resolve("ok");
+      },
+    });
+    const job = { id: "j-wp3-race", agent: "dsh", name: "WP3 Race", state: "running", step: "Working" };
+    const runner = new AcpRunner(d, job);
+    let fakeNow = 1000;
+    runner._watchdogNow = () => fakeNow;
+    runner._watchdogCfg = {
+      idleMs: 5000,
+      toolIdleMs: 12000,
+      maxActiveMs: 30000,
+      maxRearms: 3,
+      tickMs: 60000,
+      sleepJumpMs: 30000,
+    };
+    runner._startWatchdog(fakeNow);
+    fakeNow += 6000;
+    runner.onMessage({
+      id: 88,
+      method: "session/request_permission",
+      params: { toolCall: { title: "Edit file" }, options: [{ optionId: "ok", kind: "allow_once" }] },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(runner.finished, true);
+    assert.equal(job.state, "error");
+    assert.equal(runner.permissionSteps.size, 0);
+    assert.equal(promptCount, 0);
+    assert.equal(runner._watchdogTimer, null);
+  } finally {
+    rmDirSafe(dir);
+  }
+});
+
 test("[fast-check] WP3: AcpRunner preserves step, approval pause, elicitation cancel, and watchdog invariants under random interleaving", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-pbt-"));
   const opArb = fc.oneof(

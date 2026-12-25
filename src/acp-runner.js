@@ -628,6 +628,10 @@ export class AcpRunner extends BaseRunner {
           : (params.toolCall?.title || t("等待工具授权"));
         this.permissionSteps.set(msg.id, step);
         this._syncWatchdogPause();
+        if (this.finished) {
+          this.permissionSteps.delete(msg.id);
+          return;
+        }
         this.job.state = "needs-approval";
         this.job.step = this.permissionSteps.values().next().value;
         this.d.saveJobs(); this.d.refreshUI();
