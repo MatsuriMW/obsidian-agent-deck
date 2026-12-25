@@ -148,6 +148,10 @@ export default {
   "无法识别 {agent} 模型：{model}": "Unrecognized {agent} model: {model}",
   "{agent} 未提供推理强度选择": "{agent} offers no reasoning-effort choice",
   "委派超过 30 分钟没有结束": "The delegation ran for more than 30 minutes without finishing",
+  "[上下文已按 agy 160 KB 上限裁剪：原始 {orig} 字节，已省略 {dropped} 字节外围上下文，末尾核心任务已完整保留]":
+    "[Context trimmed to agy's 160 KB safe limit: original {orig} bytes, omitted {dropped} bytes of peripheral context; trailing core task kept intact]",
+  "提示词超过 agy 160 KB 安全上限（{orig} 字节），已省略 {dropped} 字节外围上下文并保留末尾核心任务。":
+    "Prompt exceeded agy's 160 KB safe limit ({orig} bytes); omitted {dropped} bytes of peripheral context and kept the trailing core task intact.",
   "{agent} 需要你允许": "{agent} needs your approval",
   "「{name}」的工具调用已拒绝。可在委派设置中调整权限后重试。":
     "The tool call for {name} was rejected. Adjust permissions in the delegation settings and retry.",

@@ -155,7 +155,11 @@ try {
     fs.mkdirSync(localBin, { recursive: true });
     for (const name of ['claude', 'agy', 'qodercli']) {
       const f = path.join(localBin, name);
-      fs.writeFileSync(f, '#!/bin/sh\nexit 0\n');
+      if (name === 'agy') {
+        fs.writeFileSync(f, process.platform === 'win32' ? Buffer.from([0x4d, 0x5a, 0x90, 0x00]) : Buffer.from([0xcf, 0xfa, 0xed, 0xfe]));
+      } else {
+        fs.writeFileSync(f, '#!/bin/sh\nexit 0\n');
+      }
       fs.chmodSync(f, 0o755);
     }
     fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });

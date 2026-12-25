@@ -8,14 +8,22 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { spawnCli, killChildProcess, redactSecrets } from "../src/security.js";
 import { scrubConflictingAuthEnv } from "../src/cli-env.js";
-import { ClaudeRunner } from "../src/delegation-runners.js";
+import {
+  isAgyCliCandidate,
+  resolveInstalledAgentBinary,
+  AGY_MAX_PROMPT_BYTES,
+  applyAgyPromptBudget,
+} from "../src/agent-binaries.js";
+import { AntigravityRunner, ClaudeRunner } from "../src/delegation-runners.js";
 import {
   classifyLlmError,
+  detectJournalProviders,
   runJournalModel,
   journalProviderChain,
   resetJournalFailoverState,
 } from "../src/llm.js";
 import { DEFAULTS } from "../src/constants.js";
+import { RunTrace } from "../src/trace.js";
 import { writeMockNodeBin, rmDirSafe } from "./helpers/mock-cli.mjs";
 
 function isAlive(pid) {
@@ -283,6 +291,175 @@ test("WP5: classifyLlmError traverses up to 4 cause levels and drives runJournal
     );
   } finally {
     resetJournalFailoverState();
+    rmDirSafe(dir);
+  }
+});
+
+// ----- WP2: agy binary probing & single source -----
+
+test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allows clean exec wrappers", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-agy-cand-"));
+  try {
+    const machoLe = path.join(dir, "agy-macho-le");
+    const machoBe = path.join(dir, "agy-macho-be");
+    const elf = path.join(dir, "agy-elf");
+    const pe = path.join(dir, "agy-pe.exe");
+    const ideShim = path.join(dir, "agy-ide-shim");
+    const cliJsShim = path.join(dir, "agy-clijs-shim");
+    const plainShell = path.join(dir, "agy-plain-sh");
+    const caskWrap = path.join(dir, "agy-cask");
+    const relWrap = path.join(dir, "agy-rel");
+    const badWrap = path.join(dir, "agy-bad-wrap");
+
+    fs.writeFileSync(machoLe, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]));
+    fs.writeFileSync(machoBe, Buffer.from([0xfe, 0xed, 0xfa, 0xcf, 0x00, 0x00]));
+    fs.writeFileSync(elf, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]));
+    fs.writeFileSync(pe, Buffer.from([0x4d, 0x5a, 0x90, 0x00]));
+    fs.writeFileSync(ideShim, '#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec "$ELECTRON" "$SCRIPT" "$@"\n');
+    fs.writeFileSync(cliJsShim, '#!/bin/sh\nexec node /opt/app/cli.js "$@"\n');
+    fs.writeFileSync(plainShell, '#!/bin/sh\nexit 0\n');
+    fs.writeFileSync(caskWrap, `#!/bin/sh\nexec "${machoLe}" "$@"\n`);
+    fs.writeFileSync(relWrap, '#!/bin/sh\nexec "$(dirname "$0")/agy-elf" "$@"\n');
+    fs.writeFileSync(badWrap, `#!/bin/sh\nexec "${ideShim}" "$@"\n`);
+
+    assert.equal(isAgyCliCandidate(machoLe), true);
+    assert.equal(isAgyCliCandidate(machoBe), true);
+    assert.equal(isAgyCliCandidate(elf), true);
+    assert.equal(isAgyCliCandidate(pe), true);
+    assert.equal(isAgyCliCandidate(ideShim), false);
+    assert.equal(isAgyCliCandidate(cliJsShim), false);
+    assert.equal(isAgyCliCandidate(plainShell), false);
+    assert.equal(isAgyCliCandidate(caskWrap), true);
+    assert.equal(isAgyCliCandidate(relWrap), true);
+    assert.equal(isAgyCliCandidate(badWrap), false);
+    assert.equal(isAgyCliCandidate(path.join(dir, "missing")), false);
+
+    // Auto-discovery skips IDE shim in ~/.local/bin and selects native binary from PATH.
+    const fakeHome = path.join(dir, "home");
+    const localBin = path.join(fakeHome, ".local", "bin");
+    const pathBin = path.join(dir, "path-bin");
+    fs.mkdirSync(localBin, { recursive: true });
+    fs.mkdirSync(pathBin, { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, ".gemini", "antigravity-cli"), { recursive: true });
+    const shimPath = path.join(localBin, "agy");
+    const realPath = path.join(pathBin, "agy");
+    fs.writeFileSync(shimPath, '#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec node cli.js "$@"\n');
+    fs.writeFileSync(realPath, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]));
+    fs.chmodSync(shimPath, 0o755);
+    fs.chmodSync(realPath, 0o755);
+
+    const resolved = resolveInstalledAgentBinary("antigravity", "", {
+      homeDir: fakeHome,
+      env: { PATH: pathBin },
+      platform: "darwin",
+    });
+    assert.equal(resolved, realPath);
+
+    // User-configured path takes priority even if it is a wrapper/mock script.
+    const configured = resolveInstalledAgentBinary("antigravity", shimPath, {
+      homeDir: fakeHome,
+      env: { PATH: pathBin },
+      platform: "darwin",
+    });
+    assert.equal(configured, shimPath);
+
+    // llm.js delegates agy detection to resolveInstalledAgentBinary.
+    const detected = detectJournalProviders({
+      homeDir: fakeHome,
+      env: { PATH: pathBin },
+      platform: "darwin",
+    });
+    assert.equal(detected.providers.find((p) => p.id === "agy")?.bin, realPath);
+  } finally {
+    rmDirSafe(dir);
+  }
+});
+
+test("WP2: IDE launcher paths removed from agent-binaries.js and llm.js", () => {
+  const abSrc = fs.readFileSync(new URL("../src/agent-binaries.js", import.meta.url), "utf8");
+  const llmSrc = fs.readFileSync(new URL("../src/llm.js", import.meta.url), "utf8");
+  assert.equal(abSrc.includes("Contents/Resources/app/bin/agy"), false);
+  assert.equal(llmSrc.includes('"Antigravity", "resources", "app", "bin"'), false);
+  assert.ok(abSrc.includes('"agy", "bin", "agy.exe"'));
+});
+
+// ----- WP4: UTF-8 byte threshold & 160 KB prompt budget guard -----
+
+test("WP4: applyAgyPromptBudget enforces 160 KB UTF-8 ceiling and preserves lead + core tail verbatim", () => {
+  const small = "你好世界";
+  assert.equal(applyAgyPromptBudget(small).truncated, false);
+
+  const lead = "本次任务的完整载荷：`/tmp/payload.md`";
+  const tail = "\n\n核心任务：请修复登录问题 CORE_SENTINEL_XYZ";
+  const huge = `${lead}\n\n${"背景".repeat(40000)}${tail}`;
+  assert.ok(Buffer.byteLength(huge, "utf8") > AGY_MAX_PROMPT_BYTES);
+
+  const res = applyAgyPromptBudget(huge);
+  assert.equal(res.truncated, true);
+  assert.ok(res.finalBytes <= AGY_MAX_PROMPT_BYTES);
+  assert.equal(Buffer.byteLength(res.prompt, "utf8"), res.finalBytes);
+  assert.ok(res.prompt.startsWith(lead));
+  assert.ok(res.prompt.endsWith(tail));
+  assert.ok(res.prompt.includes("160 KB"));
+  assert.equal(res.prompt.includes("\uFFFD"), false);
+});
+
+test("WP4: AntigravityRunner uses stdin for CJK UTF-8 > 60 KB and trims 215 KB prompts with explicit notice", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-agy-wp4-"));
+  const invLog = path.join(dir, "inv.jsonl");
+  const bin = writeMockNodeBin(dir, "agy", `
+    const fs = require("node:fs");
+    const argv = process.argv.slice(2);
+    if (argv.includes("stream-json") && argv.includes("--input-format")) {
+      let buf = "";
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (d) => { buf += d; });
+      process.stdin.on("end", () => {
+        const msg = JSON.parse(buf.trim());
+        fs.appendFileSync(${JSON.stringify(invLog)}, JSON.stringify({ argv, content: msg.message.content }) + "\\n");
+        process.stdout.write(JSON.stringify({ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "OK" } }) + "\\n");
+      });
+    } else {
+      fs.appendFileSync(${JSON.stringify(invLog)}, JSON.stringify({ argv, content: "" }) + "\\n");
+      process.stdout.write(JSON.stringify({ event: "result", result: { conversation_id: "c1", status: "SUCCESS", response: "OK" } }) + "\\n");
+    }
+  `);
+  try {
+    // 1. 25,000 CJK chars => 25,000 UTF-16 code units (< 60000), 75,000 UTF-8 bytes (> 60000).
+    const cjkPrompt = "中".repeat(25000);
+    const d1 = makeFakeDelegator(dir, { agent: "antigravity" });
+    d1.settings.delegate.antigravity = { path: bin, cwd: dir, model: "antigravity-default", effort: "", autoApprove: false, extraArgs: "" };
+    const j1 = { id: "j1", agent: "antigravity", state: "starting", contextStats: { trimmedPeripheral: false } };
+    const r1 = new AntigravityRunner(d1, j1);
+    await r1.start({ cwd: dir, prompt: cjkPrompt });
+    await waitForDone(j1);
+    assert.equal(j1.state, "done", j1.error || "");
+
+    // 2. ~215 KB prompt => trimmed <= 160 KB with explicit notice, trace frame, and tail intact.
+    const lead = "载荷文件：`/tmp/full.md`";
+    const tail = "\n\nCORE_TASK_KEEP_ME";
+    const bigPrompt = `${lead}\n\n${"x".repeat(220000)}${tail}`;
+    const d2 = makeFakeDelegator(dir, { agent: "antigravity" });
+    d2.settings.delegate.antigravity = { path: bin, cwd: dir, model: "antigravity-default", effort: "", autoApprove: false, extraArgs: "" };
+    const j2 = { id: "j2", agent: "antigravity", state: "starting", contextStats: { trimmedPeripheral: false } };
+    const r2 = new AntigravityRunner(d2, j2);
+    const tr2 = new RunTrace({ agent: "antigravity", jobId: j2.id, writeEnabled: false });
+    r2.trace = tr2;
+    await r2.start({ cwd: dir, prompt: bigPrompt });
+    await waitForDone(j2);
+    assert.equal(j2.state, "done", j2.error || "");
+    assert.equal(j2.contextStats.trimmedPeripheral, true);
+    assert.equal(d2.notices.length, 1);
+    assert.ok(tr2.recentFrames.some((f) => f.kind === "agy.prompt_trimmed"));
+
+    const calls = fs.readFileSync(invLog, "utf8").trim().split("\n").map(JSON.parse);
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].argv.includes("--input-format"), "75 KB CJK prompt must switch to stdin");
+    assert.equal(calls[0].content, cjkPrompt);
+    assert.ok(Buffer.byteLength(calls[1].content, "utf8") <= AGY_MAX_PROMPT_BYTES);
+    assert.ok(calls[1].content.startsWith(lead));
+    assert.ok(calls[1].content.endsWith(tail));
+  } finally {
     rmDirSafe(dir);
   }
 });

@@ -67,7 +67,7 @@ export function expandedPathEntries(
   return [...parts];
 }
 
-export function findInPathDirs(name, dirs, { platform = process.platform, env = process.env } = {}) {
+export function findInPathDirs(name, dirs, { platform = process.platform, env = process.env, accept = null } = {}) {
   if (!name || String(name).includes("/") || String(name).includes("\\")) return "";
   const rawPathext = String(env?.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
   const pathext = [...new Set([...rawPathext, ...rawPathext.map((e) => e.toLowerCase())])];
@@ -81,7 +81,7 @@ export function findInPathDirs(name, dirs, { platform = process.platform, env = 
       const candidate = path.join(dir, name + ext);
       try {
         const st = fs.statSync(candidate);
-        if (st.isFile()) return candidate;
+        if (st.isFile() && (!accept || accept(candidate))) return candidate;
       } catch { /* next */ }
     }
   }

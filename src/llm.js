@@ -13,7 +13,7 @@ import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv, scrubConflictingAuthEnv } from "./cli-env.js";
-import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
+import { applyAgyPromptBudget, captureCliProcess, fetchAgyCliModels, resolveInstalledAgentBinary } from "./agent-binaries.js";
 import { expandPath, homeDir as home, osLocalAppDataDir, rmTempDirSync, stripBom } from "./infra/platform.js";
 
 const rmTempDir = (dir) => rmTempDirSync(dir);
@@ -34,6 +34,9 @@ function buildEnv(env = process.env) {
 }
 
 function resolveBin(name, configured = "", homeDir = home(), env = process.env, platform = process.platform) {
+  if (name === "agy") {
+    return resolveInstalledAgentBinary("antigravity", configured, { homeDir, env, platform });
+  }
   const custom = String(configured || "").trim();
   if (custom) return expandPath(custom, homeDir);
   const localAppData = platform === "win32" ? osLocalAppDataDir({ homeDir, platform: "win32", env }) : "";
@@ -42,9 +45,6 @@ function resolveBin(name, configured = "", homeDir = home(), env = process.env, 
     path.join(homeDir, ".qoder", "bin"),
     path.join(homeDir, ".qoder", "bin", "qodercli"),
     ...(platform === "win32" ? [
-      path.join(homeDir, ".gemini", "antigravity-cli", "bin"),
-      path.join(localAppData, "Programs", "antigravity-cli"),
-      path.join(localAppData, "Programs", "Antigravity", "resources", "app", "bin"),
       path.join(localAppData, "Programs", "Codex", "resources"),
       path.join(localAppData, "Programs", "OpenAI Codex", "resources"),
     ] : []),
@@ -418,9 +418,10 @@ function flattenForCmd(text, bin) {
 
 async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
   if (signal?.aborted) throw createAbortError();
-  const rawPrompt = `${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`;
+  const rawPrompt = applyAgyPromptBudget(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`).prompt;
+  const promptBytes = Buffer.byteLength(rawPrompt, "utf8");
   const wantStream = typeof onDelta === "function";
-  const useStdin = wantStream || (process.platform === "win32" && rawPrompt.length > 6000);
+  const useStdin = wantStream || (process.platform === "win32" && promptBytes > 6000) || promptBytes > 60000;
   if (useStdin) {
     const args = ["--output-format", "stream-json", "--input-format", "stream-json", "--disable-slash-commands"];
     if (model) args.push("--model", model);
