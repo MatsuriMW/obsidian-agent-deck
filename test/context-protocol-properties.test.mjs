@@ -328,6 +328,86 @@ test("mcp-telemetry redacts raw queries, prunes only old mcp-*.jsonl, and merges
     assert.equal(merged["m-1"].lastAt, "2026-12-26");
     assert.equal(merged["m-3"].count, 1);
     assert.equal(baseStats["m-1"].count, 2, "must not mutate baseStats");
+
+    // Bounded tail-window reading skips oversized old prefix without loading full history
+    const oldLines = Array.from({ length: 50 }, (_, i) => JSON.stringify({ ts: "2026-12-01T00:00:00Z", ids: [`m-old-${i}`] })).join("\n") + "\n";
+    const freshLine = JSON.stringify({ ts: "2026-12-26T05:00:00Z", ids: ["m-fresh-tail"] }) + "\n";
+    const hitFile = fs.readdirSync(indexDir).find((f) => f.endsWith(".hits.jsonl"));
+    assert.ok(hitFile);
+    fs.writeFileSync(path.join(indexDir, hitFile), oldLines + freshLine, "utf8");
+    const tailStats = readExternalHitStats(vault, { indexDir, maxBytes: freshLine.length + 10 });
+    assert.equal(tailStats["m-fresh-tail"]?.count, 1);
+    assert.equal(tailStats["m-old-0"], undefined, "tail reader must drop lines outside byte window");
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+    fs.rmSync(traceDir, { recursive: true, force: true });
+  }
+});
+
+test("shared/memory-only isolation blocks task handoff state, zero-hit respects date window, and error telemetry omits raw task_ref", () => {
+  const { vault, indexDir, traceDir } = makeTempVault();
+  try {
+    const secretTaskTitle = "SECRET_PRIVATE_TASK_TITLE_7788";
+    writeTaskCheckpoint(vault, {
+      taskRef: `[[Notes/${secretTaskTitle}#^t1]]`,
+      agent: "claude-code",
+      constraints: ["PRIVATE_LOCAL_CONSTRAINT_9900"],
+      summary: "local checkpoint",
+    });
+    fs.writeFileSync(
+      path.join(vault, "Agent Deck", "记忆", "2020-01-01-old.md"),
+      "---\nid: m-old-date\nkind: lesson\nstate: 有效\nverified: true\nproject: other-proj\ndate: 2020-01-01\n---\n\nDATEWINDOW_NEEDLE_4455 历史规则\n",
+      "utf8",
+    );
+
+    const sharedSrv = createMcpServer({ vault, allowWrite: false, defaultScope: "shared", indexDir, traceDir });
+    const sharedBrief = sharedSrv.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "context_brief", arguments: { task_ref: `[[Notes/${secretTaskTitle}#^t1]]`, scope: "shared" } },
+    });
+    assert.ok(!sharedBrief.result.content[0].text.includes("PRIVATE_LOCAL_CONSTRAINT_9900"));
+
+    const sharedRes = sharedSrv.handleRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "resources/read",
+      params: { uri: `handoff://task/${encodeURIComponent(`[[Notes/${secretTaskTitle}#^t1]]`)}` },
+    });
+    assert.match(sharedRes.result.contents[0].text, /TOOL_DISABLED_BY_MODE/);
+    assert.ok(!sharedRes.result.contents[0].text.includes("PRIVATE_LOCAL_CONSTRAINT_9900"));
+
+    const srv = createMcpServer({ vault, allowWrite: false, indexDir, traceDir });
+    const zh = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "DATEWINDOW_NEEDLE_4455", project: "agent-deck", since: "2026-01-01" } },
+    });
+    assert.ok(!zh.result.content[0].text.includes("去掉 project 过滤 → 1 条"), "zero-hit relaxation must respect since/until");
+
+    const badInspect = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "memory_inspect", arguments: { ref: "m-zzz-nonhex" } },
+    });
+    assert.equal(badInspect.result.isError, true);
+    assert.equal(badInspect.result.structuredContent?.code, "NOT_FOUND");
+
+    // Error path must not persist raw task_ref in mcp-*.jsonl
+    srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: { name: "context_brief", arguments: { task_ref: `[[Notes/${secretTaskTitle}#^t1]]`, since: "bad-date" } },
+    });
+    const traceFile = fs.readdirSync(traceDir).find((f) => /^mcp-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f));
+    assert.ok(traceFile);
+    const traceRaw = fs.readFileSync(path.join(traceDir, traceFile), "utf8");
+    assert.ok(!traceRaw.includes(secretTaskTitle), "raw task_ref must never leak into telemetry on error paths");
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(indexDir, { recursive: true, force: true });

@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { agentDeckHomeDir, isTestRuntime } from "../infra/platform.js";
+import { agentDeckHomeDir, isTestRuntime, writeAtomicSync } from "../infra/platform.js";
 import { realPathSafe } from "./config.js";
 import { DEFAULT_INDEX_DIR, vaultHitsFilePath, vaultIndexKey } from "./vault-index.js";
 
@@ -13,6 +13,29 @@ const TELEMETRY_SCHEMA_VERSION = 1;
 const MCP_TRACE_FILE_RE = /^mcp-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 const DEFAULT_KEEP_DAYS = 14;
 const PRUNE_INTERVAL_MS = 6 * 3600 * 1000;
+const MAX_HITS_READ_BYTES = 512 * 1024;
+const MAX_HITS_FILE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_HITS_MAX_LINES = 10000;
+
+function readFileTailUtf8(file, maxBytes = MAX_HITS_READ_BYTES) {
+  let fd = -1;
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.size) return "";
+    if (stat.size <= maxBytes) return fs.readFileSync(file, "utf8");
+    fd = fs.openSync(file, "r");
+    const buf = Buffer.alloc(maxBytes);
+    const start = stat.size - maxBytes;
+    const bytesRead = fs.readSync(fd, buf, 0, maxBytes, start);
+    const text = buf.subarray(0, bytesRead).toString("utf8");
+    const nl = text.indexOf("\n");
+    return nl >= 0 ? text.slice(nl + 1) : "";
+  } finally {
+    if (fd >= 0) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
 let lastPrunedAt = 0;
 
 /** @returns {string} */
@@ -90,6 +113,10 @@ export function recordMcpCall(event = {}, { traceDir = "", nowMs = Date.now(), e
   const queryHash8 = event.queryHash8 || event.query_hash8
     ? sanitizeLabel(event.queryHash8 || event.query_hash8, 16)
     : hashQuery8(rawQuery);
+  const rawTaskId = String(event.taskId || event.task_id || "").trim();
+  const safeTaskId = rawTaskId
+    ? (/^[a-f0-9]{8}$/i.test(rawTaskId) ? rawTaskId.toLowerCase() : hashQuery8(rawTaskId))
+    : "";
   const payload = {
     v: TELEMETRY_SCHEMA_VERSION,
     ts: new Date(nowMs).toISOString(),
@@ -99,7 +126,7 @@ export function recordMcpCall(event = {}, { traceDir = "", nowMs = Date.now(), e
     mode: sanitizeLabel(event.mode || "", 32),
     scope: sanitizeLabel(event.scope || "all", 16) || "all",
     project: sanitizeLabel(event.project || "", 64),
-    task_id: sanitizeLabel(event.taskId || event.task_id || "", 64),
+    task_id: safeTaskId,
     query_chars: queryChars,
     query_hash8: queryHash8,
     zero_hit: Boolean(event.zeroHit ?? event.zero_hit),
@@ -147,6 +174,14 @@ export function recordExternalHits(vault, ids = [], { indexDir = "", source = "m
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, line + "\n", "utf8");
+    try {
+      const size = fs.statSync(file).size;
+      if (size > MAX_HITS_FILE_BYTES) {
+        const tailLines = readFileTailUtf8(file, MAX_HITS_READ_BYTES).split(/\r?\n/).filter(Boolean);
+        const kept = tailLines.length > DEFAULT_HITS_MAX_LINES ? tailLines.slice(-DEFAULT_HITS_MAX_LINES) : tailLines;
+        writeAtomicSync(file, kept.length ? kept.join("\n") + "\n" : "");
+      }
+    } catch { /* fail-open compaction */ }
     return true;
   } catch {
     return false;
@@ -154,19 +189,19 @@ export function recordExternalHits(vault, ids = [], { indexDir = "", source = "m
 }
 
 /**
- * Read aggregated external hit counts from `<vaultHash>.hits.jsonl`.
+ * Read aggregated external hit counts from the bounded tail of `<vaultHash>.hits.jsonl`.
  * @param {string} vault
- * @param {{ indexDir?: string, maxLines?: number }} [opts]
+ * @param {{ indexDir?: string, maxLines?: number, maxBytes?: number }} [opts]
  * @returns {Record<string, { count: number, lastAt: string }>}
  */
-export function readExternalHitStats(vault, { indexDir = "", maxLines = 10000 } = {}) {
+export function readExternalHitStats(vault, { indexDir = "", maxLines = DEFAULT_HITS_MAX_LINES, maxBytes = MAX_HITS_READ_BYTES } = {}) {
   /** @type {Record<string, { count: number, lastAt: string }>} */
   const stats = {};
   if (!vault) return stats;
   const file = hitsFileForVault(vault, indexDir);
   if (!file || !fs.existsSync(file)) return stats;
   try {
-    const raw = fs.readFileSync(file, "utf8");
+    const raw = readFileTailUtf8(file, maxBytes);
     const lines = raw.split(/\r?\n/).filter(Boolean);
     const slice = lines.length > maxLines ? lines.slice(-maxLines) : lines;
     for (const line of slice) {

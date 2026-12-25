@@ -7198,6 +7198,31 @@ import fs9 from "node:fs";
 import path11 from "node:path";
 var MCP_TRACE_FILE_RE = /^mcp-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 var PRUNE_INTERVAL_MS = 6 * 3600 * 1e3;
+var MAX_HITS_READ_BYTES = 512 * 1024;
+var MAX_HITS_FILE_BYTES = 2 * 1024 * 1024;
+var DEFAULT_HITS_MAX_LINES = 1e4;
+function readFileTailUtf8(file, maxBytes = MAX_HITS_READ_BYTES) {
+  let fd = -1;
+  try {
+    const stat = fs9.statSync(file);
+    if (!stat.size) return "";
+    if (stat.size <= maxBytes) return fs9.readFileSync(file, "utf8");
+    fd = fs9.openSync(file, "r");
+    const buf = Buffer.alloc(maxBytes);
+    const start = stat.size - maxBytes;
+    const bytesRead = fs9.readSync(fd, buf, 0, maxBytes, start);
+    const text = buf.subarray(0, bytesRead).toString("utf8");
+    const nl = text.indexOf("\n");
+    return nl >= 0 ? text.slice(nl + 1) : "";
+  } finally {
+    if (fd >= 0) {
+      try {
+        fs9.closeSync(fd);
+      } catch {
+      }
+    }
+  }
+}
 function DEFAULT_MCP_TRACE_DIR() {
   return path11.join(agentDeckHomeDir(), "traces");
 }
@@ -7218,13 +7243,13 @@ function hitsFileForVault(vault, indexDir = "") {
   const cacheFile = path11.join(dir, `${vaultIndexKey(realVault)}.json`);
   return vaultHitsFilePath(cacheFile);
 }
-function readExternalHitStats(vault, { indexDir = "", maxLines = 1e4 } = {}) {
+function readExternalHitStats(vault, { indexDir = "", maxLines = DEFAULT_HITS_MAX_LINES, maxBytes = MAX_HITS_READ_BYTES } = {}) {
   const stats = {};
   if (!vault) return stats;
   const file = hitsFileForVault(vault, indexDir);
   if (!file || !fs9.existsSync(file)) return stats;
   try {
-    const raw = fs9.readFileSync(file, "utf8");
+    const raw = readFileTailUtf8(file, maxBytes);
     const lines = raw.split(/\r?\n/).filter(Boolean);
     const slice = lines.length > maxLines ? lines.slice(-maxLines) : lines;
     for (const line of slice) {
@@ -7442,7 +7467,7 @@ function buildZeroHitRecovery({
       nowMs,
       ...override
     };
-    const base = override.useAllEntries || override.project === "" || override.kind === "" || override.domain === "" ? entries.filter((e) => !e.private && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed")) : pool;
+    const base = override.useAllEntries || override.project === "" || override.kind === "" || override.domain === "" ? entries.filter((e) => !e.private && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed") && inDateRange(e, { since: filters.since || "", until: filters.until || "" })) : pool;
     return searchMemories(base, query, 20, opts).length;
   };
   if (filters.project) relaxedCounts.dropProject = countWith({ project: "" });
@@ -7720,7 +7745,7 @@ function assembleContextBrief(vault, opts = {}) {
   const hitIds = [];
   const sections = { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" };
   const orderedBlocks = [];
-  if (opts.taskRef || opts.cwd) {
+  if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
     const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
     if (taskState.text) {
       sections.handoff = taskState.text;
@@ -7804,7 +7829,9 @@ function assembleContextBrief(vault, opts = {}) {
           trust: opts.trust || "",
           includeStale: Boolean(opts.includeStale || includeInactive),
           includeInactive,
-          includeProposed
+          includeProposed,
+          since: opts.since || "",
+          until: opts.until || ""
         },
         aliasMap,
         hitStats: mergedHitStats,

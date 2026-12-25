@@ -3602,6 +3602,31 @@ var TELEMETRY_SCHEMA_VERSION = 1;
 var MCP_TRACE_FILE_RE = /^mcp-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 var DEFAULT_KEEP_DAYS = 14;
 var PRUNE_INTERVAL_MS = 6 * 3600 * 1e3;
+var MAX_HITS_READ_BYTES = 512 * 1024;
+var MAX_HITS_FILE_BYTES = 2 * 1024 * 1024;
+var DEFAULT_HITS_MAX_LINES = 1e4;
+function readFileTailUtf8(file, maxBytes = MAX_HITS_READ_BYTES) {
+  let fd = -1;
+  try {
+    const stat = fs5.statSync(file);
+    if (!stat.size) return "";
+    if (stat.size <= maxBytes) return fs5.readFileSync(file, "utf8");
+    fd = fs5.openSync(file, "r");
+    const buf = Buffer.alloc(maxBytes);
+    const start = stat.size - maxBytes;
+    const bytesRead = fs5.readSync(fd, buf, 0, maxBytes, start);
+    const text = buf.subarray(0, bytesRead).toString("utf8");
+    const nl = text.indexOf("\n");
+    return nl >= 0 ? text.slice(nl + 1) : "";
+  } finally {
+    if (fd >= 0) {
+      try {
+        fs5.closeSync(fd);
+      } catch {
+      }
+    }
+  }
+}
 var lastPrunedAt = 0;
 function DEFAULT_MCP_TRACE_DIR() {
   return path6.join(agentDeckHomeDir(), "traces");
@@ -3655,6 +3680,8 @@ function recordMcpCall(event = {}, { traceDir = "", nowMs = Date.now(), enabled 
   const resultCount = Math.max(0, Number(event.resultCount ?? event.result_count) || 0);
   const queryChars = event.queryChars !== void 0 || event.query_chars !== void 0 ? Math.max(0, Number(event.queryChars ?? event.query_chars) || 0) : rawQuery.length;
   const queryHash8 = event.queryHash8 || event.query_hash8 ? sanitizeLabel(event.queryHash8 || event.query_hash8, 16) : hashQuery8(rawQuery);
+  const rawTaskId = String(event.taskId || event.task_id || "").trim();
+  const safeTaskId = rawTaskId ? /^[a-f0-9]{8}$/i.test(rawTaskId) ? rawTaskId.toLowerCase() : hashQuery8(rawTaskId) : "";
   const payload = {
     v: TELEMETRY_SCHEMA_VERSION,
     ts: new Date(nowMs).toISOString(),
@@ -3664,7 +3691,7 @@ function recordMcpCall(event = {}, { traceDir = "", nowMs = Date.now(), enabled 
     mode: sanitizeLabel(event.mode || "", 32),
     scope: sanitizeLabel(event.scope || "all", 16) || "all",
     project: sanitizeLabel(event.project || "", 64),
-    task_id: sanitizeLabel(event.taskId || event.task_id || "", 64),
+    task_id: safeTaskId,
     query_chars: queryChars,
     query_hash8: queryHash8,
     zero_hit: Boolean(event.zeroHit ?? event.zero_hit),
@@ -3704,18 +3731,27 @@ function recordExternalHits(vault, ids = [], { indexDir = "", source = "mcp", to
   try {
     fs5.mkdirSync(path6.dirname(file), { recursive: true });
     fs5.appendFileSync(file, line + "\n", "utf8");
+    try {
+      const size = fs5.statSync(file).size;
+      if (size > MAX_HITS_FILE_BYTES) {
+        const tailLines = readFileTailUtf8(file, MAX_HITS_READ_BYTES).split(/\r?\n/).filter(Boolean);
+        const kept = tailLines.length > DEFAULT_HITS_MAX_LINES ? tailLines.slice(-DEFAULT_HITS_MAX_LINES) : tailLines;
+        writeAtomicSync(file, kept.length ? kept.join("\n") + "\n" : "");
+      }
+    } catch {
+    }
     return true;
   } catch {
     return false;
   }
 }
-function readExternalHitStats(vault, { indexDir = "", maxLines = 1e4 } = {}) {
+function readExternalHitStats(vault, { indexDir = "", maxLines = DEFAULT_HITS_MAX_LINES, maxBytes = MAX_HITS_READ_BYTES } = {}) {
   const stats = {};
   if (!vault) return stats;
   const file = hitsFileForVault(vault, indexDir);
   if (!file || !fs5.existsSync(file)) return stats;
   try {
-    const raw = fs5.readFileSync(file, "utf8");
+    const raw = readFileTailUtf8(file, maxBytes);
     const lines = raw.split(/\r?\n/).filter(Boolean);
     const slice = lines.length > maxLines ? lines.slice(-maxLines) : lines;
     for (const line of slice) {
@@ -5721,7 +5757,7 @@ function buildZeroHitRecovery({
       nowMs,
       ...override
     };
-    const base = override.useAllEntries || override.project === "" || override.kind === "" || override.domain === "" ? entries.filter((e) => !e.private && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed")) : pool;
+    const base = override.useAllEntries || override.project === "" || override.kind === "" || override.domain === "" ? entries.filter((e) => !e.private && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed") && inDateRange(e, { since: filters.since || "", until: filters.until || "" })) : pool;
     return searchMemories(base, query, 20, opts).length;
   };
   if (filters.project) relaxedCounts.dropProject = countWith({ project: "" });
@@ -5999,7 +6035,7 @@ function assembleContextBrief(vault, opts = {}) {
   const hitIds = [];
   const sections = { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" };
   const orderedBlocks = [];
-  if (opts.taskRef || opts.cwd) {
+  if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
     const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
     if (taskState.text) {
       sections.handoff = taskState.text;
@@ -6083,7 +6119,9 @@ function assembleContextBrief(vault, opts = {}) {
           trust: opts.trust || "",
           includeStale: Boolean(opts.includeStale || includeInactive),
           includeInactive,
-          includeProposed
+          includeProposed,
+          since: opts.since || "",
+          until: opts.until || ""
         },
         aliasMap,
         hitStats: mergedHitStats,
@@ -7322,7 +7360,7 @@ function createMcpServer({
     const root = resolveRoot();
     const mcpCfg = resolveMcpCfg();
     const effectiveScope = resolveScope(args.scope);
-    const meta = { scope: effectiveScope, mode: String(args.mode || ""), project: String(args.project || ""), taskId: String(args.task_ref || ""), query: String(args.query || ""), hitIds: [], resultCount: 0, zeroHit: false, truncated: false, errorCode: "" };
+    const meta = { scope: effectiveScope, mode: String(args.mode || ""), project: String(args.project || ""), taskId: "", query: String(args.query || ""), hitIds: [], resultCount: 0, zeroHit: false, truncated: false, errorCode: "" };
     if ((name.startsWith("vault_") || name === "task_checkpoint") && mcpCfg.toolsMode === "memory-only") {
       meta.errorCode = "TOOL_DISABLED_BY_MODE";
       return { res: mcpError("TOOL_DISABLED_BY_MODE", `\u5F53\u524D MCP \u5DE5\u5177\u8303\u56F4\u8BBE\u4E3A\u300C\u4EC5\u957F\u671F\u8BB0\u5FC6 (memory_*)\u300D\uFF0C\u4E0D\u53EF\u8C03\u7528 ${name}\u3002`, "\u5982\u9700\u68C0\u7D22\u5168\u5E93\u7B14\u8BB0\u6216\u5199\u68C0\u67E5\u70B9\uFF0C\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u5207\u6362\u4E3A\u300C\u8BB0\u5FC6 + \u5168\u5E93\u7528\u6237\u7B14\u8BB0\u300D\u3002"), meta };
@@ -7559,7 +7597,7 @@ ${list}`,
         meta.truncated = out2.length < rawOut2.length;
         return { res: { content: [{ type: "text", text: out2 }] }, meta };
       }
-      if (/^m-[a-f0-9-]+$/i.test(ref)) {
+      if (/^m-[a-z0-9-]+$/i.test(ref)) {
         meta.errorCode = "NOT_FOUND";
         return { res: mcpError("NOT_FOUND", `\u627E\u4E0D\u5230\u8BB0\u5FC6\uFF1A${ref}`, "\u786E\u8BA4\u8BB0\u5FC6 ID \u6B63\u786E\u4E14\u672A\u88AB\u8BBE\u4E3A private \u6216\u4E0D\u5728\u5F53\u524D scope\u3002"), meta };
       }
@@ -7646,7 +7684,9 @@ ${list}`,
             trust: args.trust || "",
             includeStale: Boolean(includeInactive || args.include_stale),
             includeInactive,
-            includeProposed
+            includeProposed,
+            since,
+            until
           },
           aliasMap,
           hitStats,
@@ -7725,6 +7765,9 @@ ${list}`,
       return { contents: [{ uri, mimeType: "text/plain", text: brief.text }] };
     }
     if (uri.startsWith("handoff://task/")) {
+      if (pinnedShared || resolveMcpCfg().toolsMode === "memory-only") {
+        return { contents: [{ uri, mimeType: "text/plain", text: "[TOOL_DISABLED_BY_MODE] shared \u6216 memory-only \u6A21\u5F0F\u4E0B\u7981\u7528\u672C\u5730\u4EFB\u52A1\u4EA4\u63A5\u68C0\u67E5\u70B9\u8D44\u6E90\u3002" }] };
+      }
       const taskRef = safeDecodeResourceSegment(uri.slice("handoff://task/".length));
       const list = listHandoffProposals(root, { taskRef, configDir });
       if (!list.length) return { contents: [{ uri, mimeType: "text/plain", text: `\u672A\u627E\u5230\u4EFB\u52A1 \`${taskRef}\` \u7684\u4EA4\u63A5\u68C0\u67E5\u70B9\u3002` }] };

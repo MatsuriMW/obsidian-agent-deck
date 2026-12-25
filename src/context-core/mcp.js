@@ -303,7 +303,7 @@ export function createMcpServer({
     const root = resolveRoot();
     const mcpCfg = resolveMcpCfg();
     const effectiveScope = resolveScope(args.scope);
-    const meta = { scope: effectiveScope, mode: String(args.mode || ""), project: String(args.project || ""), taskId: String(args.task_ref || ""), query: String(args.query || ""), hitIds: [], resultCount: 0, zeroHit: false, truncated: false, errorCode: "" };
+    const meta = { scope: effectiveScope, mode: String(args.mode || ""), project: String(args.project || ""), taskId: "", query: String(args.query || ""), hitIds: [], resultCount: 0, zeroHit: false, truncated: false, errorCode: "" };
 
     if ((name.startsWith("vault_") || name === "task_checkpoint") && mcpCfg.toolsMode === "memory-only") {
       meta.errorCode = "TOOL_DISABLED_BY_MODE";
@@ -552,7 +552,7 @@ export function createMcpServer({
       }
 
       // Return explicit NOT_FOUND for memory IDs instead of falling through to concept graph
-      if (/^m-[a-f0-9-]+$/i.test(ref)) {
+      if (/^m-[a-z0-9-]+$/i.test(ref)) {
         meta.errorCode = "NOT_FOUND";
         return { res: mcpError("NOT_FOUND", `找不到记忆：${ref}`, "确认记忆 ID 正确且未被设为 private 或不在当前 scope。"), meta };
       }
@@ -644,6 +644,8 @@ export function createMcpServer({
             includeStale: Boolean(includeInactive || args.include_stale),
             includeInactive,
             includeProposed,
+            since,
+            until,
           },
           aliasMap,
           hitStats,
@@ -725,6 +727,9 @@ export function createMcpServer({
       return { contents: [{ uri, mimeType: "text/plain", text: brief.text }] };
     }
     if (uri.startsWith("handoff://task/")) {
+      if (pinnedShared || resolveMcpCfg().toolsMode === "memory-only") {
+        return { contents: [{ uri, mimeType: "text/plain", text: "[TOOL_DISABLED_BY_MODE] shared 或 memory-only 模式下禁用本地任务交接检查点资源。" }] };
+      }
       const taskRef = safeDecodeResourceSegment(uri.slice("handoff://task/".length));
       const list = listHandoffProposals(root, { taskRef, configDir });
       if (!list.length) return { contents: [{ uri, mimeType: "text/plain", text: `未找到任务 \`${taskRef}\` 的交接检查点。` }] };

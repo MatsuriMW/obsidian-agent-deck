@@ -180,7 +180,11 @@ export function buildZeroHitRecovery({
       ...override,
     };
     const base = (override.useAllEntries || override.project === "" || override.kind === "" || override.domain === "")
-      ? entries.filter((e) => !e.private && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed"))
+      ? entries.filter((e) => (
+        !e.private
+        && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed")
+        && inDateRange(e, { since: filters.since || "", until: filters.until || "" })
+      ))
       : pool;
     return searchMemories(base, query, 20, opts).length;
   };
@@ -521,7 +525,7 @@ export function assembleContextBrief(vault, opts = {}) {
   const sections = { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" };
   const orderedBlocks = [];
 
-  if (opts.taskRef || opts.cwd) {
+  if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
     const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
     if (taskState.text) {
       sections.handoff = taskState.text;
@@ -605,6 +609,8 @@ export function assembleContextBrief(vault, opts = {}) {
           includeStale: Boolean(opts.includeStale || includeInactive),
           includeInactive,
           includeProposed,
+          since: opts.since || "",
+          until: opts.until || "",
         },
         aliasMap,
         hitStats: mergedHitStats,
