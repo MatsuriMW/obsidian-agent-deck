@@ -336,6 +336,7 @@ export function planVerification({
   env = process.env,
   existsSync = fs.existsSync,
   hasObsidianCli = false,
+  hasLocalKnip = true,
   branch = null,
   hasWorktreeChanges = false,
 } = {}) {
@@ -542,7 +543,13 @@ export function planVerification({
     );
     if (!skipDead) {
       const jsChanged = normalizedFiles.some((f) => /^(?:src\/.+\.js|scripts\/.+\.mjs)$/.test(f));
-      if (jsChanged) {
+      if (!hasLocalKnip) {
+        steps.push(
+          makeStep("dead-exports", "knip dead-export ratchet", "noop", [], {
+            skipReason: "local knip not installed (offline mode refuses npx --yes)",
+          }),
+        );
+      } else if (jsChanged) {
         steps.push(
           makeStep("dead-exports", "node scripts/check-dead-ratchet.mjs", "node", ["scripts/check-dead-ratchet.mjs"]),
         );
@@ -878,6 +885,7 @@ async function main() {
   const featureMap = readFeatureMap(DEFAULT_ROOT);
   const hasOxlint = opts.mode === "fast" ? commandAvailable("oxlint") : false;
   const hasObsidianCli = Boolean(process.env.AGENT_DECK_SANDBOX_VAULT_NAME) && commandAvailable("obsidian");
+  const hasLocalKnip = fs.existsSync(path.join(DEFAULT_ROOT, "node_modules", "knip", "package.json"));
   const plan = planVerification({
     changedFiles: gitInfo.changedFiles,
     featureMap,
@@ -892,6 +900,7 @@ async function main() {
     env: process.env,
     existsSync: fs.existsSync,
     hasObsidianCli,
+    hasLocalKnip,
     branch: gitInfo.branch,
     hasWorktreeChanges: gitInfo.hasWorktreeChanges,
   });
@@ -966,9 +975,17 @@ async function main() {
     }
     if (ok && step.id === "eval") {
       evalMetrics = parseEvalMetrics(res.output);
+      if (!evalMetrics || !evalMetrics.ok) {
+        ok = false;
+        topErrors = ["eval exited 0 without valid JSON { ok: true } payload"];
+      }
     }
     if (ok && step.id === "bench-jsonl") {
       benchMetrics = parseBenchMetrics(res.output);
+      if (!benchMetrics || !benchMetrics.allPassed) {
+        ok = false;
+        topErrors = ["bench-jsonl exited 0 without valid passing 7-question metrics"];
+      }
     }
     if (!ok && topErrors.length === 0) {
       topErrors = extractTopErrors(res.output, 5);

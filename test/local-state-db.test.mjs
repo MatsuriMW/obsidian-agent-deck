@@ -158,6 +158,35 @@ test("data.json config vs runtime state separation and legacy one-time migration
     } finally {
       db2.close();
     }
+
+    // Terminal job state stored in SQLite must never revert to stale 'running' in legacy data.json on reload.
+    const plugin3 = {
+      vaultPath,
+      _stateDbPath: dbPath,
+      settings: deepMerge(DEFAULTS, { pollSeconds: 60 }),
+      jobs: {},
+      saveData: async () => {},
+    };
+    const db3 = initLocalStateDb(plugin3, { pollSeconds: 60 });
+    try {
+      plugin3.jobs.j1 = { id: "j1", state: "cancelled" };
+      await saveRuntimeState(plugin3, ["jobs"]);
+    } finally {
+      db3.close();
+    }
+
+    const plugin4 = {
+      vaultPath,
+      _stateDbPath: dbPath,
+      settings: deepMerge(DEFAULTS, { pollSeconds: 60, jobs: { j1: { id: "j1", state: "running" } } }),
+      jobs: {},
+    };
+    const db4 = initLocalStateDb(plugin4, { pollSeconds: 60, jobs: { j1: { id: "j1", state: "running" } } });
+    try {
+      assert.equal(plugin4.jobs.j1.state, "cancelled");
+    } finally {
+      db4.close();
+    }
   });
 });
 

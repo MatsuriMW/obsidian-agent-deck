@@ -65,20 +65,29 @@ export function evaluateKnipRatchet(knipData, baselineKeys) {
   };
 }
 
+export function resolveLocalKnipBin(root = DEFAULT_ROOT) {
+  const pkgPath = path.join(root, "node_modules", "knip", "package.json");
+  if (!fs.existsSync(pkgPath)) return null;
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  const binRel = typeof pkg.bin === "string" ? pkg.bin : (pkg.bin?.knip || "");
+  if (!binRel) return null;
+  const abs = path.resolve(path.dirname(pkgPath), binRel);
+  return fs.existsSync(abs) ? abs : null;
+}
+
 function runKnipJson(root = DEFAULT_ROOT) {
-  const isWin = process.platform === "win32";
-  const bin = isWin ? "cmd.exe" : "npx";
-  const args = isWin
-    ? ["/d", "/s", "/c", "npx", "--yes", "knip", "--reporter", "json", "--no-exit-code"]
-    : ["--yes", "knip", "--reporter", "json", "--no-exit-code"];
-  const res = spawnSync(bin, args, {
+  const knipBin = resolveLocalKnipBin(root);
+  if (!knipBin) {
+    throw new Error("Local node_modules/knip not found (offline mode refuses npx --yes). Install knip as a devDependency first.");
+  }
+  const res = spawnSync(process.execPath, [knipBin, "--reporter", "json", "--no-exit-code"], {
     cwd: root,
     encoding: "utf8",
     windowsHide: true,
     maxBuffer: 32 * 1024 * 1024,
   });
   if (res.error) {
-    throw new Error(`Failed to execute knip: ${res.error.message}`);
+    throw new Error(`Failed to execute local knip: ${res.error.message}`);
   }
   const raw = String(res.stdout || "");
   const start = raw.indexOf("{");
