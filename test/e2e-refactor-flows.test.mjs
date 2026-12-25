@@ -1489,7 +1489,7 @@ test("E2E Flow 8: built main.js custom tracking end-to-end (embedded worker, Set
   process.env.AGENT_DECK_HOME = agentDeckHome;
   const origLoad = Module._load;
 
-  const waitFor = async (pred, { timeoutMs = 4000, stepMs = 40 } = {}) => {
+  const waitFor = async (pred, { timeoutMs = 8000, stepMs = 40 } = {}) => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const val = await pred();

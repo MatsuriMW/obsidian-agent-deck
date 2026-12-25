@@ -594,9 +594,11 @@ test("fast mode routes package-lock.json, knip baseline/ratchet, and check-deplo
 
   const deadPlan = planVerification({ changedFiles: ["scripts/knip-baseline.json"], featureMap: FEATURE_MAP, mode: "fast", hasLocalKnip: true });
   assert.ok(deadPlan.steps.some((s) => s.id === "dead-exports" && s.cmd === "node"));
+  assert.equal(deadPlan.steps.some((s) => s.id === "lint-eslint"), false, "JSON baseline change should not trigger eslint");
   assert.ok(deadPlan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/verify-loop.test.mjs"));
 
   const deadNoKnip = planVerification({ changedFiles: ["scripts/check-dead-ratchet.mjs"], featureMap: FEATURE_MAP, mode: "fast", hasLocalKnip: false });
+  assert.ok(deadNoKnip.steps.some((s) => s.id === "lint-eslint"), "check-dead-ratchet.mjs must trigger eslint");
   assert.equal(deadNoKnip.steps.find((s) => s.id === "dead-exports")?.cmd, "noop");
 
   const deployPlan = planVerification({ changedFiles: ["scripts/check-deploy.mjs"], featureMap: FEATURE_MAP, mode: "fast" });

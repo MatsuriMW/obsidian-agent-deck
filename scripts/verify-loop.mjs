@@ -485,7 +485,11 @@ export function planVerification({
       needsEslint = true;
       needsArch = true;
       testSuites.add("test/verify-loop.test.mjs");
-    } else if (file === "scripts/check-dead-ratchet.mjs" || file === "scripts/knip-baseline.json") {
+    } else if (file === "scripts/check-dead-ratchet.mjs") {
+      needsEslint = true;
+      needsDead = true;
+      testSuites.add("test/verify-loop.test.mjs");
+    } else if (file === "scripts/knip-baseline.json") {
       needsDead = true;
       testSuites.add("test/verify-loop.test.mjs");
     } else if (file === "scripts/check-deploy.mjs") {
