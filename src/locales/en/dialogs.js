@@ -148,6 +148,12 @@ export default {
   "无法识别 {agent} 模型：{model}": "Unrecognized {agent} model: {model}",
   "{agent} 未提供推理强度选择": "{agent} offers no reasoning-effort choice",
   "委派超过 30 分钟没有结束": "The delegation ran for more than 30 minutes without finishing",
+  "委派累计活跃时间超过 30 分钟没有结束":
+    "The delegation exceeded 30 minutes of active time without finishing",
+  "工具执行超过 12 分钟没有新进展":
+    "Tool execution made no progress for more than 12 minutes",
+  "委派超过 5 分钟没有新进展":
+    "The delegation made no progress for more than 5 minutes",
   "[上下文已按 agy 160 KB 上限裁剪：原始 {orig} 字节，已省略 {dropped} 字节外围上下文，末尾核心任务已完整保留]":
     "[Context trimmed to agy's 160 KB safe limit: original {orig} bytes, omitted {dropped} bytes of peripheral context; trailing core task kept intact]",
   "提示词超过 agy 160 KB 安全上限（{orig} 字节），已省略 {dropped} 字节外围上下文并保留末尾核心任务。":
