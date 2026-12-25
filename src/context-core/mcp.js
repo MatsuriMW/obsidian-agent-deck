@@ -231,11 +231,14 @@ const PROPOSE_TOOL = {
       project_link: { type: "string", description: "项目双链（如 [[Agent Deck]]）" },
       concepts: { type: "array", items: { type: "string" }, description: "关联概念双链列表（如 [[RAG]]）" },
       extends: { type: "array", items: { type: "string" }, description: "给已有记忆补充细则时指向母记忆的双链或 ID" },
+      supersedes: { type: "array", items: { type: "string" }, description: "本提案拟取代的过时记忆 ID 或双链" },
+      conflicts_with: { type: "array", items: { type: "string" }, description: "存在冲突待裁决的记忆 ID 或双链" },
       event_date: { type: "string", description: "事件实际发生日期 YYYY-MM-DD（仅当与记录日不同时填）" },
       tags: { type: "array", items: { type: "string" }, description: "最多 5 个关键词标签" },
       description: { type: "string", description: "简短触发/适用条件说明（OKF description）" },
       domain: { type: "string", description: "领域名，如 engineering / life / finance" },
       source: { type: "string", description: "来源说明或会话引用" },
+      force: { type: "boolean", description: "确认已知悉近似预警后强制写入提案" },
     },
     required: ["text", "kind"],
   },
@@ -308,8 +311,24 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
           projectLink: args.project_link || "",
           eventDate: args.event_date || "",
           extends: Array.isArray(args.extends) ? args.extends : [],
+          supersedes: Array.isArray(args.supersedes) ? args.supersedes : [],
+          conflictsWith: Array.isArray(args.conflicts_with) ? args.conflicts_with : (Array.isArray(args.conflictsWith) ? args.conflictsWith : []),
+          force: Boolean(args.force),
           configDir,
         });
+        if (res.similarWarning) {
+          const list = (res.candidates || [])
+            .map((c) => `- ${c.id} [${c.state}] (j=${c.jaccard}, c=${c.containment}): ${c.text}`)
+            .join("\n");
+          const rejNote = res.rejected ? "其中包含曾被人工拒绝的记忆。" : "请确认是否需要覆盖或关联旧记忆。";
+          return {
+            isError: true,
+            content: [{
+              type: "text",
+              text: `[SIMILAR_MEMORY_EXISTS] 检测到近似记忆，已暂停写入。${rejNote}\n${list}\n恢复建议：如确需补充或纠错，请携带 supersedes/conflicts_with 与 force: true 重新调用 memory_propose。`,
+            }],
+          };
+        }
         const msg = res.rejected
           ? `该记忆曾被人工拒绝（${res.entry.id}），跳过写入。`
           : res.duplicate

@@ -51,7 +51,7 @@ jobs:
 
       - name: Check TLA+ models with TLC
         run: |
-          for spec in NoteUpdateProtocol DataDirectoryMigration; do
+          for spec in NoteUpdateProtocol DataDirectoryMigration TaskCheckpointProtocol; do
             echo "Checking formal/tla/${spec}.tla ..."
             java -XX:+UseParallelGC -cp .cache/tla/tla2tools.jar tlc2.TLC -workers auto -deadlock -config "formal/tla/${spec}.cfg" "formal/tla/${spec}.tla"
           done

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expandHome, guardWinReservedFilename, writeAtomicSync } from "../infra/platform.js";
+import { expandHome, guardWinReservedFilename } from "../infra/platform.js";
 import { fencedLines, frontmatterEnd, parseFrontmatterBlock, safeDecodeUri, width, yamlStr } from "../core/outline.js";
 import { isCaseInsensitiveFs, isPathContainedIn, normalizeRelPath, readPluginConfig, readVaultFileStrict, realPathSafe } from "./config.js";
 import { cleanUserNoteLine, outputLinkKind, isHandoffHeaderLine } from "./note-hygiene.js";
@@ -17,6 +17,8 @@ import { cleanUserNoteLine, outputLinkKind, isHandoffHeaderLine } from "./note-h
 export const HANDOFF_PROPOSALS_DIR = DEFAULT_PATHS.handoffDir;
 
 const FIELD_PATTERNS = [
+  { key: "constraints", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:🚧\s*|🔒\s*)?(?:\*\*|__)?(?:(?:🚧|🔒)\s*)?(?:硬约束|约束|Constraints?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
+  { key: "rejectedApproaches", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:🚫\s*)?(?:\*\*|__)?(?:🚫\s*)?(?:已否定方案|已否定|避免|Rejected(?:\s+Approaches?)?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
   { key: "deliverables", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:📦\s*)?(?:\*\*|__)?(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
   { key: "done", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:✅\s*)?(?:\*\*|__)?(?:✅\s*)?(?:已完成|Done)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
   { key: "checks", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:🧪\s*)?(?:\*\*|__)?(?:🧪\s*)?(?:验证|Verified|Checks?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
@@ -98,6 +100,8 @@ function parseDeliverableItem(rawText) {
 export function parseTaskHandoff(blockText = "", dataDir) {
   const lines = String(blockText || "").replace(/\r\n/g, "\n").split("\n");
   const fenced = fencedLines(lines);
+  const constraints = [];
+  const rejectedApproaches = [];
   const deliverables = [];
   const done = [];
   const checks = [];
@@ -121,6 +125,10 @@ export function parseTaskHandoff(blockText = "", dataDir) {
       if (!cwd) cwd = stripWrappingQuotesAndTicks(val);
     } else if (key === "version") {
       if (!version) version = stripWrappingQuotesAndTicks(val);
+    } else if (key === "constraints") {
+      constraints.push(val);
+    } else if (key === "rejectedApproaches") {
+      rejectedApproaches.push(val);
     } else if (key === "deliverables") {
       const item = parseDeliverableItem(val);
       if (item) deliverables.push(item);
@@ -175,6 +183,8 @@ export function parseTaskHandoff(blockText = "", dataDir) {
     sawHandoffHeader
     || cwd
     || version
+    || constraints.length
+    || rejectedApproaches.length
     || deliverables.length
     || done.length
     || checks.length
@@ -185,6 +195,8 @@ export function parseTaskHandoff(blockText = "", dataDir) {
     hasHandoff,
     cwd,
     version,
+    constraints,
+    rejectedApproaches,
     deliverables,
     done,
     checks,
@@ -431,6 +443,14 @@ export function formatHandoffSection(
     lines.push("- 产物交付状态：仅回复（未登记产物）");
   }
 
+  if (parsed?.constraints?.length) {
+    lines.push("- 硬约束：");
+    for (const c of parsed.constraints) lines.push(`  - ${c}`);
+  }
+  if (parsed?.rejectedApproaches?.length) {
+    lines.push("- 已否定方案（勿重试）：");
+    for (const r of parsed.rejectedApproaches) lines.push(`  - ${r}`);
+  }
   if (parsed?.done?.length) {
     lines.push(`- 已完成：${parsed.done.join("；")}`);
   }
@@ -459,6 +479,8 @@ export function renderHandoffTemplate({
   indent = "  ",
   cwd = "",
   version = "",
+  constraints = [],
+  rejectedApproaches = [],
   deliverables = [],
   done = [],
   checks = [],
@@ -472,6 +494,11 @@ export function renderHandoffTemplate({
   if (!headerTag) lines[0] = `${indent}- 🔁 交接：`;
   if (cwd) lines.push(`${childIndent}- 📁 工作目录：\`${String(cwd).trim()}\``);
   if (version) lines.push(`${childIndent}- 📌 版本：${String(version).trim()}`);
+
+  const constraintList = asArray(constraints);
+  for (const c of constraintList) lines.push(`${childIndent}- 🔒 硬约束：${c}`);
+  const rejectedList = asArray(rejectedApproaches);
+  for (const r of rejectedList) lines.push(`${childIndent}- 🚫 已否定方案：${r}`);
 
   const delivList = asArray(deliverables);
   if (delivList.length) {
@@ -503,14 +530,65 @@ export function renderHandoffTemplate({
   return lines.join("\n");
 }
 
-function sanitizeSlug(raw) {
+function sanitizeSlug(raw, maxLen = 32) {
   const cleaned = String(raw || "")
     .replace(/^.*\//, "")
     .replace(/\.md$/i, "")
     .replace(/[^\p{L}\p{N}_-]+/gu, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 32) || "task";
+    .slice(0, maxLen) || "task";
   return guardWinReservedFilename(cleaned);
+}
+
+const EXACT_BLOCK_ANCHOR_RE = /#\^([A-Za-z0-9_-]+)$/;
+
+/**
+ * Derive a deterministic canonical task identity from a user task reference.
+ * Prevents substring collisions (e.g. `task-1` vs `task-10`, `#^abc` vs `#^abcdef`).
+ * @param {string} rawRef
+ */
+export function normalizeCanonicalTaskId(rawRef = "") {
+  const trimmed = String(rawRef || "").trim();
+  const unwrapped = trimmed.replace(/^\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim().replace(/\\/g, "/");
+  if (!unwrapped) {
+    return { canonicalTaskId: "", taskSlug: "task", taskIdHash8: "00000000", blockId: "", noteStem: "" };
+  }
+  const anchorMatch = EXACT_BLOCK_ANCHOR_RE.exec(unwrapped);
+  const blockId = anchorMatch ? anchorMatch[1] : "";
+  const notePart = anchorMatch ? unwrapped.slice(0, anchorMatch.index).trim() : unwrapped;
+  const noteStem = notePart ? normalizeRelPath(notePart).replace(/\.md$/i, "") : "";
+  const canonicalTaskId = blockId
+    ? (noteStem ? `${noteStem}#^${blockId}` : `#^${blockId}`)
+    : noteStem;
+  const taskIdHash8 = createHash("sha256").update(canonicalTaskId.toLowerCase()).digest("hex").slice(0, 8);
+  const taskSlug = sanitizeSlug(blockId || noteStem || canonicalTaskId, 24);
+  return { canonicalTaskId, taskSlug, taskIdHash8, blockId, noteStem };
+}
+
+/**
+ * Exact task identity predicate (zero substring `.includes()` matching).
+ * @param {{ taskId?: string, taskRef?: string }} item
+ * @param {string} wantRef
+ */
+export function exactTaskIdMatch(item, wantRef = "") {
+  const want = normalizeCanonicalTaskId(wantRef);
+  if (!want.canonicalTaskId) return false;
+  const itemTaskIdRaw = String(item?.taskId || "").trim();
+  const itemRefRaw = String(item?.taskRef || "").trim();
+  const itemNorm = normalizeCanonicalTaskId(itemTaskIdRaw || itemRefRaw);
+  if (!itemNorm.canonicalTaskId) return false;
+  if (itemNorm.canonicalTaskId.toLowerCase() === want.canonicalTaskId.toLowerCase()) return true;
+  if (itemRefRaw) {
+    const refNorm = normalizeCanonicalTaskId(itemRefRaw);
+    if (refNorm.canonicalTaskId.toLowerCase() === want.canonicalTaskId.toLowerCase()) return true;
+    if (want.blockId && refNorm.blockId && refNorm.blockId.toLowerCase() === want.blockId.toLowerCase()) {
+      if (!want.noteStem || !refNorm.noteStem || refNorm.noteStem.toLowerCase() === want.noteStem.toLowerCase()) return true;
+    }
+  }
+  if (want.blockId && itemNorm.blockId && itemNorm.blockId.toLowerCase() === want.blockId.toLowerCase()) {
+    if (!want.noteStem || !itemNorm.noteStem || itemNorm.noteStem.toLowerCase() === want.noteStem.toLowerCase()) return true;
+  }
+  return false;
 }
 
 function ensureSafeProposalDir(vault, proposalDir) {
@@ -536,14 +614,76 @@ function ensureSafeProposalDir(vault, proposalDir) {
   return { realVault, dir: realDir };
 }
 
-export function proposeHandoff(
+function checkpointSummaryOf(item) {
+  if (!item) return "";
+  const parsed = parseTaskHandoff(item.body || "");
+  const bits = [];
+  if (parsed.done.length) bits.push(`已完成：${parsed.done[0]}`);
+  if (parsed.next.length) bits.push(`待办：${parsed.next[0]}`);
+  if (!bits.length && item.body) bits.push(String(item.body).replace(/\s+/g, " ").trim().slice(0, 120));
+  return bits.join("；").slice(0, 180);
+}
+
+function parseCheckpointRecord(vault, relPath, absPath, fileName, realVault) {
+  const raw = readVaultFileStrict(vault, relPath, { realVault });
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  const fmEnd = frontmatterEnd(lines);
+  const { meta } = parseFrontmatterBlock(lines);
+  const status = String(meta.status || "").trim().toLowerCase() || "proposed";
+  const body = lines.slice(fmEnd).join("\n").trim();
+  const parsedBody = parseTaskHandoff(body);
+  const taskRef = String(meta.task_ref || "").trim();
+  const explicitTaskId = String(meta.task_id || "").trim();
+  const taskId = explicitTaskId || normalizeCanonicalTaskId(taskRef).canonicalTaskId;
+  const rawRev = Number(meta.revision);
+  const revision = Number.isInteger(rawRev) && rawRev >= 0 ? rawRev : 0;
+  const rawPrev = Number(meta.prev_revision);
+  const prevRevision = Number.isInteger(rawPrev) && rawPrev >= 0 ? rawPrev : Math.max(0, revision - 1);
+  const metaList = (val) => (Array.isArray(val) ? val.map((x) => String(x || "").trim()).filter(Boolean) : []);
+  const constraints = metaList(meta.constraints).length ? metaList(meta.constraints) : parsedBody.constraints;
+  const rejectedApproaches = metaList(meta.rejected_approaches).length ? metaList(meta.rejected_approaches) : parsedBody.rejectedApproaches;
+  return {
+    fileName,
+    relPath,
+    absPath,
+    type: String(meta.type || "handoff-proposal").trim().toLowerCase(),
+    status,
+    taskId,
+    taskRef,
+    revision,
+    prevRevision,
+    idempotencyKey: String(meta.idempotency_key || "").trim(),
+    payloadHash: String(meta.payload_hash || "").trim(),
+    agent: String(meta.agent || "").trim(),
+    cwd: String(meta.cwd || "").trim(),
+    version: String(meta.version || "").trim(),
+    constraints,
+    rejectedApproaches,
+    deliveryStatus: String(meta.delivery_status || "").trim(),
+    createdAt: String(meta.created_at || "").trim(),
+    body,
+    raw,
+  };
+}
+
+/**
+ * Append-only `status: proposed` task checkpoint with deterministic `cp-<slug>-<id8>-r<NNNN>.md`
+ * filenames, atomic `flag: "wx"` optimistic CAS, and idempotency replay protection.
+ * @param {string} vault
+ * @param {{ configDir?: string, taskRef?: string, expectedRevision?: number | null, idempotencyKey?: string, agent?: string, cwd?: string, version?: string, constraints?: string[], rejectedApproaches?: string[], deliverables?: string[], done?: string[], checks?: string[], next?: string[], summary?: string, now?: Date }} [opts]
+ */
+export function writeTaskCheckpoint(
   vault,
   {
     configDir = "",
     taskRef = "",
+    expectedRevision = undefined,
+    idempotencyKey = "",
     agent = "",
     cwd = "",
     version = "",
+    constraints = [],
+    rejectedApproaches = [],
     deliverables = [],
     done = [],
     checks = [],
@@ -554,42 +694,115 @@ export function proposeHandoff(
 ) {
   const cleanRef = String(taskRef || "").trim();
   if (!cleanRef) throw new Error("缺少任务引用 task_ref");
+  const identity = normalizeCanonicalTaskId(cleanRef);
+  if (!identity.canonicalTaskId) throw new Error("无效的任务引用 task_ref");
 
+  const constraintArr = asArray(constraints);
+  const rejectedArr = asArray(rejectedApproaches);
   const delivArr = asArray(deliverables);
   const doneArr = asArray(done);
   const checkArr = asArray(checks);
   const nextArr = asArray(next);
   const cleanSummary = String(summary || "").trim();
-  if (!delivArr.length && !doneArr.length && !checkArr.length && !nextArr.length && !cleanSummary) {
-    throw new Error("交接提案至少需要包含一项产物、已完成事项、验证结果、待办或摘要");
+  if (!constraintArr.length && !rejectedArr.length && !delivArr.length && !doneArr.length && !checkArr.length && !nextArr.length && !cleanSummary) {
+    throw new Error("检查点至少需要包含一项硬约束、已否定方案、产物、已完成事项、验证结果、待办或摘要");
   }
 
   const parsedDeliverables = delivArr.map(parseDeliverableItem).filter(Boolean);
   const verified = verifyDeliverables(parsedDeliverables, { cwd, vaultPath: vault });
   const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
-  const { dir } = ensureSafeProposalDir(vault, proposalDir);
+  const { dir, realVault } = ensureSafeProposalDir(vault, proposalDir);
+
+  const payloadHash = createHash("sha256")
+    .update(JSON.stringify({
+      taskId: identity.canonicalTaskId,
+      agent: String(agent || "").trim(),
+      cwd: String(cwd || "").trim(),
+      version: String(version || "").trim(),
+      constraintArr,
+      rejectedArr,
+      delivArr,
+      doneArr,
+      checkArr,
+      nextArr,
+      cleanSummary,
+    }))
+    .digest("hex")
+    .slice(0, 16);
+  const explicitKey = String(idempotencyKey || "").trim();
+  const effectiveKey = explicitKey || payloadHash;
+
+  const existing = listHandoffProposals(vault, {
+    taskId: identity.canonicalTaskId,
+    includeApplied: true,
+    configDir,
+  });
+  const currentRevision = existing.reduce((max, item) => Math.max(max, Number(item.revision) || 0), 0);
+  const latest = existing[0] || null;
+
+  // Idempotency replay check before CAS conflict check
+  const replayHit = explicitKey
+    ? existing.find((item) => item.idempotencyKey && item.idempotencyKey === explicitKey)
+    : (latest && latest.payloadHash && latest.payloadHash === payloadHash ? latest : null);
+  if (replayHit) {
+    return {
+      ok: true,
+      idempotent: true,
+      taskId: identity.canonicalTaskId,
+      revision: replayHit.revision,
+      prevRevision: replayHit.prevRevision,
+      path: replayHit.absPath,
+      relPath: replayHit.relPath,
+      deliveryStatus: replayHit.deliveryStatus || verified.deliveryStatus,
+      verified,
+      status: replayHit.status || "proposed",
+    };
+  }
+
+  // Optimistic CAS check
+  if (expectedRevision !== undefined && expectedRevision !== null) {
+    const exp = Number(expectedRevision);
+    if (!Number.isInteger(exp) || exp < 0) {
+      throw new Error(`expected_revision 必须是非负整数，收到：${String(expectedRevision)}`);
+    }
+    if (exp !== currentRevision) {
+      return {
+        ok: false,
+        code: "REVISION_CONFLICT",
+        taskId: identity.canonicalTaskId,
+        expectedRevision: exp,
+        currentRevision,
+        latestRelPath: latest?.relPath || "",
+        latestSummary: checkpointSummaryOf(latest),
+      };
+    }
+  }
 
   const dateObj = now instanceof Date ? now : new Date(now);
   const createdAt = Number.isNaN(dateObj.getTime()) ? new Date().toISOString() : dateObj.toISOString();
-  const day = createdAt.slice(0, 10);
-  const hash = createHash("sha256")
-    .update(JSON.stringify({ cleanRef, agent, cwd, version, delivArr, doneArr, checkArr, nextArr, cleanSummary, createdAt }))
-    .digest("hex")
-    .slice(0, 8);
-  const fileName = `${day}-${sanitizeSlug(cleanRef)}-${hash}.md`;
+  const nextRevision = currentRevision + 1;
+  const revTag = String(nextRevision).padStart(4, "0");
+  const fileName = `cp-${identity.taskSlug}-${identity.taskIdHash8}-r${revTag}.md`;
   const relPath = `${proposalDir}/${fileName}`;
   const absPath = path.join(dir, fileName);
 
   const fm = [
     "---",
-    "type: handoff-proposal",
+    "type: task-checkpoint",
     "status: proposed",
     "generated_by: agent-deck",
+    `task_id: ${yamlStr(identity.canonicalTaskId)}`,
     `task_ref: ${yamlStr(cleanRef)}`,
+    `revision: ${nextRevision}`,
+    `prev_revision: ${currentRevision}`,
+    `idempotency_key: ${yamlStr(effectiveKey)}`,
+    `payload_hash: ${yamlStr(payloadHash)}`,
     ...(agent ? [`agent: ${yamlStr(agent)}`] : []),
     ...(cwd ? [`cwd: ${yamlStr(cwd)}`] : []),
     ...(version ? [`version: ${yamlStr(version)}`] : []),
     `delivery_status: ${verified.deliveryStatus}`,
+    ...(constraintArr.length ? ["constraints:", ...constraintArr.map((c) => `  - ${yamlStr(c)}`)] : []),
+    ...(rejectedArr.length ? ["rejected_approaches:", ...rejectedArr.map((r) => `  - ${yamlStr(r)}`)] : []),
     `created_at: ${yamlStr(createdAt)}`,
     "---",
   ];
@@ -597,6 +810,8 @@ export function proposeHandoff(
     indent: "",
     cwd,
     version,
+    constraints: constraintArr,
+    rejectedApproaches: rejectedArr,
     deliverables: delivArr,
     done: doneArr,
     checks: checkArr,
@@ -604,8 +819,58 @@ export function proposeHandoff(
     agent,
     summary: cleanSummary,
   });
-  writeAtomicSync(absPath, `${fm.join("\n")}\n\n${body}\n`);
+  const content = `${fm.join("\n")}\n\n${body}\n`;
+
+  try {
+    fs.writeFileSync(absPath, content, { encoding: "utf8", flag: "wx" });
+  } catch (err) {
+    if (err?.code === "EEXIST") {
+      try {
+        const winner = parseCheckpointRecord(vault, relPath, absPath, fileName, realVault);
+        if ((explicitKey && winner.idempotencyKey === explicitKey) || winner.payloadHash === payloadHash) {
+          return {
+            ok: true,
+            idempotent: true,
+            taskId: identity.canonicalTaskId,
+            revision: winner.revision,
+            prevRevision: winner.prevRevision,
+            path: winner.absPath,
+            relPath: winner.relPath,
+            deliveryStatus: winner.deliveryStatus || verified.deliveryStatus,
+            verified,
+            status: winner.status || "proposed",
+          };
+        }
+        return {
+          ok: false,
+          code: "REVISION_CONFLICT",
+          taskId: identity.canonicalTaskId,
+          expectedRevision: currentRevision,
+          currentRevision: Math.max(nextRevision, winner.revision),
+          latestRelPath: winner.relPath,
+          latestSummary: checkpointSummaryOf(winner),
+        };
+      } catch {
+        return {
+          ok: false,
+          code: "REVISION_CONFLICT",
+          taskId: identity.canonicalTaskId,
+          expectedRevision: currentRevision,
+          currentRevision: nextRevision,
+          latestRelPath: relPath,
+          latestSummary: "",
+        };
+      }
+    }
+    throw err;
+  }
+
   return {
+    ok: true,
+    idempotent: false,
+    taskId: identity.canonicalTaskId,
+    revision: nextRevision,
+    prevRevision: currentRevision,
     path: absPath,
     relPath,
     deliveryStatus: verified.deliveryStatus,
@@ -614,7 +879,17 @@ export function proposeHandoff(
   };
 }
 
-export function listHandoffProposals(vault, { taskRef = "", includeApplied = false, configDir = "" } = {}) {
+export function proposeHandoff(vault, opts = {}) {
+  const res = writeTaskCheckpoint(vault, opts);
+  if (!res.ok) {
+    const err = new Error(`检查点版本冲突（当前 revision=${res.currentRevision}）：${res.latestSummary || res.latestRelPath}`);
+    /** @type {any} */ (err).code = res.code;
+    throw err;
+  }
+  return res;
+}
+
+export function listHandoffProposals(vault, { taskRef = "", taskId = "", includeApplied = false, configDir = "" } = {}) {
   const currentPaths = resolveDataPaths(readPluginConfig(vault, { configDir }));
   const proposalDirs = [...new Set([
     currentPaths.handoffDir,
@@ -622,8 +897,7 @@ export function listHandoffProposals(vault, { taskRef = "", includeApplied = fal
   ].filter(Boolean))];
   const realVault = realPathSafe(vault);
 
-  const wantRef = String(taskRef || "").trim();
-  const wantBlockId = /#\^([A-Za-z0-9-]+)$/.exec(wantRef)?.[1] || "";
+  const wantFilter = String(taskId || taskRef || "").trim();
   const out = [];
   const seen = new Set();
 
@@ -633,43 +907,21 @@ export function listHandoffProposals(vault, { taskRef = "", includeApplied = fal
     if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) continue;
 
     for (const name of fs.readdirSync(dir)) {
-      if (!/\.md$/i.test(name)) continue;
+      if (!/\.md$/i.test(name) || name.startsWith(".")) continue;
       const relPath = `${proposalDir}/${name}`;
       const normRel = normalizeRelPath(relPath);
       if (seen.has(normRel)) continue;
       seen.add(normRel);
       try {
-        const raw = readVaultFileStrict(vault, relPath, { realVault });
-        const lines = raw.replace(/\r\n/g, "\n").split("\n");
-        const fmEnd = frontmatterEnd(lines);
-        const { meta } = parseFrontmatterBlock(lines);
-        const status = String(meta.status || "").trim().toLowerCase() || "proposed";
-        if (!includeApplied && status !== "proposed") continue;
-        const itemRef = String(meta.task_ref || "").trim();
-        if (wantRef) {
-          const refMatch = itemRef === wantRef || (wantBlockId && itemRef.includes(`#^${wantBlockId}`)) || itemRef.includes(wantRef);
-          if (!refMatch) continue;
-        }
-        const body = lines.slice(fmEnd).join("\n").trim();
-        out.push({
-          fileName: name,
-          relPath,
-          absPath: path.join(dir, name),
-          status,
-          taskRef: itemRef,
-          agent: String(meta.agent || "").trim(),
-          cwd: String(meta.cwd || "").trim(),
-          version: String(meta.version || "").trim(),
-          deliveryStatus: String(meta.delivery_status || "").trim(),
-          createdAt: String(meta.created_at || "").trim(),
-          body,
-          raw,
-        });
+        const record = parseCheckpointRecord(vault, relPath, path.join(dir, name), name, realVault);
+        if (!includeApplied && record.status !== "proposed") continue;
+        if (wantFilter && !exactTaskIdMatch(record, wantFilter)) continue;
+        out.push(record);
       } catch { /* skip unreadable or symlinked proposal */ }
     }
   }
 
-  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
+  out.sort((a, b) => (b.revision - a.revision) || b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
   return out;
 }
 

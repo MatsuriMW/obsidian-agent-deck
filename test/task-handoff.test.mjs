@@ -236,7 +236,7 @@ test("CLI handoff-propose/handoff-list and MCP handoff_propose/vault_read(includ
     assert.equal(cliProp.code, 0);
     assert.ok(cliProp.out.includes("status: proposed"));
 
-    const cliList = runCli(["handoff-list", "--task", "claude-login-1234567890", "--vault", vault]);
+    const cliList = runCli(["handoff-list", "--task", "[[任务单#^claude-login-1234567890]]", "--vault", vault]);
     assert.equal(cliList.code, 0);
     assert.ok(cliList.out.includes("[proposed]"));
 

@@ -8,6 +8,7 @@ import { blockAt, paragraphBlock } from "./delegation-payload.js";
 import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
 import { detectEol, normalizeEol, writeAtomicSync } from "./infra/platform.js";
 import {
+  exactTaskIdMatch,
   extractDirtyDeliverables,
   formatGitVersionTag,
   formatHandoffSection,
@@ -205,11 +206,11 @@ export async function applyTaskHandoffProposals(plugin, notePath, line) {
   const blockId = J.blockIdOf(lines[block.start]);
   const noteStem = notePath.replace(/\.md$/i, "");
   const allProposals = listHandoffProposals(host.vaultPath, { configDir: vaultConfigDir(host.app) });
+  const wantTaskRef = blockId ? `[[${noteStem}#^${blockId}]]` : noteStem;
   const matching = allProposals.filter((p) => {
-    const ref = p.taskRef;
-    if (!ref) return false;
-    if (blockId && ref.includes(`#^${blockId}`)) return true;
-    return ref === notePath || ref === noteStem || ref === `[[${noteStem}]]`;
+    if (!p.taskRef && !p.taskId) return false;
+    if (blockId) return exactTaskIdMatch(p, wantTaskRef);
+    return exactTaskIdMatch(p, notePath) || exactTaskIdMatch(p, noteStem);
   });
   if (!matching.length) {
     host.notice(t("没有找到关联当前任务的待审交接提案"));
@@ -219,7 +220,15 @@ export async function applyTaskHandoffProposals(plugin, notePath, line) {
   const importedBlocks = [];
   for (const p of matching) {
     const bodyLines = String(p.body || "").split(/\r?\n/).filter((l) => l.trim());
+    const hasConstraintLine = bodyLines.some((l) => /硬约束|约束|Constraints?/i.test(l));
+    const hasRejectedLine = bodyLines.some((l) => /已否定|避免|Rejected/i.test(l));
     for (const bl of bodyLines) importedBlocks.push(`${indent}${bl}`);
+    if (!hasConstraintLine && p.constraints?.length) {
+      for (const c of p.constraints) importedBlocks.push(`${indent}  - 🔒 硬约束：${c}`);
+    }
+    if (!hasRejectedLine && p.rejectedApproaches?.length) {
+      for (const r of p.rejectedApproaches) importedBlocks.push(`${indent}  - 🚫 已否定方案：${r}`);
+    }
   }
   if (!importedBlocks.length) return 0;
   await updateNote(plugin, notePath, (text) => {
