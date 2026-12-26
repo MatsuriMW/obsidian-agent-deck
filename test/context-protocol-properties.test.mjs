@@ -98,7 +98,7 @@ test("[fast-check] task_checkpoint CAS prevents silent overwrites, prefix collis
   );
 });
 
-test("[fast-check] context_brief honors random budget_chars bounds without crashing", () => {
+test("[fast-check] context_brief honors random budget_chars bounds without crashing", async () => {
   const { vault, indexDir, traceDir } = makeTempVault();
   try {
     const memDir = path.join(vault, "Agent Deck", "记忆");
@@ -109,7 +109,7 @@ test("[fast-check] context_brief honors random budget_chars bounds without crash
         "utf8",
       );
     }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 400, max: 12000 }), (budget) => {
         const res = assembleContextBrief(vault, {
           project: "agent-deck",
