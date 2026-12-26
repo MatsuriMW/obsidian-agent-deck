@@ -69,9 +69,15 @@ export default class AgentDeckPlugin extends Plugin {
     let { settings, needsSave } = normalizeLoadedSettings(data);
     this.settings = settings;
     if (migrateLegacyRemoteHostIds(this.settings).changed) needsSave = true;
-    if (hygieneProjectRegistry(this.settings).changed) needsSave = true;
     this.vaultPath = this.isMobile ? "" : vaultBasePath(this.app);
-    if (!this.isMobile) this.kernel.tracking.initLocalStateDb(data);
+    if (!this.isMobile) {
+      this.kernel.tracking.initLocalStateDb(data);
+      if (this.kernel.tracking._needsSharedSave) {
+        needsSave = true;
+        this.kernel.tracking._needsSharedSave = false;
+      }
+    }
+    if (hygieneProjectRegistry(this.settings).changed) needsSave = true;
     this.syncCustomAcpAgents();
     this.syncCustomTrackingAgents();
     this.settings.primaryAgents = (Array.isArray(this.settings.primaryAgents) ? this.settings.primaryAgents : []).filter((x) => AGENTS[x]).slice(0, 3);

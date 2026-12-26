@@ -36,6 +36,12 @@ const DREAM_RUNTIME_FIELDS = Object.freeze([
   "lastConsolidate",
 ]);
 
+const DREAM_SHARE_RUNTIME_FIELDS = Object.freeze([
+  "lastAttempt",
+  "lastSuccess",
+  "lastError",
+]);
+
 function isPlainObject(v) {
   return Boolean(v && typeof v === "object" && !Array.isArray(v));
 }
@@ -126,9 +132,11 @@ function extractLocalAndSharedSettings(settings = {}) {
       const entry = {};
       if (typeof cfg.path === "string" && cfg.path) entry.path = cfg.path;
       if (typeof cfg.cwd === "string" && cfg.cwd) entry.cwd = cfg.cwd;
+      if (Array.isArray(cfg.availableModels) && cfg.availableModels.length) entry.availableModels = cloneJson(cfg.availableModels);
       if (Object.keys(entry).length) delegateLocalPaths[agent] = entry;
       delete cfg.path;
       delete cfg.cwd;
+      delete cfg.availableModels;
     }
   }
   localConfigPatch.delegateLocalPaths = delegateLocalPaths;
@@ -141,11 +149,21 @@ function extractLocalAndSharedSettings(settings = {}) {
         delete sharedPayload.dream[f];
       }
     }
-    if (isPlainObject(sharedPayload.dream.share) && sharedPayload.dream.share.path !== undefined) {
-      if (typeof sharedPayload.dream.share.path === "string" && sharedPayload.dream.share.path) {
-        dreamLocal.sharePath = sharedPayload.dream.share.path;
+    if (isPlainObject(sharedPayload.dream.share)) {
+      if (sharedPayload.dream.share.path !== undefined) {
+        if (typeof sharedPayload.dream.share.path === "string" && sharedPayload.dream.share.path) {
+          dreamLocal.sharePath = sharedPayload.dream.share.path;
+        }
+        delete sharedPayload.dream.share.path;
       }
-      delete sharedPayload.dream.share.path;
+      const shareRuntime = {};
+      for (const f of DREAM_SHARE_RUNTIME_FIELDS) {
+        if (sharedPayload.dream.share[f] !== undefined) {
+          shareRuntime[f] = sharedPayload.dream.share[f];
+          delete sharedPayload.dream.share[f];
+        }
+      }
+      if (Object.keys(shareRuntime).length) dreamLocal.shareRuntime = shareRuntime;
     }
   }
   localConfigPatch.dreamLocal = dreamLocal;
@@ -203,6 +221,7 @@ function applyLocalConfigOverlay(settings, localValues = {}, sharedSidebar = nul
       const cfg = isPlainObject(delegate[agent]) ? delegate[agent] : (delegate[agent] = {});
       if (typeof entry.path === "string") cfg.path = entry.path;
       if (typeof entry.cwd === "string") cfg.cwd = entry.cwd;
+      if (Array.isArray(entry.availableModels)) cfg.availableModels = cloneJson(entry.availableModels);
     }
   }
   if (isPlainObject(localValues.dreamLocal)) {
@@ -214,6 +233,14 @@ function applyLocalConfigOverlay(settings, localValues = {}, sharedSidebar = nul
     if (typeof dl.sharePath === "string") {
       dream.share = isPlainObject(dream.share) ? dream.share : {};
       dream.share.path = dl.sharePath;
+    }
+    if (isPlainObject(dl.shareRuntime)) {
+      dream.share = isPlainObject(dream.share) ? dream.share : {};
+      for (const f of DREAM_SHARE_RUNTIME_FIELDS) {
+        if (Object.hasOwn(dl.shareRuntime, f) && dl.shareRuntime[f] !== undefined) {
+          dream.share[f] = cloneJson(dl.shareRuntime[f]);
+        }
+      }
     }
   }
 
@@ -294,6 +321,23 @@ function hasLegacyLocalPaths(rawData) {
   return false;
 }
 
+function hasLegacySplitKeys(rawData) {
+  if (!isPlainObject(rawData)) return false;
+  if (hasLegacyLocalPaths(rawData)) return true;
+  if (RUNTIME_STATE_KEYS.some((k) => Object.hasOwn(rawData, k) && rawData[k] !== undefined)) return true;
+  if (LOCAL_SCALAR_CONFIG_KEYS.some((k) => Object.hasOwn(rawData, k) && rawData[k] !== undefined)) return true;
+  if (isPlainObject(rawData.delegate)) {
+    for (const cfg of Object.values(rawData.delegate)) {
+      if (isPlainObject(cfg) && Array.isArray(cfg.availableModels)) return true;
+    }
+  }
+  if (isPlainObject(rawData.dream)) {
+    if (DREAM_RUNTIME_FIELDS.some((f) => Object.hasOwn(rawData.dream, f) && rawData.dream[f] !== undefined)) return true;
+    if (isPlainObject(rawData.dream.share) && DREAM_SHARE_RUNTIME_FIELDS.some((f) => Object.hasOwn(rawData.dream.share, f) && rawData.dream.share[f] !== undefined)) return true;
+  }
+  return false;
+}
+
 function writePreSplitBackup(dbPath, vaultKey, rawData) {
   if (!dbPath || !isPlainObject(rawData)) return "";
   try {
@@ -367,6 +411,7 @@ export function initLocalStateDb(plugin, rawData = null) {
     applyLocalConfigOverlay(host.settings, mergedLocal, sharedSidebarSnapshot);
   }
 
+  tracking._needsSharedSave = Boolean(rawData && hasLegacySplitKeys(rawData));
   tracking._lastSavedSharedJson = rawData && typeof rawData === "object" ? stableJson(rawData) : "";
   delegation.jobs = isPlainObject(host.settings.jobs) ? host.settings.jobs : (host.settings.jobs = {});
   return db;

@@ -36,6 +36,7 @@ test("settings stratification isolates local paths/runtime keys, writes pre-spli
       pollSeconds: 30,
       projectFolders: { "Agent Deck": "/Users/mac/claude/agent-deck" },
       workLog: { "2026_12_26": { task1: [[10, 20]] } },
+      doneCleanupAt: { "local-sid": 1700000000000 },
       menuBarAutoTitles: { s1: { title: "Mac Title" } },
       harnessesDetected: { version: 8, claude: true },
       cliTerminal: "ghostty",
@@ -43,11 +44,12 @@ test("settings stratification isolates local paths/runtime keys, writes pre-spli
       delegate: {
         target: "claude",
         claude: { model: "claude-opus-5-5", effort: "high", path: "/opt/homebrew/bin/claude", cwd: "/Users/mac/work" },
+        cursor: { model: "auto", availableModels: [{ id: "auto", label: "Auto" }] },
       },
       dream: {
         enabled: true,
         lastRun: 11111,
-        share: { enabled: true, path: "/Users/mac/shared-mem", intervalHours: 24 },
+        share: { enabled: true, path: "/Users/mac/shared-mem", intervalHours: 24, lastAttempt: 100, lastSuccess: 200, lastError: "boom" },
       },
       ui: {
         sidebarProjects: {
@@ -88,6 +90,7 @@ test("settings stratification isolates local paths/runtime keys, writes pre-spli
       // Pre-split recovery snapshot exists beside state.sqlite
       const backupFile = path.join(dir, "backups", `data-pre-split-${vaultStateKey(vaultPath)}.json`);
       assert.equal(fs.existsSync(backupFile), true, "one-time pre-split backup should be created");
+      assert.equal(macPlugin._needsSharedSave, true, "legacy rawData should trigger one-time shared flush");
 
       // First save strips local paths & runtime keys and writes sharedByName
       await savePluginSettings(macPlugin);
@@ -95,10 +98,24 @@ test("settings stratification isolates local paths/runtime keys, writes pre-spli
       assert.equal(Object.hasOwn(sharedDisk, "projectFolders"), false);
       assert.equal(Object.hasOwn(sharedDisk, "cliTerminal"), false);
       assert.equal(Object.hasOwn(sharedDisk, "customTrackingAgents"), false);
+      assert.equal(Object.hasOwn(sharedDisk, "doneCleanupAt"), false);
       assert.equal(Object.hasOwn(sharedDisk.delegate.claude, "path"), false);
       assert.equal(Object.hasOwn(sharedDisk.delegate.claude, "cwd"), false);
+      assert.equal(Object.hasOwn(sharedDisk.delegate.cursor, "availableModels"), false);
       assert.equal(Object.hasOwn(sharedDisk.dream, "lastRun"), false);
       assert.equal(Object.hasOwn(sharedDisk.dream.share, "path"), false);
+      assert.equal(Object.hasOwn(sharedDisk.dream.share, "lastAttempt"), false);
+      assert.equal(Object.hasOwn(sharedDisk.dream.share, "lastSuccess"), false);
+      assert.equal(Object.hasOwn(sharedDisk.dream.share, "lastError"), false);
+      // Reloading clean shared data.json with already-migrated SQLite does not re-trigger _needsSharedSave
+      const cleanReload = { vaultPath, _stateDbPath: macDbPath, settings: normalizeLoadedSettings(sharedDisk).settings, jobs: {} };
+      initLocalStateDb(cleanReload, sharedDisk);
+      assert.equal(cleanReload._needsSharedSave, false, "already-split data.json must not request shared rewrite");
+      assert.deepEqual(cleanReload.settings.doneCleanupAt, { "local-sid": 1700000000000 });
+      assert.deepEqual(cleanReload.settings.delegate.cursor.availableModels, [{ id: "auto", label: "Auto" }]);
+      assert.equal(cleanReload.settings.dream.share.lastAttempt, 100);
+      assert.equal(cleanReload.settings.dream.share.lastSuccess, 200);
+      assert.equal(cleanReload.settings.dream.share.lastError, "boom");
       for (const k of RUNTIME_STATE_KEYS) {
         assert.equal(Object.hasOwn(sharedDisk, k), false, `shared data.json must omit ${k}`);
       }
@@ -314,6 +331,15 @@ test("UsageStore writes per-device shards, merges legacy + peer shards on deskto
     mergeUsageDayRecords([dayA, mergeUsageDayRecords([dayB, dayC])]),
     "mergeUsageDayRecords must be associative",
   );
+
+  // Strict commutativity when two devices share the same sid with identical out but differing dir/cwd/title
+  const eqOutA = {
+    list: [{ sid: "s-tie", agent: "codex", dir: "RepoA", cwd: "/a/RepoA", app: "codex", title: "Alpha", text: "t1", out: 500, segs: [[1, 5]] }],
+  };
+  const eqOutB = {
+    list: [{ sid: "s-tie", agent: "codex", dir: "RepoB", cwd: "/b/RepoB", app: "codex", title: "Beta", text: "t1", out: 500, segs: [[1, 5]] }],
+  };
+  assert.deepEqual(mergeUsageDayRecords([eqOutA, eqOutB]), mergeUsageDayRecords([eqOutB, eqOutA]), "equal-out sessions must merge commutatively");
 
   // Desktop single-writer shard I/O + Mobile adapter.list merge
   await withTempDir(async (dir) => {

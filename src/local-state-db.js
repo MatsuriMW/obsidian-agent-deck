@@ -34,6 +34,7 @@ export const RUNTIME_STATE_KEYS = Object.freeze([
   "updateLatestVersion",
   "updateLatestUrl",
   "scheduleEnabledAt",
+  "doneCleanupAt",
 ]);
 
 export const LOCAL_CONFIG_KEYS = Object.freeze([

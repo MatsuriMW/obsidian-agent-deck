@@ -55,10 +55,22 @@ function normalizeSessionRow(s) {
   };
 }
 
+function sessionTieKey(x) {
+  return `${x?.cwd || ""}\0${x?.dir || ""}\0${x?.app || ""}\0${x?.title || ""}`;
+}
+
 function pickPreferredSession(a, b) {
   const aLocal = !a.remoteHost;
   const bLocal = !b.remoteHost;
-  const primary = aLocal && !bLocal ? a : bLocal && !aLocal ? b : ((Number(b.out) || 0) >= (Number(a.out) || 0) ? b : a);
+  const outA = Number(a.out) || 0;
+  const outB = Number(b.out) || 0;
+  const primary = aLocal && !bLocal
+    ? a
+    : bLocal && !aLocal
+      ? b
+      : outA !== outB
+        ? (outB > outA ? b : a)
+        : (sessionTieKey(b) > sessionTieKey(a) ? b : a);
   const secondary = primary === a ? b : a;
   const segs = normalizeSegList([...(a.segs || []), ...(b.segs || [])]);
   const titleA = String(a.title || "");
