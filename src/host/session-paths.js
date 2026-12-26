@@ -15,11 +15,11 @@ const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pypro
 const WORKTREE_CACHE_TTL_MS = 15_000;
 const WORKTREE_CACHE_MAX = 512;
 const EPHEMERAL_WORKTREE_RE = /\/(?:\.local\/state\/[^/]+|\.agent-deck)\/worktrees(?:\/|$)/i;
-const _worktreeRootCache = new Map();
+const _worktreeLinkCache = new Map();
 const _bareMirrorHintCache = new Map();
 
 export function clearWorktreeRootCache() {
-  _worktreeRootCache.clear();
+  _worktreeLinkCache.clear();
   _bareMirrorHintCache.clear();
 }
 
@@ -34,22 +34,90 @@ function isBareRootPath(p) {
   return /^\/\/[^/]+\/[^/]+\/?$/.test(s);
 }
 
-function cacheWorktreeRoot(key, value) {
-  if (_worktreeRootCache.size >= WORKTREE_CACHE_MAX) {
-    const oldest = _worktreeRootCache.keys().next().value;
-    if (oldest !== undefined) _worktreeRootCache.delete(oldest);
+function cacheMapEntry(map, key, value) {
+  if (map.size >= WORKTREE_CACHE_MAX) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
   }
-  _worktreeRootCache.set(key, { value, at: Date.now() });
+  map.set(key, { value, at: Date.now() });
   return value;
 }
 
-function cacheBareMirrorHint(key, value) {
-  if (_bareMirrorHintCache.size >= WORKTREE_CACHE_MAX) {
-    const oldest = _bareMirrorHintCache.keys().next().value;
-    if (oldest !== undefined) _bareMirrorHintCache.delete(oldest);
+function findGitDirLink(cwd, { homeDir = home() } = {}) {
+  if (/** @type {string} */ (process.platform) === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return null;
+  let raw = cleanCwdPrefix(cwd);
+  if (!raw || URI_SCHEME_RE.test(raw) || /^[a-z]:(?![\\/])/i.test(raw)) return null;
+  const isWinTarget = isWinPathTarget(raw);
+  if ((isWinTarget && process.platform !== "win32") || (!isWinTarget && process.platform === "win32")) return null;
+  if (isBareRootPath(raw)) return null;
+  if (isWinTarget) {
+    raw = (raw.includes("\\") && !raw.startsWith("//"))
+      ? path.win32.normalize(raw)
+      : normPath(path.win32.normalize(raw));
+  } else if (path.isAbsolute(raw)) {
+    raw = path.posix.normalize(raw);
+  } else {
+    return null;
   }
-  _bareMirrorHintCache.set(key, { value, at: Date.now() });
-  return value;
+  const clean = raw.replace(/[\\/]+$/, "");
+  if (isBareRootPath(clean)) return null;
+
+  const cacheKey = `${pathKey(clean)}|${homeDir ? pathKey(homeDir) : ""}`;
+  const cached = _worktreeLinkCache.get(cacheKey);
+  if (cached && (Date.now() - cached.at) < WORKTREE_CACHE_TTL_MS) return cached.value;
+
+  const dirnameOf = (p) => (isWinPathTarget(p) ? path.win32.dirname(p) : path.dirname(p));
+  const homeNorm = cleanCwdPrefix(homeDir).replace(/\\/g, "/").replace(/\/+$/, "");
+  const homeKey = homeNorm ? pathKey(homeNorm) : "";
+
+  let cur = clean;
+  for (let depth = 0; depth < 8 && cur && cur !== dirnameOf(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
+    const dotGit = path.join(cur, ".git");
+    let st;
+    try {
+      st = fs.statSync(dotGit, { throwIfNoEntry: false });
+    } catch {
+      st = null;
+    }
+    if (st?.isDirectory?.()) return cacheMapEntry(_worktreeLinkCache, cacheKey, null);
+    if (st?.isFile?.() && st.size <= 4096) {
+      let content = "";
+      try { content = fs.readFileSync(dotGit, "utf8"); } catch { return cacheMapEntry(_worktreeLinkCache, cacheKey, null); }
+      const m = /^gitdir:\s*(.+)$/im.exec(content);
+      if (!m?.[1]) return cacheMapEntry(_worktreeLinkCache, cacheKey, null);
+      const rawGitDir = m[1].trim();
+      const resolvedGitDir = (path.isAbsolute(rawGitDir) || isWinPathTarget(rawGitDir))
+        ? rawGitDir
+        : path.resolve(cur, rawGitDir);
+      const gitDirPosix = resolvedGitDir.replace(/\\/g, "/");
+      return cacheMapEntry(_worktreeLinkCache, cacheKey, { resolvedGitDir, gitDirPosix });
+    }
+    const parent = dirnameOf(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  return cacheMapEntry(_worktreeLinkCache, cacheKey, null);
+}
+
+function resolveWorktreeCommonDir(resolvedGitDir, gitDirPosix, { allowParentFallback = false } = {}) {
+  let commonGitDir = "";
+  const commonFile = path.join(resolvedGitDir, "commondir");
+  try {
+    const cst = fs.statSync(commonFile, { throwIfNoEntry: false });
+    if (cst?.isFile?.() && cst.size <= 4096) {
+      const relCommon = fs.readFileSync(commonFile, "utf8").trim();
+      if (relCommon) {
+        commonGitDir = (path.isAbsolute(relCommon) || isWinPathTarget(relCommon))
+          ? relCommon
+          : path.resolve(resolvedGitDir, relCommon);
+      }
+    }
+  } catch { /* fall through */ }
+  if (!commonGitDir && allowParentFallback) {
+    const parentMatch = /^(.*)\/worktrees(?:\/[^/]+)?\/?$/i.exec(gitDirPosix);
+    if (parentMatch?.[1]) commonGitDir = parentMatch[1];
+  }
+  return commonGitDir;
 }
 
 function parseMirrorRepoSlug(rawSlug) {
@@ -88,93 +156,29 @@ function parseGitRemoteRepoName(configText) {
 }
 
 function resolveBareMirrorWorktreeHint(cwd, { homeDir = home() } = {}) {
-  if (/** @type {string} */ (process.platform) === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return "";
-  let raw = cleanCwdPrefix(cwd);
-  if (!raw || URI_SCHEME_RE.test(raw) || /^[a-z]:(?![\\/])/i.test(raw)) return "";
-  const isWinTarget = isWinPathTarget(raw);
-  if ((isWinTarget && process.platform !== "win32") || (!isWinTarget && process.platform === "win32")) return "";
-  if (isBareRootPath(raw)) return "";
-  if (isWinTarget) {
-    raw = (raw.includes("\\") && !raw.startsWith("//"))
-      ? path.win32.normalize(raw)
-      : normPath(path.win32.normalize(raw));
-  } else if (path.isAbsolute(raw)) {
-    raw = path.posix.normalize(raw);
-  } else {
-    return "";
-  }
-  const clean = raw.replace(/[\\/]+$/, "");
-  if (isBareRootPath(clean)) return "";
+  const link = findGitDirLink(cwd, { homeDir });
+  if (!link) return "";
+  if (/\/modules\//i.test(link.gitDirPosix)) return "";
+  if (!/\/worktrees(?:\/|$)/i.test(link.gitDirPosix)) return "";
+  const commonGitDir = resolveWorktreeCommonDir(link.resolvedGitDir, link.gitDirPosix, { allowParentFallback: true });
+  if (!commonGitDir) return "";
+  const commonPosix = commonGitDir.replace(/\\/g, "/").replace(/\/+$/, "");
+  const commonBase = path.posix.basename(commonPosix);
+  if (!commonBase.toLowerCase().endsWith(".git") || commonBase.toLowerCase() === ".git") return "";
 
-  const cacheKey = `${pathKey(clean)}|${homeDir ? pathKey(homeDir) : ""}`;
+  const cacheKey = pathKey(commonPosix);
   const cached = _bareMirrorHintCache.get(cacheKey);
   if (cached && (Date.now() - cached.at) < WORKTREE_CACHE_TTL_MS) return cached.value;
 
-  const dirnameOf = (p) => (isWinPathTarget(p) ? path.win32.dirname(p) : path.dirname(p));
-  const homeNorm = cleanCwdPrefix(homeDir).replace(/\\/g, "/").replace(/\/+$/, "");
-  const homeKey = homeNorm ? pathKey(homeNorm) : "";
-
-  let cur = clean;
-  for (let depth = 0; depth < 8 && cur && cur !== dirnameOf(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
-    const dotGit = path.join(cur, ".git");
-    let st;
-    try {
-      st = fs.statSync(dotGit, { throwIfNoEntry: false });
-    } catch {
-      st = null;
+  const cfgFile = path.join(commonGitDir, "config");
+  try {
+    const cfgStat = fs.statSync(cfgFile, { throwIfNoEntry: false });
+    if (cfgStat?.isFile?.() && cfgStat.size <= 16384) {
+      const fromRemote = parseGitRemoteRepoName(fs.readFileSync(cfgFile, "utf8"));
+      if (fromRemote) return cacheMapEntry(_bareMirrorHintCache, cacheKey, fromRemote);
     }
-    if (st?.isDirectory?.()) return cacheBareMirrorHint(cacheKey, "");
-    if (st?.isFile?.() && st.size <= 4096) {
-      let content = "";
-      try { content = fs.readFileSync(dotGit, "utf8"); } catch { return cacheBareMirrorHint(cacheKey, ""); }
-      const m = /^gitdir:\s*(.+)$/im.exec(content);
-      if (!m?.[1]) return cacheBareMirrorHint(cacheKey, "");
-      const rawGitDir = m[1].trim();
-      const resolvedGitDir = (path.isAbsolute(rawGitDir) || isWinPathTarget(rawGitDir))
-        ? rawGitDir
-        : path.resolve(cur, rawGitDir);
-      const gitDirPosix = resolvedGitDir.replace(/\\/g, "/");
-      if (/\/modules\//i.test(gitDirPosix)) return cacheBareMirrorHint(cacheKey, "");
-      if (!/\/worktrees(?:\/|$)/i.test(gitDirPosix)) return cacheBareMirrorHint(cacheKey, "");
-
-      let commonGitDir = "";
-      const commonFile = path.join(resolvedGitDir, "commondir");
-      try {
-        const cst = fs.statSync(commonFile, { throwIfNoEntry: false });
-        if (cst?.isFile?.() && cst.size <= 4096) {
-          const relCommon = fs.readFileSync(commonFile, "utf8").trim();
-          if (relCommon) {
-            commonGitDir = (path.isAbsolute(relCommon) || isWinPathTarget(relCommon))
-              ? relCommon
-              : path.resolve(resolvedGitDir, relCommon);
-          }
-        }
-      } catch { /* fall through */ }
-      if (!commonGitDir) {
-        const parentMatch = /^(.*)\/worktrees(?:\/[^/]+)?\/?$/i.exec(gitDirPosix);
-        if (parentMatch?.[1]) commonGitDir = parentMatch[1];
-      }
-      if (!commonGitDir) return cacheBareMirrorHint(cacheKey, "");
-      const commonPosix = commonGitDir.replace(/\\/g, "/").replace(/\/+$/, "");
-      const commonBase = path.posix.basename(commonPosix);
-      if (!commonBase.toLowerCase().endsWith(".git") || commonBase.toLowerCase() === ".git") {
-        return cacheBareMirrorHint(cacheKey, "");
-      }
-      const cfgFile = path.join(commonGitDir, "config");
-      try {
-        const cfgStat = fs.statSync(cfgFile, { throwIfNoEntry: false });
-        if (cfgStat?.isFile?.() && cfgStat.size <= 16384) {
-          const fromRemote = parseGitRemoteRepoName(fs.readFileSync(cfgFile, "utf8"));
-          if (fromRemote) return cacheBareMirrorHint(cacheKey, fromRemote);
-        }
-      } catch { /* ignore unreadable config */ }
-      return cacheBareMirrorHint(cacheKey, parseMirrorRepoSlug(commonBase));
-    }
-    const parent = dirnameOf(cur);
-    if (!parent || parent === cur) break;
-    cur = parent;
-  }
-  return cacheBareMirrorHint(cacheKey, "");
+  } catch { /* ignore unreadable config */ }
+  return cacheMapEntry(_bareMirrorHintCache, cacheKey, parseMirrorRepoSlug(commonBase));
 }
 
 /** Repo hint for Cursor/Grok Build/Codex, bare-mirror, or ephemeral daemon worktree paths. */
@@ -196,30 +200,12 @@ export function extractWorktreeRepoHint(cwd) {
 
 /** Resolve a linked git worktree path back to its main repository root (never submodules). */
 export function resolveGitWorktreeMainRoot(cwd, { homeDir = home() } = {}) {
-  if (/** @type {string} */ (process.platform) === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return "";
-  let raw = cleanCwdPrefix(cwd);
-  if (!raw || URI_SCHEME_RE.test(raw) || /^[a-z]:(?![\\/])/i.test(raw)) return "";
-  const isWinTarget = isWinPathTarget(raw);
-  if ((isWinTarget && process.platform !== "win32") || (!isWinTarget && process.platform === "win32")) return "";
-  if (isBareRootPath(raw)) return "";
-  if (isWinTarget) {
-    raw = (raw.includes("\\") && !raw.startsWith("//"))
-      ? path.win32.normalize(raw)
-      : normPath(path.win32.normalize(raw));
-  } else if (path.isAbsolute(raw)) {
-    raw = path.posix.normalize(raw);
-  } else {
-    return "";
-  }
-  if (isBareRootPath(raw)) return "";
-  const clean = raw.replace(/[\\/]+$/, "");
-  if (isBareRootPath(clean)) return "";
+  const link = findGitDirLink(cwd, { homeDir });
+  if (!link) return "";
+  const { resolvedGitDir, gitDirPosix } = link;
+  if (/\/\.git\/modules(?:\/|$)/i.test(gitDirPosix)) return "";
+  if (/\/modules\//i.test(gitDirPosix) && !/\/worktrees(?:\/|$)/i.test(gitDirPosix)) return "";
 
-  const cacheKey = `${pathKey(clean)}|${homeDir ? pathKey(homeDir) : ""}`;
-  const cached = _worktreeRootCache.get(cacheKey);
-  if (cached && (Date.now() - cached.at) < WORKTREE_CACHE_TTL_MS) return cached.value;
-
-  const dirnameOf = (p) => (isWinPathTarget(p) ? path.win32.dirname(p) : path.dirname(p));
   const homeNorm = cleanCwdPrefix(homeDir).replace(/\\/g, "/").replace(/\/+$/, "");
   const homeKey = homeNorm ? pathKey(homeNorm) : "";
   const normalizeMainCandidate = (candidate) => {
@@ -235,57 +221,18 @@ export function resolveGitWorktreeMainRoot(cwd, { homeDir = home() } = {}) {
     return out;
   };
 
-  let cur = clean;
-  for (let depth = 0; depth < 8 && cur && cur !== dirnameOf(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
-    const dotGit = path.join(cur, ".git");
-    let st;
-    try {
-      st = fs.statSync(dotGit, { throwIfNoEntry: false });
-    } catch {
-      st = null;
-    }
-    if (st?.isDirectory?.()) return cacheWorktreeRoot(cacheKey, "");
-    if (st?.isFile?.() && st.size <= 4096) {
-      let content = "";
-      try { content = fs.readFileSync(dotGit, "utf8"); } catch { return cacheWorktreeRoot(cacheKey, ""); }
-      const m = /^gitdir:\s*(.+)$/im.exec(content);
-      if (!m?.[1]) return cacheWorktreeRoot(cacheKey, "");
-      const rawGitDir = m[1].trim();
-      const resolvedGitDir = (path.isAbsolute(rawGitDir) || isWinPathTarget(rawGitDir))
-        ? rawGitDir
-        : path.resolve(cur, rawGitDir);
-      const gitDirPosix = resolvedGitDir.replace(/\\/g, "/");
-      if (/\/\.git\/modules(?:\/|$)/i.test(gitDirPosix)) return cacheWorktreeRoot(cacheKey, "");
-      if (/\/modules\//i.test(gitDirPosix) && !/\/worktrees(?:\/|$)/i.test(gitDirPosix)) return cacheWorktreeRoot(cacheKey, "");
-      const directMatch = /^(.*)\/\.git\/worktrees(?:\/[^/]+)?\/?$/i.exec(gitDirPosix);
-      if (directMatch?.[1]) {
-        return cacheWorktreeRoot(cacheKey, normalizeMainCandidate(directMatch[1]));
+  const directMatch = /^(.*)\/\.git\/worktrees(?:\/[^/]+)?\/?$/i.exec(gitDirPosix);
+  if (directMatch?.[1]) return normalizeMainCandidate(directMatch[1]);
+  if (/\/worktrees(?:\/|$)/i.test(gitDirPosix)) {
+    const commonGitDir = resolveWorktreeCommonDir(resolvedGitDir, gitDirPosix);
+    if (commonGitDir) {
+      const commonPosix = commonGitDir.replace(/\\/g, "/").replace(/\/+$/, "");
+      if (path.posix.basename(commonPosix).toLowerCase() === ".git") {
+        return normalizeMainCandidate(path.posix.dirname(commonPosix));
       }
-      if (/\/worktrees(?:\/|$)/i.test(gitDirPosix)) {
-        const commonFile = path.join(resolvedGitDir, "commondir");
-        try {
-          const cst = fs.statSync(commonFile, { throwIfNoEntry: false });
-          if (cst?.isFile?.() && cst.size <= 4096) {
-            const relCommon = fs.readFileSync(commonFile, "utf8").trim();
-            if (relCommon) {
-              const commonGitDir = (path.isAbsolute(relCommon) || isWinPathTarget(relCommon))
-                ? relCommon
-                : path.resolve(resolvedGitDir, relCommon);
-              const commonPosix = commonGitDir.replace(/\\/g, "/").replace(/\/+$/, "");
-              if (path.posix.basename(commonPosix).toLowerCase() === ".git") {
-                return cacheWorktreeRoot(cacheKey, normalizeMainCandidate(path.posix.dirname(commonPosix)));
-              }
-            }
-          }
-        } catch { /* fall through */ }
-      }
-      return cacheWorktreeRoot(cacheKey, "");
     }
-    const parent = dirnameOf(cur);
-    if (!parent || parent === cur) break;
-    cur = parent;
   }
-  return cacheWorktreeRoot(cacheKey, "");
+  return "";
 }
 
 function cleanCwdPrefix(cwd) {
