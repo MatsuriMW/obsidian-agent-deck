@@ -112,3 +112,10 @@ Agent Deck 坚持 **口径诚实原则**：如果某个客户端的本地日志�
 
 1. 在 Obsidian 命令面板运行 **「导出脱敏诊断报告」**（会自动对路径、密钥与敏感信息脱敏）。
 2. 前往 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提交问题，附上你的操作系统、Obsidian 版本、涉及的客户端名称及诊断摘要。
+
+## 15. 多设备（公司 / 家用台式 / 笔记本）配合 Obsidian Sync 怎么用？
+
+Agent Deck 对多设备与 Obsidian Sync 做了分层隔离，可以放心同时同步笔记与插件配置：
+- **自动隔离本机路径与运行态**：`projectFolders`、`delegate.<agent>.path/cwd`、终端选择、自定义追踪源与 `autoLogState` / `workLog` / `jobs` 等全部存入本机独享的 `~/.agent-deck/state.sqlite`（首次拆离自动在 `~/.agent-deck/backups/` 留只读备份）；Vault 内 `data.json` 仅保留跨机共享的声明配置与路径无关的项目元数据（`ui.sidebarProjects.sharedByName`），并在外部同步变更后原地热重载。
+- **用量统计无冲突合并**：每台桌面端只写入自己的 `usage-devices/<deviceId>.json` 分片（兼容只读旧版 `usage.json`），Dashboard 与移动端自动合并多机数据，并按会话 ID 对本地记录与 SSH 远端追踪副本去重，避免双倍计费。
+- **日记与本地日志边界**：本机 AI 客户端原始聊天日志不跨机同步，未归档的完整回放与原会话续聊需在对应设备上查看（或开启 SSH 远端追踪跨机汇总）；后台自动清理仅处理本机已知会话，不提前剥离其他设备刚标 `DONE` 的缓冲锚点，写冲突回滚也会同步恢复 `autoLogSeen`。

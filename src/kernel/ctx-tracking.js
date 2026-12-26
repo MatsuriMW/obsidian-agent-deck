@@ -82,6 +82,12 @@ export function createTrackingContext(plugin, bus) {
     set _promptingCursorHooks(v) { plugin._promptingCursorHooks = v; },
     get _promptingTraeHooks() { return plugin._promptingTraeHooks; },
     set _promptingTraeHooks(v) { plugin._promptingTraeHooks = v; },
+    get _deviceId() { return plugin._deviceId; },
+    set _deviceId(v) { plugin._deviceId = v; },
+    get _lastSavedSharedJson() { return plugin._lastSavedSharedJson; },
+    set _lastSavedSharedJson(v) { plugin._lastSavedSharedJson = v; },
+    get _savingSharedSettings() { return plugin._savingSharedSettings; },
+    set _savingSharedSettings(v) { plugin._savingSharedSettings = v; },
   }, {
     initLocalStateDb: (data) => scanCoord.initLocalStateDb(plugin, data),
     isLocalTrackingEnabled: () => plugin._localTrackingEnabled !== false,

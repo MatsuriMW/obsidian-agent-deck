@@ -7,7 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeExcludedDirs } from "../core/memory-query-core.js";
 import { normalizeRelPath } from "./note-hygiene.js";
-import { normalizeFsPath, stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot } from "../infra/platform.js";
+import { agentDeckHomeDir, normalizeFsPath, stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot, vaultStateKey } from "../infra/platform.js";
+import { loadNodeSqlite } from "../infra/sqlite.js";
 
 export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];
@@ -144,32 +145,65 @@ function parsePluginConfigFile(filePath) {
   }
 }
 
+function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
+  const dbPath = String(stateDbPath || "").trim() || path.join(agentDeckHomeDir(), "state.sqlite");
+  if (!dbPath || !fs.existsSync(dbPath)) return null;
+  const sqlite = loadNodeSqlite();
+  if (!sqlite?.DatabaseSync) return null;
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 1000;");
+    const row = db.prepare("SELECT value_json FROM local_config WHERE vault_key = ? AND key = 'projectFolders'")
+      .get(vaultStateKey(vault));
+    if (!row?.value_json) return null;
+    const parsed = JSON.parse(row.value_json);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  } finally {
+    try { db?.close(); } catch { /* already closed */ }
+  }
+}
+
 // Supports `.outline-journal`, `.obsidian`, and plain Markdown folders (returns `{}`).
-export function readPluginConfig(vault, { configDir = "" } = {}) {
+export function readPluginConfig(vault, { configDir = "", stateDbPath = "", skipLocalOverlay = false } = {}) {
   const cleanVault = String(vault || "").trim();
   if (!cleanVault) return {};
+  let cfg = {};
   if (configDir) {
     const cleanDir = normalizeRelPath(configDir);
     if (cleanDir) {
       const target = path.join(cleanVault, cleanDir, ...PLUGIN_REL_PARTS, "data.json");
-      return parsePluginConfigFile(target) || {};
+      cfg = parsePluginConfigFile(target) || {};
+    }
+  } else {
+    const found = [];
+    for (const dirName of CONFIG_DIRS) {
+      const target = path.join(cleanVault, dirName, ...PLUGIN_REL_PARTS, "data.json");
+      try {
+        const st = fs.statSync(target);
+        if (st.isFile()) found.push({ target, mtimeMs: st.mtimeMs || 0 });
+      } catch { /* missing */ }
+    }
+    if (found.length) {
+      found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const item of found) {
+        const parsed = parsePluginConfigFile(item.target);
+        if (parsed) { cfg = parsed; break; }
+      }
     }
   }
-  const found = [];
-  for (const dirName of CONFIG_DIRS) {
-    const target = path.join(cleanVault, dirName, ...PLUGIN_REL_PARTS, "data.json");
-    try {
-      const st = fs.statSync(target);
-      if (st.isFile()) found.push({ target, mtimeMs: st.mtimeMs || 0 });
-    } catch { /* missing */ }
+  if (!skipLocalOverlay) {
+    const localFolders = readLocalProjectFolders(cleanVault, { stateDbPath });
+    if (localFolders) {
+      const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders)
+        ? cfg.projectFolders
+        : {};
+      cfg = { ...cfg, projectFolders: { ...sharedFolders, ...localFolders } };
+    }
   }
-  if (!found.length) return {};
-  found.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const item of found) {
-    const cfg = parsePluginConfigFile(item.target);
-    if (cfg) return cfg;
-  }
-  return {};
+  return cfg;
 }
 
 export function memoryDirOf(vault, opts = {}) {

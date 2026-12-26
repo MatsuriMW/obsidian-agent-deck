@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 // Vault paths always use slashes, including when the host runs on Windows.
@@ -834,6 +834,18 @@ export function sameFolder(a, b) {
     return Boolean(px && py && px === py);
   }
   return false;
+}
+
+/** Derive a deterministic 16-hex vault partition key (case-insensitive on Windows). */
+export function vaultStateKey(vaultPath = "", platform = process.platform) {
+  const raw = String(vaultPath || "").trim();
+  if (!raw) return "default";
+  const clean = stripWinPrefix(raw).trim();
+  if (!clean) return "default";
+  const resolved = platform === "win32"
+    ? path.win32.resolve(clean).toLowerCase()
+    : path.posix.resolve(posixCwd(), clean);
+  return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
 }
 
 /** Fast zero-allocation 128-bit string digest for in-memory change detection without retaining full JSON payloads. */

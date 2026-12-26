@@ -618,7 +618,14 @@ export class Delegator {
     if (this._saveT) return;
     this._saveT = setTimeout(() => { this._saveT = null; this.saveJobs(); }, 1500);
   }
-  saveJobs() { clearTimeout(this._saveT); this._saveT = null; resolveKernelContext(this.plugin).host.saveSettings(); }
+  saveJobs() {
+    clearTimeout(this._saveT);
+    this._saveT = null;
+    const ctx = resolveKernelContext(this.plugin);
+    if (typeof ctx.tracking?.saveJobs === "function") ctx.tracking.saveJobs();
+    else if (typeof ctx.tracking?.saveRuntimeState === "function") ctx.tracking.saveRuntimeState(["jobs"]);
+    else ctx.host.saveSettings();
+  }
   dispose() {
     clearTimeout(this._saveT);
     this._saveT = null;

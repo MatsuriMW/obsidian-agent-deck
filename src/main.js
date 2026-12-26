@@ -51,6 +51,7 @@ import { hygieneProjectRegistry } from "./project-folders.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
 import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin-commands.js";
+import { applyExternalSettingsChange } from "./plugin-persistence.js";
 
 setHostLanguageDetector(() => obsidianNs.getLanguage?.() || obsidianNs.moment?.locale?.() || "");
 
@@ -79,13 +80,13 @@ export default class AgentDeckPlugin extends Plugin {
     this.syncJournalCutoff();
     this._scannedDayCutoff = this.settings.dayCutoff;
     if (this._localTrackingEnabled) {
-      if (!data?.harnessesDetected) {
+      if (!this.settings.harnessesDetected) {
         applyHarnessDetection(this.settings, {
           mode: data?.agents ? "migrate" : "initial",
           detection: this.detectedHarnesses(),
         });
         needsSave = true;
-      } else if (!(Number(data.harnessesDetected.version) >= HARNESS_DETECTION_VERSION)) {
+      } else if (!(Number(this.settings.harnessesDetected.version) >= HARNESS_DETECTION_VERSION)) {
         // 探测规则升级过（比如补了某个 Agent 的探测）：按新规则重跑一次，
         // 否则用户会一直停在旧判定上，出现“明明装了却没出现/卸载了还在”的错觉。
         applyHarnessDetection(this.settings, { mode: "redetect", detection: this.detectedHarnesses() });
@@ -284,6 +285,14 @@ export default class AgentDeckPlugin extends Plugin {
         ));
       }
     });
+  }
+
+  async onExternalSettingsChange() {
+    try {
+      await applyExternalSettingsChange(this);
+    } catch (e) {
+      console.error("[agent-deck] external settings reload", e);
+    }
   }
 
   get usageCacheFile() {
