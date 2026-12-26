@@ -1117,4 +1117,32 @@ test("checkMemoryIdSingleSource blocks hardcoded /^m-[...]/ regex outside src/me
   }), []);
 });
 
+test("ESLint blocks direct .then/.catch/.finally chaining on optional calls", async () => {
+  const { ESLint } = await import("eslint");
+  const eslint = new ESLint({
+    cwd: ROOT_DIR,
+    overrideConfigFile: path.join(ROOT_DIR, "eslint.config.mjs"),
+  });
+  const lintText = async (code, relPath) => (
+    await eslint.lintText(code, { filePath: path.join(ROOT_DIR, relPath) })
+  ).flatMap((r) => r.messages);
+  for (const bad of [
+    "export const f = (a) => a?.b?.().catch(() => {});\n",
+    "export const f = (a) => a.b?.().then(() => {});\n",
+    "export const f = (a) => (a?.b?.()).catch(() => {});\n",
+    "export const f = (a) => a?.b().finally(() => {});\n",
+  ]) {
+    const msgs = await lintText(bad, "src/sample.js");
+    assert.ok(msgs.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("optional")), `expected error for: ${bad}`);
+  }
+  for (const ok of [
+    "export const f = (a) => Promise.resolve(a?.b?.()).catch(() => {});\n",
+    "export const f = (a) => a?.b?.()?.catch?.(() => {});\n",
+    "export const f = (fn) => fn().catch(() => {});\n",
+  ]) {
+    const msgs = await lintText(ok, "src/sample.js");
+    assert.equal(msgs.filter((m) => m.ruleId === "no-restricted-syntax").length, 0, `unexpected error for: ${ok}`);
+  }
+});
+
 }

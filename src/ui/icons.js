@@ -4,7 +4,7 @@ import { setIcon } from "obsidian";
 import { AGENT_IMAGES } from "../agent-assets.js";
 
 // Fallback glyphs (used only if an image asset is ever missing).
-export const AGENT_ICONS = {
+const AGENT_ICONS = {
   claude: "asterisk",
   codex: "square-terminal",
   workbuddy: "users",
@@ -25,7 +25,7 @@ export const AGENT_ICONS = {
   chatcut: "film",
 };
 
-export const STATE_ICONS = {
+const STATE_ICONS = {
   run: "loader-circle",
   starting: "hourglass",
   wait: "hand",

@@ -349,13 +349,6 @@ export function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
   return path.join(os.homedir(), ".agent-deck");
 }
 
-/**
- * Join sub-paths under the resolved Agent Deck home directory.
- */
-export function agentDeckPath(...segments) {
-  return path.join(agentDeckHomeDir(), ...segments);
-}
-
 const WIN_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 function defaultSleepSync(ms) {

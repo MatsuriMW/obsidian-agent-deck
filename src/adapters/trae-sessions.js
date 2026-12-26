@@ -17,14 +17,11 @@ import {
   hookScriptPreludeSrc,
   ingestHookEvent,
   isHookScriptUpToDate,
-  packHookState,
   readHooksJson,
   uninstallHookFiles,
-  unpackHookState,
   writeHooksJson,
 } from "./hook-session-core.js";
 
-export { packHookState as packTraeState, unpackHookState as unpackTraeState };
 
 export const TRAE_HOOK_MARKER = "agent-deck-trae-hook";
 export const TRAE_HOOK_VERSION = 2;

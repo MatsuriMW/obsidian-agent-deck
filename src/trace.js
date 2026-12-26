@@ -7,8 +7,8 @@ import { redactSecrets } from "./security.js";
 import { agentDeckHomeDir, isTestRuntime } from "./infra/platform.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 
-export const TRACE_SCHEMA_VERSION = 1;
-export const DEFAULT_TRACE_DIR = () => path.join(agentDeckHomeDir(), "traces");
+const TRACE_SCHEMA_VERSION = 1;
+const DEFAULT_TRACE_DIR = () => path.join(agentDeckHomeDir(), "traces");
 const MAX_FRAMES = 30;
 const MAX_SPANS = 32;
 let lastPrunedAt = 0;

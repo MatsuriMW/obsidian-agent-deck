@@ -3,7 +3,7 @@
 const P = (d, cls) =>
   `<path${cls ? ` class="${cls}"` : ""} d="${d}"${cls && cls.includes("draw") ? ' pathLength="1"' : ""}/>`;
 
-export const ICON = {
+const ICON = {
   todo: [
     "M10.1 2.182a10 10 0 0 1 3.8 0",
     "M17.609 3.721a10 10 0 0 1 2.69 2.7",

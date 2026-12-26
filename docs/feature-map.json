@@ -38,7 +38,7 @@
     {
       "id": "journal-autolog-sync",
       "title": "日记自动记录、写锁、乐观 CAS 与归档镜像",
-      "owners": ["src/autolog.js", "src/note-updates.js", "src/sync.js", "src/organize-journal.js"],
+      "owners": ["src/autolog.js", "src/note-updates.js", "src/sync.js", "src/organize-journal.js", "src/journal-core.js", "src/journal-ordering.js"],
       "cliEntry": null,
       "invariants": ["模型等待在写锁外执行", "IME 组字与内容漂移阻断写回", "保留手写正文与代码块"],
       "testSuites": ["test/autolog.test.mjs", "test/note-updates.test.mjs", "test/note-invariants-fuzz.test.mjs", "test/organize-journal.test.mjs", "test/journal-archive.test.mjs", "test/fast-check-properties.test.mjs"],
@@ -82,7 +82,7 @@
     {
       "id": "project-task-board",
       "title": "跨笔记项目任务看板与注意力刻度尺",
-      "owners": ["src/project-task-index.js", "src/project-task-model.js", "src/project-attention-model.js", "src/ui/project-board/project-task-board.js"],
+      "owners": ["src/project-task-index.js", "src/project-task-model.js", "src/project-attention-model.js", "src/ui/project-board/project-task-board.js", "src/host/session-paths.js"],
       "cliEntry": null,
       "invariants": ["private: true 笔记零写入零影子文件", "UI 子层 DAG 与 CSS 作用域 1:1 隔离"],
       "testSuites": ["test/project-task-board.test.mjs", "test/project-task-index.test.mjs", "test/project-task-model.test.mjs", "test/project-attention-model.test.mjs", "test/project-folders.test.mjs", "test/path-layer-properties.test.mjs"],
@@ -144,6 +144,17 @@
       "evalCoverage": false,
       "formalModel": null,
       "hostRuntimeVerify": "esbuild zero-Node differential test"
+    },
+    {
+      "id": "multi-device-obsidian-sync",
+      "title": "多设备与 Obsidian Sync 隔离（SQLite v2 配置分层与 CRDT 用量分片）",
+      "owners": ["src/plugin-persistence.js", "src/local-state-db.js", "src/usage-store.js", "src/context-core/config.js"],
+      "cliEntry": null,
+      "invariants": ["本机路径与运行态仅存 state.sqlite（临时库跳过全局库）", "usage-devices/<deviceId>.json 单写且 mergeUsageDayRecords 满足交换/结合/幂等律"],
+      "testSuites": ["test/multi-device-sync.test.mjs", "test/local-state-db.test.mjs", "test/usage-cache.test.mjs", "test/fast-check-properties.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "manual macOS Obsidian live reload + Windows CI"
     }
   ]
 }

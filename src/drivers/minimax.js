@@ -11,7 +11,7 @@ import { createAcpDriver, createSqliteDriver } from "./driver-contract.js";
 
 const caps = getAgentCapability("minimax");
 
-export function resolveMinimaxHome(homeDir = os.homedir(), env = process.env) {
+function resolveMinimaxHome(homeDir = os.homedir(), env = process.env) {
   if (env.MINIMAX_DATA_DIR) return expandHome(env.MINIMAX_DATA_DIR, homeDir);
   if (env.MAVIS_DATA_DIR) return expandHome(env.MAVIS_DATA_DIR, homeDir);
   const def = path.join(homeDir, ".minimax");

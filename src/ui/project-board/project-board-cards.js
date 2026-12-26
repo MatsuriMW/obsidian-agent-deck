@@ -455,7 +455,7 @@ function renderTechDetails(card, task, altitude) {
   }
 }
 
-export function syncCardRecords(card, task, {
+function syncCardRecords(card, task, {
   isOpen = false,
   inPlaceExpanded = false,
   stepDesc = false,
@@ -501,7 +501,7 @@ export function syncCardRecords(card, task, {
 }
 
 /** Build a complete render signature so unchanged cards skip DOM rebuilds safely. */
-export function cardRenderSignature(task, ctx = {}) {
+function cardRenderSignature(task, ctx = {}) {
   const p = ctx.profile || {};
   const cm = ctx.cardMeta || {};
   return JSON.stringify([

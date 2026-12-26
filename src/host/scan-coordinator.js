@@ -78,7 +78,7 @@ export function setLocalTrackingEnabled(plugin, enabled) {
         if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).tracking.isLocalTrackingEnabled()) return;
         refreshAgentWatchers(plugin);
         resolveKernelContext(plugin).tracking.scheduleScan();
-        if (resolveKernelContext(plugin).host.settings?.showMenuBar !== false) resolveKernelContext(plugin).ui.menubar?.start?.().catch(() => {});
+        if (resolveKernelContext(plugin).host.settings?.showMenuBar !== false) Promise.resolve(resolveKernelContext(plugin).ui.menubar?.start?.()).catch(() => {});
         return resolveKernelContext(plugin).tracking.scanNow(false);
       })
       .catch(() => {});
@@ -360,7 +360,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     resolveKernelContext(plugin).tracking.store.prune();
     resolveKernelContext(plugin).delegation.delegator.resolveHandoffs(resolveKernelContext(plugin).tracking.usage);
     resolveKernelContext(plugin).delegation.delegator.retryBackgroundResults?.();
-    resolveKernelContext(plugin).delegation.syncWorkbenchWaves?.().catch((e) => console.error("[agent-deck] wave sync", e));
+    Promise.resolve(resolveKernelContext(plugin).delegation.syncWorkbenchWaves?.()).catch((e) => console.error("[agent-deck] wave sync", e));
     if (resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.()) {
       if (forceFullSqliteSave) {
         trackingUsage._sqliteCacheKey = "";
@@ -373,7 +373,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     } else {
       resolveKernelContext(plugin).tracking.usage.maybeSaveCache(resolveKernelContext(plugin).tracking.usageCacheFile);
     }
-    const externalChanged = await resolveKernelContext(plugin).tracking.refreshExternalState?.().catch(() => {});
+    const externalChanged = await Promise.resolve(resolveKernelContext(plugin).tracking.refreshExternalState?.()).catch(() => {});
     const nowMs = Date.now();
     let hasRunningSessionOrJob = false;
     for (const job of Object.values(resolveKernelContext(plugin).delegation?.jobs || {})) {
@@ -414,9 +414,9 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (!scoped) {
       const customIds = (resolveKernelContext(plugin).host.settings?.customTrackingAgents || []).map((x) => x?.id).filter(Boolean);
       refreshAgentWatchers(plugin, { agents: ["cursor", "trae", ...customIds], onlyMissing: true });
-      resolveKernelContext(plugin).tracking.maybePromptCursorHooks?.().catch(() => {});
-      resolveKernelContext(plugin).tracking.maybePromptTraeHooks?.().catch(() => {});
-      if (!agent) resolveKernelContext(plugin).tracking.maybePromptHistoryScopes?.().catch((e) => console.warn("[agent-deck] history prompt:", e?.message || e));
+      Promise.resolve(resolveKernelContext(plugin).tracking.maybePromptCursorHooks?.()).catch(() => {});
+      Promise.resolve(resolveKernelContext(plugin).tracking.maybePromptTraeHooks?.()).catch(() => {});
+      if (!agent) Promise.resolve(resolveKernelContext(plugin).tracking.maybePromptHistoryScopes?.()).catch((e) => console.warn("[agent-deck] history prompt:", e?.message || e));
     }
     const result = { files: resolveKernelContext(plugin).tracking.usage.files.size, days: touched.size };
     _scanCtx.bus?.emit(KERNEL_EVENTS.SCAN_COMPLETED, { ...result, agent: agent || "", manual: Boolean(manual) });
@@ -570,7 +570,7 @@ export function recoverJobs(plugin) {
       resolveKernelContext(plugin).tracking.saveJobs();
     }
   }
-  resolveKernelContext(plugin).delegation.syncWorkbenchWaves?.().catch((e) => console.error("[agent-deck] wave recover", e));
+  Promise.resolve(resolveKernelContext(plugin).delegation.syncWorkbenchWaves?.()).catch((e) => console.error("[agent-deck] wave recover", e));
   resolveKernelContext(plugin).ui.refreshUI();
 }
 

@@ -1,6 +1,6 @@
 # 设计语言与 UI 规范
 
-> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/styles/`、`src/ui/`（共享原语与 13 界面子目录）、`src/core/ui-reactive.js`、`src/host/host-bridge.js`
+> 基线：**v1.28.0**（2026-12-27）｜ 管辖模块：`src/styles/`、`src/ui/`（共享原语与 13 界面子目录）、`src/core/ui-reactive.js`、`src/host/host-bridge.js`
 
 ## 1. 样式分层架构（`src/styles/` → `styles.css`）
 

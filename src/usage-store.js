@@ -26,6 +26,23 @@ function normalizeSegList(segs = []) {
   return unionSegs(valid);
 }
 
+function subtractSegs(all, covered) {
+  if (!all.length || !covered.length) return all;
+  const res = [];
+  for (const [origStart, origEnd] of all) {
+    let cur = origStart;
+    for (const [cStart, cEnd] of covered) {
+      if (cEnd <= cur) continue;
+      if (cStart >= origEnd) break;
+      if (cStart > cur) res.push([cur, Math.min(origEnd, cStart)]);
+      cur = Math.max(cur, cEnd);
+      if (cur >= origEnd) break;
+    }
+    if (cur < origEnd) res.push([cur, origEnd]);
+  }
+  return res;
+}
+
 function pickTieText(a, b) {
   if (a.length !== b.length) return b.length > a.length ? b : a;
   return b > a ? b : a;
@@ -58,59 +75,48 @@ function normalizeSessionRow(s) {
 function sessionTieKey(x) {
   const assigned = x?.assignedProject ? `${x.assignedProject.root || ""}\0${x.assignedProject.name || ""}` : "";
   const todo = x?.todo == null ? "" : (typeof x.todo === "string" ? x.todo : JSON.stringify(x.todo));
-  return `${x?.cwd || ""}\0${x?.dir || ""}\0${x?.app || ""}\0${x?.title || ""}\0${assigned}\0${todo}`;
+  return `${x?.agent || ""}\0${x?.remoteHost || ""}\0${x?.cwd || ""}\0${x?.dir || ""}\0${x?.app || ""}\0${x?.title || ""}\0${assigned}\0${todo}`;
 }
 
-function pickPreferredSession(a, b) {
+function pickPreferredSession(rawA, rawB) {
+  const a = normalizeSessionRow(rawA);
+  const b = normalizeSessionRow(rawB);
   const aLocal = !a.remoteHost;
   const bLocal = !b.remoteHost;
-  const outA = Number(a.out) || 0;
-  const outB = Number(b.out) || 0;
   const primary = aLocal && !bLocal
     ? a
     : bLocal && !aLocal
       ? b
-      : outA !== outB
-        ? (outB > outA ? b : a)
-        : (sessionTieKey(b) > sessionTieKey(a) ? b : a);
-  const secondary = primary === a ? b : a;
-  const segs = normalizeSegList([...(a.segs || []), ...(b.segs || [])]);
-  const titleA = String(a.title || "");
-  const titleB = String(b.title || "");
-  const textA = String(a.text || "");
-  const textB = String(b.text || "");
-  const remoteHost = aLocal || bLocal ? "" : String(primary.remoteHost || secondary.remoteHost || "");
-  const merged = {
-    sid: primary.sid || secondary.sid,
-    agent: primary.agent || secondary.agent,
-    dir: primary.dir || secondary.dir || "",
-    cwd: primary.cwd || secondary.cwd || "",
-    app: primary.app || secondary.app || "",
+      : (sessionTieKey(b) > sessionTieKey(a) ? b : a);
+  const segs = normalizeSegList([...a.segs, ...b.segs]);
+  const remoteHost = aLocal || bLocal ? "" : primary.remoteHost;
+  return {
+    sid: primary.sid,
+    agent: primary.agent,
+    dir: primary.dir,
+    cwd: primary.cwd,
+    app: primary.app,
     ...(remoteHost ? { remoteHost } : {}),
-    ...(primary.assignedProject || secondary.assignedProject ? { assignedProject: primary.assignedProject || secondary.assignedProject } : {}),
+    ...(primary.assignedProject ? { assignedProject: primary.assignedProject } : {}),
     ...(a.childExecution && b.childExecution ? { childExecution: true } : {}),
-    title: primary.title && (primary === a ? aLocal : bLocal) && !((primary === a ? bLocal : aLocal))
-      ? primary.title
-      : pickTieText(titleA, titleB),
-    text: pickTieText(textA, textB),
+    title: primary.title,
+    text: pickTieText(a.text, b.text),
     min: sumSegs(segs),
-    out: Math.max(Number(a.out) || 0, Number(b.out) || 0),
-    fresh: Math.max(Number(a.fresh) || 0, Number(b.fresh) || 0),
-    cached: Math.max(Number(a.cached) || 0, Number(b.cached) || 0),
-    turns: Math.max(Number(a.turns) || 0, Number(b.turns) || 0),
-    todo: primary.todo || secondary.todo || null,
+    out: Math.max(a.out, b.out),
+    fresh: Math.max(a.fresh, b.fresh),
+    cached: Math.max(a.cached, b.cached),
+    turns: Math.max(a.turns, b.turns),
+    todo: primary.todo,
     segs,
   };
-  return merged;
 }
 
 /**
- * Pure commutative, associative, idempotent join for homogeneous list-bearing per-day usage snapshots
- * across devices (also accepts listless-only snapshots). Deduplicates sessions by `sid` (preferring
- * local records over SSH remote copies) so overlapping SSH tracking never double-counts tokens or
- * active time. `UsageStore._recomputeDays` always merges the full flat bucket in one call so any
- * legacy listless baseline is preserved without relying on nested pairwise calls; for overlapping
- * project names, list-derived entries take precedence over listless summaries to avoid double-counting.
+ * Pure commutative, associative, idempotent semilattice join for per-day usage snapshots across
+ * devices (including mixed legacy listless summaries and list-bearing shards). Preserves unattributed
+ * `out`/`fresh`/`cached` residuals without adding internal persisted fields, deduplicates sessions by
+ * `sid` (preferring local records over SSH remote copies), and gives list-derived project rows
+ * precedence over overlapping listless project summaries to prevent double-counting.
  */
 export function mergeUsageDayRecords(records = []) {
   const valid = (Array.isArray(records) ? records : []).filter((r) => r && typeof r === "object");
@@ -118,13 +124,12 @@ export function mergeUsageDayRecords(records = []) {
   if (valid.length === 1) return valid[0];
 
   const bySid = new Map();
-  const listlessSegs = [];
-  let listlessOut = 0;
-  let listlessFresh = 0;
-  let listlessCached = 0;
-  let listlessCalls = 0;
-  let listlessPrompts = 0;
-  let hasList = false;
+  const residualSegs = [];
+  let residualOut = 0;
+  let residualFresh = 0;
+  let residualCached = 0;
+  let residualCalls = 0;
+  let residualPrompts = 0;
   let imported = false;
   const byMeta = new Map();
   const modelsMax = {};
@@ -136,59 +141,94 @@ export function mergeUsageDayRecords(records = []) {
       if (!model) continue;
       modelsMax[model] = Math.max(modelsMax[model] || 0, Number(val) || 0);
     }
+
+    const list = Array.isArray(rec.list) ? rec.list : [];
+    let recListOut = 0;
+    let recListFresh = 0;
+    let recListCached = 0;
+    const recListSegs = [];
+    const recListProjNames = new Set();
+    const recAgentList = new Map();
+    for (const s of list) {
+      if (!s || typeof s !== "object" || !s.sid) continue;
+      const norm = normalizeSessionRow(s);
+      recListOut += norm.out;
+      recListFresh += norm.fresh;
+      recListCached += norm.cached;
+      if (norm.segs.length) recListSegs.push(...norm.segs);
+      const pName = norm.dir || s.proj || norm.cwd || "";
+      if (pName) recListProjNames.add(pName);
+      const ag = norm.agent || "unknown";
+      let al = recAgentList.get(ag);
+      if (!al) {
+        al = { out: 0, fresh: 0, cached: 0, segs: [] };
+        recAgentList.set(ag, al);
+      }
+      al.out += norm.out;
+      al.fresh += norm.fresh;
+      al.cached += norm.cached;
+      if (norm.segs.length) al.segs.push(...norm.segs);
+      const prev = bySid.get(norm.sid);
+      bySid.set(norm.sid, prev ? pickPreferredSession(prev, norm) : norm);
+    }
+
+    residualOut = Math.max(residualOut, Math.max(0, (Number(rec.out) || 0) - recListOut));
+    residualFresh = Math.max(residualFresh, Math.max(0, (Number(rec.fresh) || 0) - recListFresh));
+    residualCached = Math.max(residualCached, Math.max(0, (Number(rec.cached) || 0) - recListCached));
+    const recSegsRes = subtractSegs(normalizeSegList(rec.segs || []), normalizeSegList(recListSegs));
+    if (recSegsRes.length) residualSegs.push(...recSegsRes);
+    for (const [proj, pInfo] of Object.entries(rec.proj || {})) {
+      if (!proj || !pInfo || typeof pInfo !== "object" || recListProjNames.has(proj)) continue;
+      const cur = (listlessProj[proj] ||= { min: 0, out: 0, ...(pInfo.cwd ? { cwd: pInfo.cwd } : {}), agents: {} });
+      cur.min = Math.max(cur.min, Number(pInfo.min) || 0);
+      cur.out = Math.max(cur.out, Number(pInfo.out) || 0);
+      for (const [ag, m] of Object.entries(pInfo.agents || {})) {
+        cur.agents[ag] = Math.max(cur.agents[ag] || 0, Number(m) || 0);
+      }
+    }
+
+    let recByCalls = 0;
+    let recByPrompts = 0;
     for (const [agent, info] of Object.entries(rec.by || {})) {
       if (!agent || !info || typeof info !== "object") continue;
+      const cCalls = Number(info.calls) || 0;
+      const cPrompts = Number(info.prompts) || 0;
+      recByCalls += cCalls;
+      recByPrompts += cPrompts;
+      const al = recAgentList.get(agent) || { out: 0, fresh: 0, cached: 0, segs: [] };
+      const rOut = Math.max(0, (Number(info.out) || 0) - al.out);
+      const rFresh = Math.max(0, (Number(info.fresh) || 0) - al.fresh);
+      const rCached = Math.max(0, (Number(info.cached) || 0) - al.cached);
+      const rSegs = subtractSegs(normalizeSegList(info.segs || []), normalizeSegList(al.segs));
+      const modelEntries = Object.entries(info.models || {}).filter(([m]) => Boolean(m));
+      if (!rOut && !rFresh && !rCached && !rSegs.length && !cCalls && !cPrompts && !modelEntries.length) continue;
       let agg = byMeta.get(agent);
       if (!agg) {
-        agg = { calls: 0, prompts: 0, models: {}, segs: [], out: 0, fresh: 0, cached: 0 };
+        agg = { resOut: 0, resFresh: 0, resCached: 0, resSegs: [], calls: 0, prompts: 0, models: {} };
         byMeta.set(agent, agg);
       }
-      agg.calls = Math.max(agg.calls, Number(info.calls) || 0);
-      agg.prompts = Math.max(agg.prompts, Number(info.prompts) || 0);
-      agg.out = Math.max(agg.out, Number(info.out) || 0);
-      agg.fresh = Math.max(agg.fresh, Number(info.fresh) || 0);
-      agg.cached = Math.max(agg.cached, Number(info.cached) || 0);
-      if (Array.isArray(info.segs) && info.segs.length) agg.segs.push(...info.segs);
-      for (const [m, v] of Object.entries(info.models || {})) {
-        if (!m) continue;
+      agg.calls = Math.max(agg.calls, cCalls);
+      agg.prompts = Math.max(agg.prompts, cPrompts);
+      agg.resOut = Math.max(agg.resOut, rOut);
+      agg.resFresh = Math.max(agg.resFresh, rFresh);
+      agg.resCached = Math.max(agg.resCached, rCached);
+      if (rSegs.length) agg.resSegs.push(...rSegs);
+      for (const [m, v] of modelEntries) {
         agg.models[m] = Math.max(agg.models[m] || 0, Number(v) || 0);
       }
     }
-    const list = Array.isArray(rec.list) ? rec.list : [];
-    if (list.length) {
-      hasList = true;
-      for (const s of list) {
-        if (!s || typeof s !== "object" || !s.sid) continue;
-        const prev = bySid.get(s.sid);
-        bySid.set(s.sid, prev ? pickPreferredSession(prev, s) : normalizeSessionRow(s));
-      }
-    } else {
-      if (Array.isArray(rec.segs) && rec.segs.length) listlessSegs.push(...rec.segs);
-      listlessOut = Math.max(listlessOut, Number(rec.out) || 0);
-      listlessFresh = Math.max(listlessFresh, Number(rec.fresh) || 0);
-      listlessCached = Math.max(listlessCached, Number(rec.cached) || 0);
-      listlessCalls = Math.max(listlessCalls, Number(rec.calls) || 0);
-      listlessPrompts = Math.max(listlessPrompts, Number(rec.prompts) || 0);
-      for (const [proj, pInfo] of Object.entries(rec.proj || {})) {
-        if (!proj || !pInfo || typeof pInfo !== "object") continue;
-        const cur = (listlessProj[proj] ||= { min: 0, out: 0, ...(pInfo.cwd ? { cwd: pInfo.cwd } : {}), agents: {} });
-        cur.min = Math.max(cur.min, Number(pInfo.min) || 0);
-        cur.out = Math.max(cur.out, Number(pInfo.out) || 0);
-        for (const [ag, m] of Object.entries(pInfo.agents || {})) {
-          cur.agents[ag] = Math.max(cur.agents[ag] || 0, Number(m) || 0);
-        }
-      }
-    }
+    residualCalls = Math.max(residualCalls, Math.max(0, (Number(rec.calls) || 0) - recByCalls));
+    residualPrompts = Math.max(residualPrompts, Math.max(0, (Number(rec.prompts) || 0) - recByPrompts));
   }
 
   const list = [...bySid.values()].sort((a, b) => String(a.sid).localeCompare(String(b.sid)));
-  const allSegs = [...listlessSegs];
+  const allSegs = [...residualSegs];
   const by = {};
   const proj = Object.create(null);
   let totalAgent = 0;
-  let totalOut = listlessOut;
-  let totalFresh = listlessFresh;
-  let totalCached = listlessCached;
+  let totalOut = residualOut;
+  let totalFresh = residualFresh;
+  let totalCached = residualCached;
 
   for (const s of list) {
     allSegs.push(...(s.segs || []));
@@ -215,11 +255,17 @@ export function mergeUsageDayRecords(records = []) {
   }
 
   for (const [ag, meta] of byMeta) {
-    const g = (by[ag] ||= { wall: 0, agent: 0, out: meta.out, fresh: meta.fresh, cached: meta.cached, segs: meta.segs, calls: 0, prompts: 0, models: {}, sessions: 0 });
+    const g = (by[ag] ||= { wall: 0, agent: 0, out: 0, fresh: 0, cached: 0, segs: [], calls: 0, prompts: 0, models: {}, sessions: 0 });
+    g.out += meta.resOut;
+    g.fresh += meta.resFresh;
+    g.cached += meta.resCached;
+    if (meta.resSegs.length) {
+      g.segs.push(...meta.resSegs);
+      allSegs.push(...meta.resSegs);
+    }
     g.calls = meta.calls;
     g.prompts = meta.prompts;
     g.models = { ...meta.models };
-    if (!hasList && meta.segs.length) allSegs.push(...meta.segs);
   }
   for (const g of Object.values(by)) {
     g.segs = normalizeSegList(g.segs);
@@ -241,8 +287,8 @@ export function mergeUsageDayRecords(records = []) {
     wall,
     agent: Math.round(totalAgent || wall),
     sessions: list.length || Math.max(...valid.map((r) => Number(r.sessions) || 0), 0),
-    prompts: Math.max(promptsFromBy, listlessPrompts),
-    calls: Math.max(callsFromBy, listlessCalls),
+    prompts: promptsFromBy + residualPrompts,
+    calls: callsFromBy + residualCalls,
     out,
     fresh,
     cached,

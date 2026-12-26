@@ -207,7 +207,7 @@ export function mountAltitudeControl({
 /**
  * Derive chronological timeline steps from genuine task records or excerpt.
  */
-export function buildTimelineSteps(task) {
+function buildTimelineSteps(task) {
   if (!task) return [];
   const rawLines = Array.isArray(task.recordLines) ? task.recordLines : [];
   const nonClock = rawLines.filter((line) => !/^\s*⏱/u.test(String(line || "")));

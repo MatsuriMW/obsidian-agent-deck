@@ -250,7 +250,7 @@ export function stripBlockId(s) {
   return String(s || "").replace(BLOCK_ID_RE, "").trimEnd();
 }
 
-export const PIN_MARKER = "<!-- ad-pin -->";
+const PIN_MARKER = "<!-- ad-pin -->";
 export const PIN_MARKER_RE = /(?:^|[ \t]+)<!--\s*ad-pin\s*-->/i;
 export const PIN_MARKER_STRIP_RE = /[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi;
 export function hasPinMarker(line) { return PIN_MARKER_RE.test(String(line || "")); }

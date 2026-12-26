@@ -61,7 +61,7 @@ export function normalizeHookFsPath(raw) {
   return normalizeFsPath(raw, { uncStyle: "native" });
 }
 
-export const HOOK_SCRIPT_HELPERS_SRC = `const MAX_OUTPUT = 65536;
+const HOOK_SCRIPT_HELPERS_SRC = `const MAX_OUTPUT = 65536;
 const MAX_INPUT = 16384;
 
 function normHookFsPath(raw) {

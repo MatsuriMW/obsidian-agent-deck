@@ -126,7 +126,7 @@ export class SessionTitleManager {
           ctx.ui.menubar?.update?.(true);
           ctx.ui.refreshUI?.();
           ctx.tracking?.notifySpiral?.();
-          ctx.journal?.journalSync?.run?.().catch(() => {});
+          Promise.resolve(ctx.journal?.journalSync?.run?.()).catch(() => {});
         } catch (e) {
           const msg = String(e?.message || e);
           if (QUOTA_ERROR_RE.test(msg)) {

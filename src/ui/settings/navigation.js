@@ -93,7 +93,7 @@ export function renderSettingsToc(tab, tocHost, sticky, scrollRoot) {
   }
 }
 
-export function buildDelegateSummaryPills(p, agent) {
+function buildDelegateSummaryPills(p, agent) {
   const ctx = resolveKernelContext(p);
   const d = ctx.host?.settings?.delegate || p?.settings?.delegate || {};
   const cfg = d[agent] || {};

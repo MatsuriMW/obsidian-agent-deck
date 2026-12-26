@@ -365,7 +365,7 @@ export function buildSessionBtwList(plugin, session, { settledOnly = false, sinc
   return out.sort((a, b) => (a.at - b.at) || a.src.localeCompare(b.src));
 }
 
-export function formatBtwFeedMarkdown(items = []) {
+function formatBtwFeedMarkdown(items = []) {
   const rows = (items || []).map((x) => ({
     agent: x.agent || "",
     client: x.client || clientPrefixOf(x.agent),

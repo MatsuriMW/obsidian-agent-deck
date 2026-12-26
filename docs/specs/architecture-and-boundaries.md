@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.27.3**（2026-12-21）｜ 模块索引与 `src/` 双向同步，由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)（`npm run lint:arch`）自动校验。
+> 基线：**v1.28.0**（2026-12-27）｜ 模块索引与 `src/` 双向同步，由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)（`npm run lint:arch`）自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -27,19 +27,23 @@
 │   ├── native/                    # Linux treeland helper
 │   └── *.js, menubar.swift        # 领域/控制器模块与合成 Swift
 ├── scripts/
+│   ├── bench-jsonl-search.mjs     # JSONL/FTS 基准七问
 │   ├── build-native.mjs           # Linux helper 构建
+│   ├── check-dead-ratchet.mjs     # knip 死导出棘轮（knip-baseline.json）
 │   ├── check-deploy.mjs           # 发布与版本门禁
 │   ├── check-staged-assets.mjs    # 大资产门禁
 │   ├── esbuild-mobile-shims.mjs   # 移动端伴生零 Node 垫片
 │   ├── eval-context.mjs           # Context 离线评测
 │   ├── install.mjs                # Vault 安装脚本
-│   ├── lint-arch.mjs              # AST 架构门禁
+│   ├── lint-arch.mjs              # AST 架构与全文档链接门禁
 │   ├── lint-design.mjs            # 样式门禁
 │   ├── run-tests.mjs              # 统一单测入口
 │   ├── sync-menubar-swift.mjs     # 合并 Swift 分片
+│   ├── verify-loop.mjs            # 差异路由验证闭环
+│   ├── verify-models.mjs          # TLA+ 离线 BFS 模型检查
 │   ├── memory-query.mjs           # CLI 产物（MEMORY_QUERY_ASSET_VERSION = 31）
 │   └── memory-mcp.mjs             # MCP 产物（MEMORY_MCP_ASSET_VERSION = 30）
-├── test/                          # Node 原生单测、属性/形式化证明与协议锁（85 套）
+├── test/                          # Node 原生单测、属性/形式化证明与协议锁（93 套）
 ├── .github/workflows/ci.yml       # 双端 CI（macOS / Windows）
 ├── assets/                        # 图标与静图（≤ 800 KB）
 └── docs/                          # 文档、13 份活 Spec、路线图与 Wiki

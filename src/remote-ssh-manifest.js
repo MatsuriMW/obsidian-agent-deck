@@ -59,7 +59,7 @@ export function isCaseInsensitiveDir(dir, platform = process.platform) {
   return result;
 }
 
-export function splitManifestKey(key, validAgents = REMOTE_AGENT_SET) {
+function splitManifestKey(key, validAgents = REMOTE_AGENT_SET) {
   const sep = key.indexOf(":");
   if (sep <= 0) return null;
   const agent = key.slice(0, sep);
@@ -86,11 +86,11 @@ export function winSafeRelParts(relPath, platform = process.platform) {
   return parts.map((seg) => sanitizeWinPathSegment(seg));
 }
 
-export function defaultLocalRel(relPath, platform = process.platform) {
+function defaultLocalRel(relPath, platform = process.platform) {
   return winSafeRelParts(relPath, platform).join("/");
 }
 
-export function mirrorKeyNorm(agent, localRel, caseInsensitive = false, unicodeNormalize = false) {
+function mirrorKeyNorm(agent, localRel, caseInsensitive = false, unicodeNormalize = false) {
   let full = `${agent}/${localRel}`;
   if (unicodeNormalize) full = full.normalize("NFD");
   if (caseInsensitive) full = full.toLowerCase();
@@ -98,7 +98,7 @@ export function mirrorKeyNorm(agent, localRel, caseInsensitive = false, unicodeN
   return full;
 }
 
-export function resolveSavedMirrorRel(manifest, key, relPath, platform = process.platform) {
+function resolveSavedMirrorRel(manifest, key, relPath, platform = process.platform) {
   const saved = manifest.localPaths?.[key];
   if (typeof saved === "string" && isSafeRelPath(saved)) return saved;
   return defaultLocalRel(relPath, platform);
@@ -108,7 +108,7 @@ export function emptyRejected() {
   return { files: {}, stamps: {}, sqlite: {} };
 }
 
-export function normalizeRejectedMap(raw) {
+function normalizeRejectedMap(raw) {
   const out = emptyRejected();
   if (!raw || typeof raw !== "object") return out;
   for (const [bucketName, validAgents, isFile] of [
@@ -148,7 +148,7 @@ export function normalizeRejectedMap(raw) {
   return out;
 }
 
-export function hasRejectedEntries(rejected) {
+function hasRejectedEntries(rejected) {
   if (!rejected || typeof rejected !== "object") return false;
   return ["files", "stamps", "sqlite"].some((b) => Object.keys(rejected[b] || {}).length > 0);
 }
@@ -244,7 +244,7 @@ export function bumpRejectedBackoff(manifest, dueRetry, now) {
   return true;
 }
 
-export function markPendingRejectedAgents(manifest, activeAgentSet, failedAgents, allErrors) {
+function markPendingRejectedAgents(manifest, activeAgentSet, failedAgents, allErrors) {
   for (const [bucketName, validAgents] of [
     ["files", REMOTE_AGENT_SET],
     ["stamps", REMOTE_AGENT_SET],

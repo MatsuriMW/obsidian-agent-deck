@@ -1,6 +1,6 @@
 # Architecture & Design Lint Formal Proofs
 
-> Baseline: **v1.27.3** ｜ Enforcement: [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs), [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) ｜ Executable Proofs & PBT: [`test/lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs)
+> Baseline: **v1.28.0** ｜ Enforcement: [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs), [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) ｜ Executable Proofs & PBT: [`test/lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs), [`test/fast-check-properties.test.mjs`](../../test/fast-check-properties.test.mjs)
 > Cross-platform path, symlink containment, mobile shim, and ESLint path/details guard proofs (`P1`–`P8`) live in [`path-layer-formal-proofs.md`](path-layer-formal-proofs.md).
 
 The [build order regression](../../test/lint-properties-and-proofs.test.mjs) checks the single-line npm steps in CI and Release for one build before testing, evaluation and deployment checks. It rejects a step-level `if` before or after the build command. It also checks that pre-push runs lint, build and tests in order.
@@ -12,7 +12,8 @@ The [build order regression](../../test/lint-properties-and-proofs.test.mjs) che
 - **CSS Surface Partition**:
   - $B$: shared `.ad-*` classes extracted from `CSS_SHARED_BASE_FILES` with `{ ignoreTopLevelTokenScopes: true }` union `CSS_HOST_ROOT_CLASSES` $\cup$ `CSS_DOCUMENT_STATE_CLASSES`. Top-level rules containing only `--*` custom-property declarations and no nested rules are excluded from $B$ so shared token receiver lists (e.g. `.ad-review`, `.ad-memory-board` in `base/pills.css`) do not leak view roots into $B$.
   - $S$: finite map `surface -> { cssFiles, jsOwners }` covering every `views/*.css`.
-- **Cross-Spec Path Consistency**: `checkSpecAndVersionSync` enforces bidirectional 1:1 sync between `src/` and `architecture-and-boundaries.md`, plus zero ghost `` `src/...` `` paths across every `docs/specs/*.md`.
+- **Cross-Spec Path Consistency**: `checkSpecAndVersionSync` enforces bidirectional 1:1 sync between `src/` and `architecture-and-boundaries.md`, plus zero ghost `` `(src|scripts|test|formal)/...` `` paths and zero broken relative markdown links across `AGENTS.md`, `docs/README.md`, `docs/task-workflow.zh-CN.md`, and every `docs/specs/*.md`.
+- **Shift-Left Guards (`eslint.config.mjs` & `checkTestHygiene`)**: bans direct `.then()`/`.catch()`/`.finally()` chaining on optional calls (forcing `Promise.resolve(...)` or `?.catch?.(...)`), and detects unclosed/discarded `openLocalStateDb`/`initLocalStateDb`/`DatabaseSync` handles in `test/*.test.mjs`.
 - **Design Lint Evaluator**: line-preserving comment stripper $\tau$, balanced-paren fallback stripper $\sigma$, and AST evaluator $\mathcal{J}$ over JS static string literals, template literals, and static `+` concatenations.
 
 ## 2. Architecture Lint Theorems (`A1`–`A4`)
@@ -44,3 +45,6 @@ Executable offline checker: [`scripts/verify-models.mjs`](../../scripts/verify-m
 | --- | --- | --- | --- |
 | **`NoteUpdateProtocol`** | `src/note-updates.js` | `NoWriteDuringIme`, `NoStaleOverwrite`, `NoWriteToDeletedNote`, `NoNestedLockDeadlock` | `-CAS` caught (`NoStaleOverwrite`) |
 | **`DataDirectoryMigration`** | `src/data-directory.js` | `NoFileLost`, `CheckpointPreservedOnPartialState`, `DreamSuppressedDuringMigration` | `-checkpoint` caught (`CheckpointPreservedOnPartialState`) |
+| **`TaskCheckpointProtocol`** | `src/context-core/task-handoff.js` | `NoSilentOverwrite`, `NoCrossTaskContamination`, `IdempotentReplayPreservesRevision` | `-CAS` / `-exactTaskId` / `-idempotency` caught |
+
+Additional `fast-check` properties in [`test/fast-check-properties.test.mjs`](../../test/fast-check-properties.test.mjs) cover `mergeUsageDayRecords` CRDT laws (commutativity, associativity with mixed listless residuals, idempotence, local-beats-SSH dedupe) and `formatCrossDayAlias` idempotence/stripping invariants.

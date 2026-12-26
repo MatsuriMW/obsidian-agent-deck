@@ -5,6 +5,8 @@ import * as P from "../src/infra/platform.js";
 import { cleanUserNoteLine } from "../src/context-core/note-hygiene.js";
 import { pickMemoriesFromEntries } from "../src/core/memory-query-core.js";
 import { commitNoteIfUnchanged } from "../src/note-updates.js";
+import { mergeUsageDayRecords } from "../src/usage-store.js";
+import { formatCrossDayAlias } from "../src/journal-core.js";
 
 const FC_SEED = Number.parseInt(process.env.FC_SEED || "20261224", 10) || 20261224;
 const FC_NUM_RUNS = Number.parseInt(process.env.FC_NUM_RUNS || "150", 10) || 150;
@@ -173,5 +175,79 @@ test("[fast-check] commitNoteIfUnchanged respects optimistic CAS, IME guard, and
       },
     ),
     { ...FC_OPTS, numRuns: Math.min(FC_NUM_RUNS, 80) },
+  );
+});
+
+test("[fast-check] mergeUsageDayRecords satisfies CRDT laws (commutativity, associativity, idempotence, local-beats-SSH)", async () => {
+  const sessionArb = fc.record({
+    sid: fc.constantFrom("s1", "s2", "s3"),
+    agent: fc.constantFrom("claude", "codex", "antigravity"),
+    dir: fc.constantFrom("RepoA", "RepoB"),
+    cwd: fc.constantFrom("/work/RepoA", "/work/RepoB"),
+    remoteHost: fc.constantFrom("", "mac-mini"),
+    title: fc.constantFrom("Alpha", "Beta"),
+    text: fc.constantFrom("note1", "note2"),
+    out: fc.integer({ min: 0, max: 500 }),
+    fresh: fc.integer({ min: 0, max: 200 }),
+    cached: fc.integer({ min: 0, max: 100 }),
+    assignedProject: fc.constantFrom(undefined, { root: "/p1", name: "P1" }, { root: "/p2", name: "P2" }),
+    todo: fc.constantFrom(null, "todo-a", "todo-b"),
+    segs: fc.array(fc.tuple(fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 100 })).map(([a, b]) => [Math.min(a, b), Math.max(a, b) + 1]), { maxLength: 2 }),
+  });
+
+  const dayArb = fc.oneof(
+    fc.record({
+      out: fc.integer({ min: 0, max: 400 }),
+      fresh: fc.integer({ min: 0, max: 100 }),
+      cached: fc.integer({ min: 0, max: 50 }),
+      list: fc.constant([]),
+    }),
+    fc.array(sessionArb, { minLength: 1, maxLength: 3 }).map((rows) => {
+      const seen = new Map();
+      for (const r of rows) {
+        if (!seen.has(r.sid)) seen.set(r.sid, r);
+      }
+      const list = [...seen.values()];
+      return {
+        out: list.reduce((n, r) => n + r.out, 0),
+        fresh: list.reduce((n, r) => n + r.fresh, 0),
+        cached: list.reduce((n, r) => n + r.cached, 0),
+        list,
+      };
+    }),
+  );
+
+  await fc.assert(
+    fc.property(dayArb, dayArb, dayArb, (a, b, c) => {
+      const ab = mergeUsageDayRecords([a, b]);
+      const ba = mergeUsageDayRecords([b, a]);
+      assert.deepEqual(ab, ba, "commutativity violated");
+      assert.deepEqual(mergeUsageDayRecords([ab, ab]), ab, "idempotence violated");
+      assert.deepEqual(
+        mergeUsageDayRecords([mergeUsageDayRecords([a, b]), c]),
+        mergeUsageDayRecords([a, mergeUsageDayRecords([b, c])]),
+        "associativity violated",
+      );
+      for (const row of ab.list || []) {
+        const hadLocal = [a, b].some((d) => (d.list || []).some((s) => s.sid === row.sid && !s.remoteHost));
+        if (hadLocal) assert.equal(row.remoteHost, undefined, `local record must beat SSH copy for ${row.sid}`);
+      }
+    }),
+    { ...FC_OPTS, numRuns: Math.min(FC_NUM_RUNS, 100) },
+  );
+});
+
+test("[fast-check] formatCrossDayAlias is idempotent and strips robot icons, priorities, time spans, and block IDs", async () => {
+  const prefixArb = fc.constantFrom("", "🤖 ", "[#A] ", "[#B] ", "09:10-10:20 ", "11:27–13:09 ", "DOING ");
+  const bodyArb = fc.constantFrom("nautilus-spiral-app -> fix loop", "outline-journal-app -> Alma UI", "Agent Deck PR review");
+  const suffixArb = fc.constantFrom("", " ^agy-abc1234567", " ^ad-xyz98765");
+  await fc.assert(
+    fc.property(prefixArb, prefixArb, bodyArb, suffixArb, (p1, p2, body, suf) => {
+      const once = formatCrossDayAlias(`${p1}${p2}${body}${suf}`);
+      assert.equal(formatCrossDayAlias(once), once, "formatCrossDayAlias must be idempotent");
+      assert.equal(/^🤖/u.test(once), false, `leading robot icon leaked: ${once}`);
+      assert.equal(/\^(?:agy|ad)-[a-z0-9]+/i.test(once), false, `block ID leaked: ${once}`);
+    }),
+    FC_OPTS,
   );
 });

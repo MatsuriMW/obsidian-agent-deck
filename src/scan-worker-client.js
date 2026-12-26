@@ -27,7 +27,7 @@ const AUX_DELTA_KEYS = [
 ];
 
 /** Return true when a worker scan delta carries any file, meta, or auxiliary collection updates. */
-export function hasScanDeltaChanges(delta) {
+function hasScanDeltaChanges(delta) {
   if (!delta || typeof delta !== "object") return false;
   if (
     delta.upsertedFiles?.length

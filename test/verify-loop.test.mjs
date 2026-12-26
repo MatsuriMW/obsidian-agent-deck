@@ -660,3 +660,30 @@ test("fast mode routes package-lock.json, knip baseline/ratchet, and check-deplo
   assert.equal(benchParsed?.contextBriefHotMs, 4.2);
   assert.equal(benchParsed?.loadMemoriesCacheHitMs, 2.4);
 });
+
+test("fast mode routes multi-device sync, session-paths, journal core, tsconfig, and doc navigation", () => {
+  const syncPlan = planVerification({ changedFiles: ["src/plugin-persistence.js", "src/usage-store.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const syncSuites = syncPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
+  assert.ok(syncSuites.includes("test/multi-device-sync.test.mjs"));
+  assert.ok(syncSuites.includes("test/fast-check-properties.test.mjs"));
+  assert.equal(syncPlan.flags.fallbackUsed, false);
+
+  const spPlan = planVerification({ changedFiles: ["src/host/session-paths.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const spSuites = spPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
+  assert.ok(spSuites.includes("test/project-folders.test.mjs"));
+  assert.ok(spSuites.includes("test/path-layer-properties.test.mjs"));
+
+  const jcPlan = planVerification({ changedFiles: ["src/journal-core.js", "src/journal-ordering.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const jcSuites = jcPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
+  assert.ok(jcSuites.includes("test/autolog.test.mjs"));
+  assert.ok(jcSuites.includes("test/organize-journal.test.mjs"));
+  assert.ok(jcSuites.includes("test/fast-check-properties.test.mjs"));
+
+  const tsPlan = planVerification({ changedFiles: ["tsconfig.json"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.ok(tsPlan.steps.some((s) => s.id === "lint"));
+
+  for (const doc of ["docs/README.md", "docs/task-workflow.zh-CN.md", "docs/feature-map.json"]) {
+    const docPlan = planVerification({ changedFiles: [doc], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.ok(docPlan.steps.some((s) => s.id === "lint-arch"), doc);
+  }
+});

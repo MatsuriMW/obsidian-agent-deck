@@ -780,7 +780,11 @@ test("LocalStateDb retries transient lock errors without quarantining live DB, a
         },
       }),
     });
-    assert.equal(busyLocked, null);
+    try {
+      assert.equal(busyLocked, null);
+    } finally {
+      busyLocked?.close?.();
+    }
     assert.equal(attempts, 3, "initial try plus 2 bounded retries");
     assert.deepEqual(sleepCalls, [5, 10]);
     assert.equal(fs.existsSync(dbPath), true);

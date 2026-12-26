@@ -6,7 +6,7 @@ import { t } from "./i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;
 export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|✍️|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
 export const DONE_SUBAGENT_BODY_RE = /^(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+(?:(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?)\s+)?🤖(?:\s|$))/;
-export const DEFAULT_RECORD_VIEW = "table";
+const DEFAULT_RECORD_VIEW = "table";
 export const RECORD_VIEWS = new Set(["outline", "table", "cards", "timeline"]);
 const RECORD_VIEW_LABELS = {
   outline: "大纲",

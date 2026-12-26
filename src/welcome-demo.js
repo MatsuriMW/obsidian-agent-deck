@@ -9,7 +9,7 @@ import { demoPath, resolveDataPaths, starterGuidePath } from "./data-paths.js";
 import { currentLanguage } from "./i18n.js";
 
 export const SHOWCASE_VERSION = "1.10.0";
-export const SHOWCASE_RELEASE_FLOOR = "1.13.29";
+const SHOWCASE_RELEASE_FLOOR = "1.13.29";
 
 export const IMG_CDN_BASE = "https://matsuri.site/images/agent-deck-guide";
 export const LEGACY_IMG_CDN_BASE = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide";

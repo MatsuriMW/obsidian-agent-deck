@@ -488,3 +488,26 @@ test("hasLegacyLocalPaths detects legacy sidebarProjects folders and path: keys 
     });
   }
 });
+
+test("mergeUsageDayRecords preserves mixed listless + list-bearing semilattice associativity and temp vaults skip global state.sqlite", async () => {
+  const legacyListless = { out: 100, fresh: 40, cached: 10, calls: 1, prompts: 1, list: [] };
+  const devA = { out: 200, fresh: 80, cached: 20, list: [{ sid: "s1", agent: "claude", dir: "RepoA", out: 200, fresh: 80, cached: 20, segs: [[10, 20]] }] };
+  const devB = { out: 300, fresh: 120, cached: 30, list: [{ sid: "s2", agent: "codex", dir: "RepoB", out: 300, fresh: 120, cached: 30, segs: [[30, 40]] }] };
+
+  const left = mergeUsageDayRecords([mergeUsageDayRecords([legacyListless, devA]), devB]);
+  const right = mergeUsageDayRecords([legacyListless, mergeUsageDayRecords([devA, devB])]);
+  assert.deepEqual(left, right, "mixed listless + list-bearing merge must be associative");
+  assert.equal(left.out, 600);
+  assert.equal(left.fresh, 240);
+  assert.equal(left.cached, 60);
+
+  const { initLocalStateDb } = await loadPluginBundle("export { initLocalStateDb } from './src/plugin-persistence.js';");
+  await withTempDir(async (dir) => {
+    const db = initLocalStateDb({ vaultPath: dir, settings: normalizeLoadedSettings({}).settings, jobs: {} }, {});
+    try {
+      assert.equal(db, null, "temp vault without explicit _stateDbPath must never open global state.sqlite");
+    } finally {
+      db?.close?.();
+    }
+  });
+});

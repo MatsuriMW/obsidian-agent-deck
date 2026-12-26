@@ -1183,13 +1183,6 @@ export class ProjectTaskBoardView extends ItemView {
   }
 }
 
-export async function syncOpenProjectTaskBoard(plugin, { project = "", cwd = "", notePath = "", viewMode = "" } = {}) {
-  const leaf = plugin?.app?.workspace?.getLeavesOfType?.(PROJECT_TASK_BOARD_TYPE)?.[0];
-  if (!leaf?.view?.setState) return null;
-  await leaf.view.setState({ project, cwd, notePath, ...(BOARD_VIEW_MODES.includes(viewMode) ? { viewMode } : {}) });
-  return leaf;
-}
-
 export async function openProjectTaskBoard(plugin, { project = "", cwd = "", notePath = "", viewMode = "" } = {}) {
   const workspace = plugin.app.workspace;
   const selection = {

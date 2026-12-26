@@ -605,7 +605,7 @@ export class AntigravityRunner extends CliProcessRunner {
 
 const CUSTOM_RUNNER_CLASSES = new Map();
 
-export const BUILTIN_RUNNER_CLASSES = {
+const BUILTIN_RUNNER_CLASSES = {
   claude: ClaudeRunner,
   codex: CodexDesktopRunner,
   acp: AcpRunner,

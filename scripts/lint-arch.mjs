@@ -281,6 +281,7 @@ function parseModuleAst(source) {
   return espree.parse(String(source || ""), {
     ecmaVersion: "latest",
     sourceType: "module",
+    loc: true,
   });
 }
 
@@ -1150,7 +1151,8 @@ export function checkTestHygiene(testFilesByRel) {
     const maybeVm = /\b(?:node:)?vm\b/.test(code);
     const maybePathJoin = /\bpath(?:\.join|\[\s*["']join["']\s*\])\s*\(/.test(code);
     const maybePosixPlatform = /\bplatform\s*:\s*["'](?:darwin|linux)["']/.test(code);
-    if (!maybeVm && !maybePathJoin && !maybePosixPlatform) continue;
+    const maybeSqlite = /\b(?:openLocalStateDb|initLocalStateDb|DatabaseSync)\b/.test(code);
+    if (!maybeVm && !maybePathJoin && !maybePosixPlatform && !maybeSqlite) continue;
     const ast = parseModuleAst(code);
     if (maybeVm) {
       let hit = false;
@@ -1401,6 +1403,90 @@ export function checkTestHygiene(testFilesByRel) {
       };
       walkScoped(ast);
     }
+    if (maybeSqlite) {
+      const isSqliteOpenExpr = (expr) => {
+        if (!expr || typeof expr !== "object") return false;
+        if (expr.type === "ConditionalExpression") return isSqliteOpenExpr(expr.consequent) || isSqliteOpenExpr(expr.alternate);
+        if (expr.type === "LogicalExpression") return isSqliteOpenExpr(expr.left) || isSqliteOpenExpr(expr.right);
+        if (expr.type === "CallExpression" && expr.callee?.type === "Identifier") {
+          return expr.callee.name === "openLocalStateDb" || expr.callee.name === "initLocalStateDb";
+        }
+        if (expr.type === "NewExpression" && expr.callee?.type === "Identifier") {
+          return expr.callee.name === "DatabaseSync";
+        }
+        return false;
+      };
+      const sqlScopes = [];
+      const markUsed = (name) => {
+        for (let i = sqlScopes.length - 1; i >= 0; i -= 1) {
+          if (sqlScopes[i].opened.has(name)) {
+            sqlScopes[i].closedOrEscaped.add(name);
+            return;
+          }
+        }
+      };
+      const enterSqlScope = () => sqlScopes.push({ opened: new Map(), closedOrEscaped: new Set() });
+      const exitSqlScope = () => {
+        const sc = sqlScopes.pop();
+        if (!sc) return;
+        for (const [name, line] of sc.opened) {
+          if (!sc.closedOrEscaped.has(name)) {
+            errors.push(`Test hygiene violation: test/${norm}:L${line} opens SQLite handle "${name}" without closing it (causes EBUSY on Windows temp cleanup); call ${name}?.close?.() in finally`);
+          }
+        }
+      };
+      const walkSql = (node) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          for (const item of node) walkSql(item);
+          return;
+        }
+        if (typeof node.type !== "string") return;
+        const isScope = node.type === "Program" || node.type === "FunctionDeclaration"
+          || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
+          || node.type === "BlockStatement";
+        if (isScope) enterSqlScope();
+        if (node.type === "ExpressionStatement" && isSqliteOpenExpr(node.expression)) {
+          errors.push(`Test hygiene violation: test/${norm}:L${node.loc?.start?.line || 0} discards SQLite handle without closing it (causes EBUSY on Windows temp cleanup)`);
+        }
+        if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && isSqliteOpenExpr(node.init)) {
+          sqlScopes[sqlScopes.length - 1]?.opened.set(node.id.name, node.loc?.start?.line || 0);
+        }
+        if (node.type === "CallExpression") {
+          const callee = node.callee?.type === "ChainExpression" ? node.callee.expression : node.callee;
+          if (
+            callee?.type === "MemberExpression"
+            && callee.object?.type === "Identifier"
+            && !callee.computed
+            && callee.property?.name === "close"
+          ) {
+            markUsed(callee.object.name);
+          }
+          const isNonEscapingCall = (callee?.type === "MemberExpression" && callee.object?.type === "Identifier" && (callee.object.name === "assert" || callee.object.name === "console"))
+            || (callee?.type === "Identifier" && callee.name === "expect");
+          if (!isNonEscapingCall) {
+            for (const arg of node.arguments || []) {
+              if (arg?.type === "Identifier") markUsed(arg.name);
+            }
+          }
+        }
+        if (node.type === "ReturnStatement" && node.argument?.type === "Identifier") {
+          markUsed(node.argument.name);
+        }
+        if (node.type === "AssignmentExpression" && node.left?.type === "MemberExpression" && node.right?.type === "Identifier") {
+          markUsed(node.right.name);
+        }
+        if (node.type === "Property" && node.value?.type === "Identifier") {
+          markUsed(node.value.name);
+        }
+        for (const [k, v] of Object.entries(node)) {
+          if (k === "type" || k === "start" || k === "end" || k === "loc" || k === "range") continue;
+          if (v && typeof v === "object") walkSql(v);
+        }
+        if (isScope) exitSqlScope();
+      };
+      walkSql(ast);
+    }
   }
   return errors;
 }
@@ -1423,16 +1509,47 @@ export function checkSpecAndVersionSync(root, actualSrcRels, versionMap) {
     }
   }
   const specsDir = path.join(root, "docs", "specs");
-  for (const specFile of fs.readdirSync(specsDir).filter((f) => f.endsWith(".md")).sort()) {
-    const specText = specFile === "architecture-and-boundaries.md"
+  const docRels = [
+    "AGENTS.md",
+    "docs/README.md",
+    "docs/task-workflow.zh-CN.md",
+    ...fs.readdirSync(specsDir).filter((f) => f.endsWith(".md")).sort().map((f) => `docs/specs/${f}`),
+  ];
+  for (const docRel of docRels) {
+    const docAbs = path.join(root, ...docRel.split("/"));
+    if (!fs.existsSync(docAbs)) continue;
+    const docText = docRel === "docs/specs/architecture-and-boundaries.md"
       ? archText
-      : fs.readFileSync(path.join(specsDir, specFile), "utf8");
+      : docRel === "docs/specs/data-and-markdown-contracts.md"
+        ? contractsText
+        : fs.readFileSync(docAbs, "utf8");
+    const docDir = path.dirname(docAbs);
     const referenced = [...new Set(
-      [...specText.matchAll(/`(src\/[a-zA-Z0-9._/-]+\.(?:js|css|swift|c|h|md))`/g)].map((m) => m[1]),
+      [...docText.matchAll(/`((?:src|scripts|test|formal)\/[a-zA-Z0-9._/-]+\.(?:js|mjs|cjs|css|swift|c|h|md|tla))`/g)]
+        .map((m) => m[1])
+        .filter((p) => !p.includes("*") && !p.includes("<") && !p.includes("{")),
     )].sort();
     for (const rel of referenced) {
-      if (!fs.existsSync(path.join(root, rel))) {
-        errors.push(`Spec ghost entry: docs/specs/${specFile} references ${rel} which does not exist`);
+      if (!fs.existsSync(path.join(root, ...rel.split("/")))) {
+        errors.push(`Spec ghost entry: ${docRel} references ${rel} which does not exist`);
+      }
+    }
+    let inFence = false;
+    const lines = docText.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const stripped = line.replace(/`[^`]*`/g, "");
+      for (const m of stripped.matchAll(/\[[^\]]*\]\(([^)#\s]+)(?:#[^)\s]*)?\)/g)) {
+        const target = m[1];
+        if (/^(?:https?:|mailto:|obsidian:|file:|sidecar:|#)/.test(target)) continue;
+        if (!fs.existsSync(path.resolve(docDir, target))) {
+          errors.push(`Doc broken link: ${docRel}:${i + 1} -> (${target})`);
+        }
       }
     }
   }

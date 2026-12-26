@@ -118,7 +118,7 @@ export const REMOTE_AGENT_SPECS = Object.freeze([
 export const REMOTE_TRACKING_AGENTS = Object.freeze(REMOTE_AGENT_SPECS.map((s) => s.id));
 export const REMOTE_AGENT_SET = new Set(REMOTE_TRACKING_AGENTS);
 export const REMOTE_SQLITE_AGENTS = new Set(REMOTE_AGENT_SPECS.filter((s) => s.sqlite).map((s) => s.id));
-export const REMOTE_OVERRIDE_KEYS = Object.freeze(
+const REMOTE_OVERRIDE_KEYS = Object.freeze(
   REMOTE_AGENT_SPECS.map((s) => s.overrideKey).filter(Boolean),
 );
 
@@ -137,7 +137,7 @@ export function remoteAgentLabel(id) {
   return AGENTS[id]?.name || spec?.shortLabel || id;
 }
 
-export function hasControlChar(str) {
+function hasControlChar(str) {
   for (let i = 0; i < str.length; i++) {
     const code = str.charCodeAt(i);
     if (code < 32 || code === 127) return true;

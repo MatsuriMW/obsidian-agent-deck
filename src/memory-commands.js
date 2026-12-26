@@ -633,7 +633,7 @@ class SharedMemoryPublishPreviewModal extends Modal {
   }
 }
 
-export function normalizeMemoryProjectName(raw) {
+function normalizeMemoryProjectName(raw) {
   const s = String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
   return s;
 }

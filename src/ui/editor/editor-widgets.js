@@ -16,7 +16,7 @@ export function idlePillMetaText(agent, modelName = "") {
   return modelName || (AGENTS[agent]?.short || agent);
 }
 
-export function compactPillProgress(text) {
+function compactPillProgress(text) {
   const s = String(text || "").trim();
   const m = /^(?:第\s*(\d+)\s*[轮輪]|Round\s+(\d+))$/i.exec(s);
   return m ? `#${m[1] || m[2]}` : s;

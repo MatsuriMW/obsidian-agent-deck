@@ -41,7 +41,7 @@ export function shiftDayKey(day, deltaDays) {
   return `${y}${parsed.sep}${m}${parsed.sep}${dd}`;
 }
 
-export function isSplitDayEntry(autoLogState, day, sid) {
+function isSplitDayEntry(autoLogState, day, sid) {
   const rec = autoLogState?.[day]?.[sid];
   return Boolean(rec && !rec.skip && !rec.gone && (rec.key || rec.blockId));
 }
@@ -473,10 +473,6 @@ export async function archivePastDays(autoLog, arch, today) {
   return out;
 }
 
-export function resolveSessionClientTitle(usage, sid) {
-  return resolveNativeClientTitle(usage, sid, null, null, { preferUsage: true });
-}
-
 export function resolveJournalSyncTitle(usage, cfg, sid) {
   const cleanSid = String(sid || "").trim();
   if (!cleanSid) return { title: "", source: "", custom: false };
@@ -581,7 +577,7 @@ export function syncAutoTaskTitleLine(line, rec, sid, { usage, cfg, dayBucket = 
   return { changed: true, stateDirty: true, line: nextLine, title: formattedTitle };
 }
 
-export function retitleCrossDayRef(text, sid, newTitle) {
+function retitleCrossDayRef(text, sid, newTitle) {
   const alias = J.formatCrossDayAlias(newTitle);
   if (!alias) return { text, changed: false };
   const eol = detectEol(text);

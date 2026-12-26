@@ -16,7 +16,7 @@ import {
   writeAtomicSync,
 } from "./infra/platform.js";
 
-export const PROJECT_RULE_FILENAMES = Object.freeze(["AGENTS.md", "CLAUDE.md"]);
+const PROJECT_RULE_FILENAMES = Object.freeze(["AGENTS.md", "CLAUDE.md"]);
 
 const ROUTE_MARKER = "<!-- agent-deck-project:v1 ";
 const ROUTE_END_MARKER = "<!-- /agent-deck-project -->";

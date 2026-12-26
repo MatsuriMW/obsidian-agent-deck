@@ -628,10 +628,6 @@ export function scoreMemoryEntry(entry, wanted, {
   return { score, why, textHits, metaHits, projectMatch, trust, stale, distinctHits };
 }
 
-export function scoreMemoryRelevance(entry, wanted, opts = {}) {
-  return scoreMemoryEntry(entry, wanted, opts).score;
-}
-
 export function pickMemoriesFromEntries(entries = [], text = "", {
   limit = 5,
   maxChars = 1200,

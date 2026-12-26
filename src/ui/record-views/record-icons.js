@@ -111,7 +111,7 @@ const MEM_ANCHOR_RE = /(\s*)(\^mem-[A-Za-z0-9-]+)\s*$/;
 const CONT_NEW_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(📎\s+(?:续聊|續聊|Continued)\s+)(\[\[[^\]\n]+\]\])([\s\S]*?)(\s*<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->\s*)?$/u;
 const CONT_LEGACY_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(📎\s+(?:今天(?:\s+[^续\n]+?)?\s*续聊|今天(?:\s+[^續\n]+?)?\s*續聊|Continued today[^:\n]*)[：:]\s*)(\[\[[^\]\n]+\]\])([\s\S]*?)(\s*<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->\s*)$/u;
 
-export function matchTrailingAgentMeta(text, expectedAgent = "") {
+function matchTrailingAgentMeta(text, expectedAgent = "") {
   const m = /(\s+·\s+([^·\n()（）]+?))\s*$/u.exec(String(text || ""));
   if (!m) return null;
   const agent = agentFromLabel(m[2].trim());
@@ -188,7 +188,7 @@ function lineAtIndex(source, idx) {
   return "";
 }
 
-export function lineHasRecordIconToken(text) {
+function lineHasRecordIconToken(text) {
   const s = String(text || "");
   return s.includes("📎") || s.includes("🤖") || s.includes("💬") || s.includes("^mem-") || s.includes("轮") || s.includes("Round");
 }

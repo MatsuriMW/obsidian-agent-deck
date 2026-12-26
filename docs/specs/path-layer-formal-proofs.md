@@ -1,6 +1,6 @@
 # Path Layer, Containment & Privacy Formal Proofs
 
-> Baseline: **v1.27.3** ｜ Modules: [`src/infra/platform.js`](../../src/infra/platform.js), [`src/host/session-paths.js`](../../src/host/session-paths.js), [`src/project-folders.js`](../../src/project-folders.js), [`src/session-groups.js`](../../src/session-groups.js), [`src/context-core/config.js`](../../src/context-core/config.js), [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js), [`scripts/esbuild-mobile-shims.mjs`](../../scripts/esbuild-mobile-shims.mjs) ｜ Executable Proofs & PBT: [`test/path-layer-properties.test.mjs`](../../test/path-layer-properties.test.mjs)
+> Baseline: **v1.28.0** ｜ Modules: [`src/infra/platform.js`](../../src/infra/platform.js), [`src/host/session-paths.js`](../../src/host/session-paths.js), [`src/project-folders.js`](../../src/project-folders.js), [`src/session-groups.js`](../../src/session-groups.js), [`src/context-core/config.js`](../../src/context-core/config.js), [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js), [`scripts/esbuild-mobile-shims.mjs`](../../scripts/esbuild-mobile-shims.mjs) ｜ Executable Proofs & PBT: [`test/path-layer-properties.test.mjs`](../../test/path-layer-properties.test.mjs)
 
 ## 1. Formal Models
 
@@ -39,3 +39,5 @@
 | **CE-9** | **P2** (`resolveVaultRoot` rejection) | `resolveVaultRoot("C:foo\\bar", "win32")` resolved against `process.cwd()` instead of rejecting drive-relative input. | `resolveVaultRoot` (`src/infra/platform.js`) rejects drive-relative paths and invalid UNC via `VALID_UNC_POSIX_RE`. |
 | **CE-10** | **P3** (root projection hygiene) | `inferWorkspaceRoot("C:\\Work\\..\\file.txt")` returned `"C:\\Work\\.."` and `"\\\\server\\share\\sub\\..\\file.txt"` returned `"//server/share/sub/.."`. | `inferWorkspaceRoot` (`src/host/session-paths.js`) normalizes `..`/`.` (preserving backslash style on native Windows paths) and re-checks `isBareRoot` with `VALID_UNC_POSIX_RE`. |
 | **CE-11** | **P1** (idempotence — caught by PBT!) | `normalizeVaultPath("dir \\")` returned `"dir "` while `normalizeVaultPath("dir ")` returned `"dir"`. | Added trailing `.trim()` after slash stripping in `normalizeVaultPath` (`src/infra/platform.js`). |
+
+> **v1.28.0 Additions**: `src/host/session-paths.js` consolidates `.git` pointer & `commondir` traversal into internal helpers `findGitDirLink`/`resolveWorktreeCommonDir` (bare-mirror & ephemeral daemon worktrees yield repo-name hints only, never polluting `projectFolders` or `dispatchRoot`). `initLocalStateDb` skips opening the global `~/.agent-deck/state.sqlite` when `isTempPath(host.vaultPath)` unless an explicit `_stateDbPath` override is supplied.

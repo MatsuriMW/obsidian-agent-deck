@@ -10,7 +10,7 @@ import { t } from "./i18n.js";
 
 export const HISTORY_ALL = -1;
 /** Choices offered in the onboarding dialog and on agent cards. */
-export const HISTORY_CHOICES = [30, 90, HISTORY_ALL, 0];
+const HISTORY_CHOICES = [30, 90, HISTORY_ALL, 0];
 export const DEFAULT_HISTORY_CHOICE = 30;
 const DAY_MS = 86400e3;
 
@@ -46,7 +46,7 @@ export const hasHistoryChoice = (settings, agent) => historyDays(settings, agent
  * on history scopes (HISTORY_SCOPE_VERSION), else the legacy primary-based rule
  * (settings objects that predate the migration, e.g. before the first scan).
  */
-export function effectiveHistoryDays(settings, agent, { primary = false, desktopDb = false } = {}) {
+function effectiveHistoryDays(settings, agent, { primary = false, desktopDb = false } = {}) {
   const chosen = historyDays(settings, agent);
   if (chosen !== null) return chosen;
   return Number(settings?.historyScopeVersion) >= HISTORY_SCOPE_VERSION ? 0 : legacyHistoryDays(settings, agent, { primary, desktopDb });
@@ -84,7 +84,7 @@ export function withHistoryAtLeast(settings, agent, days, opts = {}) {
  * already has cached logs: primary agents read everything (desktop databases
  * only `fullHistoryDays` unless `desktopFullHistory`), others only today.
  */
-export function legacyHistoryDays(settings, agent, { primary = false, desktopDb = false } = {}) {
+function legacyHistoryDays(settings, agent, { primary = false, desktopDb = false } = {}) {
   if (!primary) return 0;
   if (desktopDb && settings?.desktopFullHistory !== true) {
     return normalizeHistoryDays(settings?.fullHistoryDays) || 14;

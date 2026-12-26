@@ -15,7 +15,7 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "./spiral-compat.js";
 
 export const worklogDir = settings => resolveDataPaths(settings).worklogDir;
-export const WORKLOG_KINDS = ["daily", "weekly", "monthly"];
+const WORKLOG_KINDS = ["daily", "weekly", "monthly"];
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const CLOCK_PREFIX = /^(?:[ABC][ \t]+)?(\d{1,2}):([0-5]\d)(?:\s*[-–—~～]\s*(\d{1,2}):([0-5]\d))?\s+/;
 const CONCLUSION_ROUND = /^\s*[-*+]\s+(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]/;
@@ -60,7 +60,7 @@ export function isoWeekInfo(day) {
   return { year: isoYear, week, days, monday: days[0], sunday: days[6] };
 }
 
-export function monthDays(year, month) {
+function monthDays(year, month) {
   const count = new Date(year, month, 0).getDate();
   const days = [];
   for (let d = 1; d <= count; d++) days.push(makeDayKey(year, month, d));
