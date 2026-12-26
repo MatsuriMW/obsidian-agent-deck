@@ -1255,7 +1255,7 @@ test("recall-hook: 向 DeepSeek Harness & Claude Code 开放安装与卸载（�
     assert.match(ssCmd, /--client claude-code/, "command must pass --client claude-code");
     const ccMid = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home }).find((c) => c.id === "claude-code");
     assert.equal(ccMid.status, "connected");
-    assert.match(ccMid.displayPath, /^~\/\.claude\/settings\.json$/);
+    assert.match(ccMid.displayPath, /^~[\\/]\.claude[\\/]settings\.json$/);
 
     // Drift: missing UserPromptSubmit must report outdated instead of connected/not-installed
     const drifted = JSON.parse(JSON.stringify(ccRaw));
@@ -1281,15 +1281,19 @@ test("recall-hook: 向 DeepSeek Harness & Claude Code 开放安装与卸载（�
     assert.equal(ccAfter.hooks.UserPromptSubmit, undefined);
 
     // Cross-platform quoting: POSIX special chars ($HOME, single quote, CJK) + Windows backslashes & spaces
-    const posixSpecialVault = path.join(env.home, "it's $HOME 马自立");
-    fs.mkdirSync(posixSpecialVault, { recursive: true });
-    installRecallHook("claude-code", { vaultPath: posixSpecialVault, queryScript: env.queryScript, homeDir: env.home, platform: "darwin" });
-    const posixRaw = JSON.parse(fs.readFileSync(claudeSettings, "utf8"));
-    assert.match(posixRaw.hooks.SessionStart[1].hooks[0].command, /'/);
-    const posixStatus = listRecallHookClients({ vaultPath: posixSpecialVault, queryScript: env.queryScript, homeDir: env.home, platform: "darwin" }).find((c) => c.id === "claude-code");
-    assert.equal(posixStatus.status, "connected");
-
     const { readClaudeCodeHooks, upsertClaudeCodeHooks } = await import("../src/context-core/mcp-formats.js");
+    const posixVault = "/Users/alice/it's $HOME 马自立";
+    const posixScript = "/Users/alice/it's vault/.obsidian/plugins/agent-deck/scripts/memory-query.mjs";
+    const posixCfg = upsertClaudeCodeHooks("{}", { nodeCmd: "/usr/local/bin/node", queryScript: posixScript, vaultPath: posixVault, platform: "darwin" });
+    const posixCmd = JSON.parse(posixCfg).hooks.SessionStart[0].hooks[0].command;
+    assert.match(posixCmd, /'/);
+    assert.doesNotMatch(posixCmd, /#/);
+    const posixParsed = readClaudeCodeHooks(posixCfg, { platform: "darwin" });
+    assert.equal(posixParsed.found, true);
+    assert.equal(posixParsed.outdated, false);
+    assert.equal(posixParsed.vaultPath, posixVault);
+    assert.equal(posixParsed.name, posixScript);
+    assert.equal(posixParsed.nodeCmd, "/usr/local/bin/node");
     const winVault = "C:\\Users\\Alice Smith\\Obsidian\\马自立";
     const winScript = "C:\\Users\\Alice Smith\\Obsidian\\马自立\\.obsidian\\plugins\\agent-deck\\scripts\\memory-query.mjs";
     const winNode = "C:\\Program Files\\nodejs\\node.exe";
