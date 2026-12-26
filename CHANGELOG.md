@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.28.0
+
+- **多设备与 Obsidian Sync 隔离支持（#74）**。
+  - `state.sqlite` 无损升级至 v2（新增 `local_config` 表与持久 `device_id`），将 `projectFolders`、`delegate.*.path/cwd/availableModels`、`dream` 运行态与共享路径、24 项 `RUNTIME_STATE_KEYS`（含 `doneCleanupAt`、`workLog`、`menuBarAutoTitles`）及侧栏本机路径键移出 `data.json`，并在首次拆分前写入 `0600` 一次性只读备份；`hygieneProjectRegistry` 移至 SQLite 叠加后执行。
+  - `savePluginSettings` 采用键排序规范 JSON 去抖写入，配合 `onExternalSettingsChange()` 原地热重载避免同步乒乓与引用失效；`ui.sidebarProjects.sharedByName` 跨平台按项目名同步可移植元数据。
+  - 新增无冲突单写设备分片 `usage-devices/<deviceId>.json`（保留旧 `usage.json` 只读基线），桌面与移动端（`adapter.list`）均通过 CRDT `mergeUsageDayRecords()` 合并去重并优先保留本地会话，避免 SSH 远端重复计费。
+  - `context-core` `readPluginConfig()` 从本机 `state.sqlite` 只读叠加 `projectFolders`；AutoLog 冲突回滚 `autoLogSeen`/`autoLogState`，自动整理通过 `onlyOwnedIds` 保护他机 `DONE` 宽限窗。
+- **工作树自动归属与跨天续聊别名自愈（#73）**。
+  - 识别 bare-mirror（`*.git/worktrees`）与临时守护进程工作树（`.local/state/*/worktrees`、`.agent-deck/worktrees`、`owner__repo`），仅输出仓库名线索由唯一命中归并至主项目、阻止污染项目登记与派发根；抽取内部共享 helper `findGitDirLink` 与 `resolveWorktreeCommonDir`。
+  - 导出单一真源 `formatCrossDayAlias()` 并通过 `repairCandidates` 自动剥离跨天续聊双链别名中的前导 `🤖 `，消除 `↳ A 🤖` 重复图标且不覆写手改标题。
+- **Memory MCP v2、Recall Hook v3 与任务检查点 CAS（#65、#67、#68、#69、#70、#72）**。
+  - 交付 Memory MCP v2 核心协议、脱敏遥测与 MCP 契约 Shift-Left 门禁（#67），以及 Recall Hook v3 与 Claude Code 声明式跨平台集成（#68）。
+  - 任务检查点引入乐观锁 CAS、精确 `task_id` 隔离、记忆去重预警与 `TaskCheckpointProtocol` TLA+ 模型（#65）。
+  - 支持 DSH 多行折叠 YAML 标量、搜索输出暴露记忆 ID、统一 `listMcpClients` 默认 `.obsidian` 配置目录归一化，并修复 `context_brief` `fast-check` v5 异步断言（#69、#70、#72）。
+- **工程门禁与稳定性加固（#61–#64、#66）**。
+  - 加固 `verify-loop` 假绿检测与精准快验路由，新增全仓大文件拦截、本地 `knip` 死导出棘轮、`package-lock.json` 依赖完整度门禁与 `zh-TW` 分片词表，稳定 Muse watcher 测试并收口前期 `review-loop` 非阻塞建议。
+
 ## 1.27.11
 
 - **统一「现在」分组切换文案（#60）**。侧栏、macOS 菜单栏、英文/繁体字典与 UI 规范统一将「按项目 / 按状态 / 列表」精简为「项目 / 状态 / 列表」，保留「按项目」供队列分组与日记排序按钮复用。
