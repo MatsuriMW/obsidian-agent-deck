@@ -260,10 +260,17 @@ test("mcp-clients: Codex 仅有子表时补写主表、卸载保留多行值空�
     assert.equal(cc.status, "connected");
     assert.equal(cc.currentConfigDir, ".custom-cfg");
 
-    // Preserve explicit .obsidian --config-dir and recognize single-quoted TOML keys
+    // Preserve explicit .obsidian --config-dir and treat "" <-> ".obsidian" as equivalent in status check
     installMcpClient("claude-code", { vaultPath: vault, mcpScript, configDir: ".obsidian", homeDir: home, platform: "darwin" });
     const obsItems = listMcpClients({ vaultPath: vault, mcpScript, configDir: ".obsidian", homeDir: home, platform: "darwin" });
     assert.equal(obsItems.find((c) => c.id === "claude-code").currentConfigDir, ".obsidian");
+    assert.equal(obsItems.find((c) => c.id === "claude-code").status, "connected");
+    const obsEmptyItems = listMcpClients({ vaultPath: vault, mcpScript, configDir: "", homeDir: home, platform: "darwin" });
+    assert.equal(obsEmptyItems.find((c) => c.id === "claude-code").status, "connected");
+
+    installMcpClient("claude-code", { vaultPath: vault, mcpScript, configDir: "", homeDir: home, platform: "darwin" });
+    assert.equal(listMcpClients({ vaultPath: vault, mcpScript, configDir: ".obsidian", homeDir: home, platform: "darwin" }).find((c) => c.id === "claude-code").status, "connected");
+    assert.equal(listMcpClients({ vaultPath: vault, mcpScript, configDir: ".outline-journal", homeDir: home, platform: "darwin" }).find((c) => c.id === "claude-code").status, "outdated");
 
     const singleQuotedToml = `[mcp_servers.'${MCP_SERVER_NAME}']\ncommand = "node"\nargs = ["/old.js"]\n\n[mcp_servers.'${MCP_SERVER_NAME}'.env]\nA = "1"\n`;
     const sqUpsert = upsertTomlServer(singleQuotedToml, MCP_SERVER_NAME, { command: "node", args: ["/new.js", "--vault", vault] });

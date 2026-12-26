@@ -197,7 +197,7 @@ const HOOK_CODECS = {
   },
 };
 
-function normHookCfgDir(dir) {
+function normClientCfgDir(dir) {
   const c = customConfigDirFlag(dir);
   return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
 }
@@ -217,7 +217,7 @@ export function listRecallHookClients({
   const home = defaultHome(homeDir);
   const wantScript = normPath(queryScript, platform);
   const wantVault = normPath(vaultPath, platform);
-  const wantCfg = normHookCfgDir(configDir);
+  const wantCfg = normClientCfgDir(configDir);
   return specs.map((spec) => {
     const hook = spec.recallHook;
     const codec = HOOK_CODECS[hook.format];
@@ -239,7 +239,7 @@ export function listRecallHookClients({
       && validNode
       && (!wantScript || normPath(parsed.name, platform) === wantScript)
       && (!wantVault || normPath(parsed.vaultPath, platform) === wantVault)
-      && normHookCfgDir(parsed.configDir) === wantCfg;
+      && normClientCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
@@ -338,15 +338,16 @@ export function listMcpClients({
   configOverrides = null,
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
+  const p = platform === "win32" ? path.win32 : path.posix;
   const home = defaultHome(homeDir);
   const wantScript = mcpScript ? normPath(mcpScript, platform) : "";
   const wantVault = vaultPath ? normPath(vaultPath, platform) : "";
-  const wantCfgDir = customConfigDirFlag(configDir);
+  const wantCfgDir = normClientCfgDir(configDir);
 
   return specs.map((spec) => {
     const detected = fs.existsSync(spec.configPath)
       || fs.existsSync(spec.detectPath)
-      || (Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs.existsSync(p)));
+      || (Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p2) => fs.existsSync(p2)));
     const cur = readClientEntry(spec);
     const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
     let status = "not-installed";
@@ -354,14 +355,14 @@ export function listMcpClients({
     else if (cur.found) {
       const sameScript = !wantScript || normPath(parsed.script, platform) === wantScript;
       const sameVault = !wantVault || normPath(parsed.vault, platform) === wantVault;
-      const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
+      const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = path.basename(cur.command || "").toLowerCase();
+      const baseCmd = p.basename(cur.command || "").toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!path.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!p.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + path.sep) || spec.configPath === home
+    const rawRel = spec.configPath.startsWith(home + p.sep) || spec.configPath === home
       ? `~${spec.configPath.slice(home.length)}`
       : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");

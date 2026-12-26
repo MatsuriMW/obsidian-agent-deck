@@ -9256,7 +9256,7 @@ var HOOK_CODECS = {
     remove: (raw) => removeClaudeCodeHooks(raw)
   }
 };
-function normHookCfgDir(dir) {
+function normClientCfgDir(dir) {
   const c = customConfigDirFlag(dir);
   return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
 }
@@ -9274,7 +9274,7 @@ function listRecallHookClients({
   const home = defaultHome(homeDir);
   const wantScript = normPath2(queryScript, platform);
   const wantVault = normPath2(vaultPath, platform);
-  const wantCfg = normHookCfgDir(configDir);
+  const wantCfg = normClientCfgDir(configDir);
   return specs.map((spec) => {
     const hook = spec.recallHook;
     const codec = HOOK_CODECS[hook.format];
@@ -9290,7 +9290,7 @@ function listRecallHookClients({
     const baseCmd = p.basename(parsed.nodeCmd || "").toLowerCase();
     const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
     const validNode = hook.format !== "claude-code-hooks" || validNodeName && (!p.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform));
-    const matches = parsed.found && !parsed.outdated && validNode && (!wantScript || normPath2(parsed.name, platform) === wantScript) && (!wantVault || normPath2(parsed.vaultPath, platform) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
+    const matches = parsed.found && !parsed.outdated && validNode && (!wantScript || normPath2(parsed.name, platform) === wantScript) && (!wantVault || normPath2(parsed.vaultPath, platform) === wantVault) && normClientCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
@@ -9383,12 +9383,13 @@ function listMcpClients({
   configOverrides = null
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
+  const p = platform === "win32" ? path14.win32 : path14.posix;
   const home = defaultHome(homeDir);
   const wantScript = mcpScript ? normPath2(mcpScript, platform) : "";
   const wantVault = vaultPath ? normPath2(vaultPath, platform) : "";
-  const wantCfgDir = customConfigDirFlag(configDir);
+  const wantCfgDir = normClientCfgDir(configDir);
   return specs.map((spec) => {
-    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs13.existsSync(p));
+    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p2) => fs13.existsSync(p2));
     const cur = readClientEntry(spec);
     const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
     let status = "not-installed";
@@ -9396,14 +9397,14 @@ function listMcpClients({
     else if (cur.found) {
       const sameScript = !wantScript || normPath2(parsed.script, platform) === wantScript;
       const sameVault = !wantVault || normPath2(parsed.vault, platform) === wantVault;
-      const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
+      const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = path14.basename(cur.command || "").toLowerCase();
+      const baseCmd = p.basename(cur.command || "").toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!path14.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!p.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + path14.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const rawRel = spec.configPath.startsWith(home + p.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
