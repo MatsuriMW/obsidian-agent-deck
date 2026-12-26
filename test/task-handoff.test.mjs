@@ -246,18 +246,18 @@ test("CLI handoff-propose/handoff-list and MCP handoff_propose/vault_read(includ
 
     const mcpRo = createMcpServer({ vault, allowWrite: false, indexDir });
     const roList = mcpRo.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    assert.equal(roList.result.tools.some((t) => t.name === "handoff_propose"), false);
+    assert.equal(roList.result.tools.some((t) => t.name === "task_checkpoint"), false);
 
     const mcpRw = createMcpServer({ vault, allowWrite: true, indexDir });
     const rwList = mcpRw.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-    assert.equal(rwList.result.tools.some((t) => t.name === "handoff_propose"), true);
+    assert.equal(rwList.result.tools.some((t) => t.name === "task_checkpoint"), true);
 
     const mcpCall = mcpRw.handleRequest({
       jsonrpc: "2.0",
       id: 3,
       method: "tools/call",
       params: {
-        name: "handoff_propose",
+        name: "task_checkpoint",
         arguments: {
           task_ref: "[[任务单#^claude-login-1234567890]]",
           agent: "codex",

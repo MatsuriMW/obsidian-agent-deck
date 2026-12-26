@@ -2390,8 +2390,8 @@ function buildGeneratedMatchers({
   const retained = Array.isArray(retainedDataFiles) ? retainedDataFiles.map(normLow) : [];
   if (dataMigration?.from && dataMigration.to && Array.isArray(dataMigration.files)) {
     const prefix = normLow(dataMigration.from) + "/";
-    for (const path16 of dataMigration.files.map(normLow)) {
-      if (path16.startsWith(prefix)) retained.push(normLow(dataMigration.to) + "/" + path16.slice(prefix.length));
+    for (const path17 of dataMigration.files.map(normLow)) {
+      if (path17.startsWith(prefix)) retained.push(normLow(dataMigration.to) + "/" + path17.slice(prefix.length));
     }
   }
   const exactPaths = new Set([...retained, ...managed.flatMap((m) => m.files), dreamRel, doneRel, paths.memoryHealth, paths.memoryBase].map(normLow));
@@ -2835,10 +2835,10 @@ function loadProjectGlossary(vault, name2, opts = {}) {
   const link = projectProperty(vault, project, read, (lines) => lines.slice(1, frontmatterEnd(lines)).map((line) => /^glossary:\s*["']?\[\[([^\]#|]+)\]\]["']?\s*$/.exec(line)?.[1]).find(Boolean));
   if (link === null) return null;
   const cleanLink = link ? String(link).replace(/\\/g, "/") : "";
-  const path16 = cleanLink ? /\.md$/i.test(cleanLink) ? cleanLink : `${cleanLink}.md` : fallback;
-  const raw = read(path16);
+  const path17 = cleanLink ? /\.md$/i.test(cleanLink) ? cleanLink : `${cleanLink}.md` : fallback;
+  const raw = read(path17);
   if (raw == null || isPrivateFrontmatter(raw)) return null;
-  return { path: path16, project, entries: parseProjectGlossary(raw) };
+  return { path: path17, project, entries: parseProjectGlossary(raw) };
 }
 function loadProjectDomain(vault, name2, opts = {}) {
   const reader = projectReader(vault, name2, opts);
@@ -2935,8 +2935,8 @@ function formatGlossaryHistory(glossary, entries, query = "") {
 }
 
 // src/context-core/cli.js
-import fs13 from "node:fs";
-import path15 from "node:path";
+import fs15 from "node:fs";
+import path16 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/context-core/shared-memory.js
@@ -3451,9 +3451,18 @@ function computeAnchorHash(text) {
   const norm = String(text || "").replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
   return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
 }
+function vaultIndexKey(realVault) {
+  const raw = String(realVault || "");
+  return createHash2("sha256").update(process.platform === "win32" ? raw.toLowerCase() : raw).digest("hex").slice(0, 16);
+}
+function vaultHitsFilePath(cacheFile) {
+  const s = String(cacheFile || "");
+  if (!s) return "";
+  return s.endsWith(".json") ? `${s.slice(0, -5)}.hits.jsonl` : `${s}.hits.jsonl`;
+}
 function indexFilePath(realVault, indexDir = "") {
   const dir = indexDir ? path6.resolve(indexDir) : DEFAULT_INDEX_DIR();
-  const key = createHash2("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
+  const key = vaultIndexKey(realVault);
   return { dir, file: path6.join(dir, `${key}.json`) };
 }
 function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLogs = true } = {}) {
@@ -5432,7 +5441,7 @@ import { createHash as createHash4 } from "node:crypto";
 var OKF_VAULT_KEYS = ["type", "def", "domain", "category", "father", "status", "verified"];
 function blockedGeneratedError(ref, resolved) {
   if (resolved?.blockedMemoryStore) {
-    return `\u76EE\u6807\u5C5E\u4E8E Agent Deck \u8BB0\u5FC6\u5E93\uFF08\u5DF2\u6C89\u6DC0\u8BB0\u5FC6\u8BF7\u4F7F\u7528 memory_search / memory_read / memory_index \u68C0\u7D22\uFF0C\u4E0D\u6DF7\u5165\u666E\u901A\u7B14\u8BB0\uFF09\uFF1A${ref}`;
+    return `\u76EE\u6807\u5C5E\u4E8E Agent Deck \u8BB0\u5FC6\u5E93\uFF08\u5DF2\u6C89\u6DC0\u8BB0\u5FC6\u8BF7\u4F7F\u7528 context_brief / memory_search / memory_inspect \u68C0\u7D22\uFF0C\u4E0D\u6DF7\u5165\u666E\u901A\u7B14\u8BB0\uFF09\uFF1A${ref}`;
   }
   return `\u76EE\u6807\u5C5E\u4E8E AI/\u63D2\u4EF6\u81EA\u52A8\u751F\u6210\u6587\u4EF6\uFF0C\u4E0D\u4F5C\u4E3A\u7528\u6237\u6570\u636E\u53C2\u4E0E Vault \u68C0\u7D22\uFF1A${ref}`;
 }
@@ -6369,6 +6378,7 @@ function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420
 }
 
 // src/context-core/task-handoff.js
+import { execFileSync } from "node:child_process";
 import { createHash as createHash5 } from "node:crypto";
 import fs8 from "node:fs";
 import os2 from "node:os";
@@ -6623,6 +6633,165 @@ function verifyDeliverables(deliverables = [], { cwd = "", vaultPath = "", homeD
     externalCount,
     deliveryStatus
   };
+}
+function formatByteSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+function isGitWorktreeDir(dir) {
+  const raw = String(dir || "").trim();
+  if (!raw) return false;
+  try {
+    let cur = path10.resolve(expandHome(raw));
+    while (cur) {
+      const dotGit = path10.join(cur, ".git");
+      const st = fs8.lstatSync(dotGit, { throwIfNoEntry: false });
+      if (st) {
+        if (st.isDirectory()) return false;
+        if (!st.isFile()) return false;
+        const fd = fs8.openSync(dotGit, "r");
+        try {
+          const buf = Buffer.alloc(512);
+          const n = fs8.readSync(fd, buf, 0, 512, 0);
+          const head = buf.slice(0, n).toString("utf8");
+          return /^gitdir:\s*.*[/\\]worktrees[/\\]/im.test(head);
+        } finally {
+          fs8.closeSync(fd);
+        }
+      }
+      const parent = path10.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  } catch {
+  }
+  return false;
+}
+function inspectGitWorktree(cwd, { maxFiles = 20, timeoutMs = 2e3 } = {}) {
+  const raw = String(cwd || "").trim();
+  if (!raw) return null;
+  const resolved = path10.resolve(expandHome(raw));
+  if (!fs8.existsSync(resolved)) return null;
+  let statusOut = "";
+  try {
+    statusOut = execFileSync("git", ["status", "--porcelain=v1", "-b"], {
+      cwd: resolved,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      maxBuffer: 256 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true
+    });
+  } catch {
+    return null;
+  }
+  const rows = String(statusOut || "").replace(/\r\n/g, "\n").split("\n").filter((l) => l.length > 0);
+  let branch = "";
+  const dirtyRows = [];
+  for (const row of rows) {
+    if (!branch && row.startsWith("## ")) {
+      const header = row.slice(3).trim();
+      const unborn = /^No commits yet on (.+)$/.exec(header);
+      if (unborn) branch = unborn[1].trim();
+      else if (/^HEAD \(no branch\)/i.test(header)) branch = "HEAD (detached)";
+      else branch = header.split("...")[0].trim();
+      continue;
+    }
+    if (!row.startsWith("## ")) dirtyRows.push(row.replace(/\r$/, ""));
+  }
+  let head = "";
+  try {
+    head = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: resolved,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true
+    }).trim();
+  } catch {
+    head = "";
+  }
+  const cap = Math.max(1, Number(maxFiles) || 20);
+  return {
+    branch,
+    head,
+    isWorktree: isGitWorktreeDir(resolved),
+    dirtyFiles: dirtyRows.slice(0, cap),
+    totalDirty: dirtyRows.length
+  };
+}
+function formatHandoffSection(parsed = null, { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null } = {}) {
+  const hasParsed = Boolean(parsed?.hasHandoff);
+  const refs = Array.isArray(answerRefs) ? answerRefs.filter(Boolean) : [];
+  if (!hasParsed && !prevAgent && !prevCwd && !latestConclusion && !refs.length && !(gitState && gitState.totalDirty > 0)) return "";
+  const lines = ["\u4EFB\u52A1\u4EA4\u63A5\u4E0A\u4E0B\u6587\uFF08\u8BF7\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u4E0E\u4EA7\u7269\u7EE7\u7EED\uFF0C\u52FF\u4ECE\u96F6\u91CD\u505A\uFF09\uFF1A"];
+  if (prevAgent || prevState) {
+    const bits = [prevAgent ? `\u4E0A\u4E00\u68D2\uFF1A${prevAgent}` : "", prevState ? `\u505C\u4E0B\u72B6\u6001\uFF1A${prevState}` : ""].filter(Boolean);
+    lines.push(`- ${bits.join(" \xB7 ")}`);
+  }
+  const effectiveCwd = parsed?.cwd || prevCwd;
+  if (effectiveCwd) lines.push(`- \u5DE5\u4F5C\u76EE\u5F55\uFF1A\`${effectiveCwd}\``);
+  if (parsed?.version) lines.push(`- \u7248\u672C / \u5206\u652F\uFF1A${parsed.version}`);
+  if (gitState) {
+    lines.push(`- Git \u72B6\u6001\uFF1A\u5206\u652F \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${gitState.isWorktree ? "\uFF08git worktree\uFF09" : ""}`);
+    if (gitState.totalDirty > 0) {
+      lines.push(`- \u672A\u63D0\u4EA4\u6539\u52A8\uFF08${gitState.totalDirty} \u9879\uFF0C\u8BF7\u76F4\u63A5\u5728\u5F53\u524D\u76EE\u5F55\u57FA\u7840\u4E0A\u7EE7\u7EED\uFF0C\u52FF\u4E22\u5F03\u5DF2\u6709\u6539\u52A8\uFF09\uFF1A`);
+      for (const item of gitState.dirtyFiles || []) lines.push(`  - \`${item}\``);
+      if (gitState.totalDirty > (gitState.dirtyFiles?.length || 0)) {
+        lines.push(`  - \u2026\u5176\u4F59 ${gitState.totalDirty - gitState.dirtyFiles.length} \u9879`);
+      }
+    } else {
+      lines.push("- \u5DE5\u4F5C\u533A\u72B6\u6001\uFF1A\u5E72\u51C0\uFF08\u65E0\u672A\u63D0\u4EA4\u6539\u52A8\uFF09");
+    }
+  }
+  const checked = verified || (parsed?.deliverables?.length ? { items: parsed.deliverables.map((d) => ({ ...d, status: "unverified" })), readyCount: 0, totalLocal: 0, deliveryStatus: "reply-only" } : null);
+  if (checked?.items?.length) {
+    const statusText = checked.totalLocal > 0 ? `\u5DF2\u843D\u76D8 ${checked.readyCount}/${checked.totalLocal}` : checked.externalCount > 0 ? `\u5916\u94FE ${checked.externalCount} \u9879` : "\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u53EF\u6821\u9A8C\u8DEF\u5F84\uFF09";
+    lines.push(`- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A${statusText}`);
+    for (const item of checked.items) {
+      const verTag = item.version ? `\uFF08${item.version}\uFF09` : "";
+      if (item.status === "ready") {
+        const meta = item.isDirectory ? `\u76EE\u5F55${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}` : `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`;
+        lines.push(`  - [\u5DF2\u5C31\u7EEA] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08${meta}\uFF09`);
+      } else if (item.status === "empty") {
+        lines.push(`  - [\u7A7A\u6587\u4EF6] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF080 B\uFF0C\u8BF7\u6838\u5BF9\u662F\u5426\u672A\u5199\u5165\u5B8C\u6210\uFF09`);
+      } else if (item.status === "missing") {
+        lines.push(`  - [\u7F3A\u5931] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08\u78C1\u76D8\u672A\u627E\u5230\uFF0C\u52FF\u5047\u5B9A\u5DF2\u5B8C\u6210\uFF09`);
+      } else if (item.status === "external") {
+        lines.push(`  - [\u5916\u94FE] ${item.label}${verTag}\uFF1A${item.path}`);
+      } else {
+        lines.push(`  - [\u5F85\u6838\u5B9E] ${item.raw}`);
+      }
+    }
+  } else if (hasParsed || prevAgent) {
+    lines.push("- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u4EA7\u7269\uFF09");
+  }
+  if (parsed?.constraints?.length) {
+    lines.push("- \u786C\u7EA6\u675F\uFF1A");
+    for (const c of parsed.constraints) lines.push(`  - ${c}`);
+  }
+  if (parsed?.rejectedApproaches?.length) {
+    lines.push("- \u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u52FF\u91CD\u8BD5\uFF09\uFF1A");
+    for (const r of parsed.rejectedApproaches) lines.push(`  - ${r}`);
+  }
+  if (parsed?.done?.length) {
+    lines.push(`- \u5DF2\u5B8C\u6210\uFF1A${parsed.done.join("\uFF1B")}`);
+  }
+  if (parsed?.checks?.length) {
+    lines.push(`- \u5DF2\u8DD1\u9A8C\u8BC1\uFF1A${parsed.checks.join("\uFF1B")}`);
+  }
+  if (parsed?.next?.length) {
+    lines.push(`- \u5F85\u529E / \u4E0B\u4E00\u68D2\uFF1A${parsed.next.join("\uFF1B")}`);
+  }
+  if (latestConclusion) {
+    lines.push(`- \u4E0A\u4E00\u68D2\u7ED3\u8BBA\u6458\u8981\uFF1A${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`);
+  }
+  if (refs.length) {
+    lines.push(`- \u5B8C\u6574\u56DE\u7B54\u5F52\u6863\uFF1A${refs.map((r) => `\`${r}\``).join("\u3001")}`);
+  }
+  return lines.join("\n");
 }
 function asArray(val) {
   if (Array.isArray(val)) return val.map((v) => String(v || "").trim()).filter(Boolean);
@@ -7021,14 +7190,696 @@ function listHandoffProposals(vault, { taskRef = "", taskId = "", includeApplied
   return out;
 }
 
-// src/context-core/mcp-clients.js
-import fs11 from "node:fs";
-import os3 from "node:os";
-import path13 from "node:path";
+// src/context-core/context-assembler.js
+import fs10 from "node:fs";
 
-// src/context-core/mcp-formats.js
+// src/context-core/mcp-telemetry.js
 import fs9 from "node:fs";
 import path11 from "node:path";
+var MCP_TRACE_FILE_RE = /^mcp-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+var PRUNE_INTERVAL_MS = 6 * 3600 * 1e3;
+var MAX_HITS_READ_BYTES = 512 * 1024;
+var MAX_HITS_FILE_BYTES = 2 * 1024 * 1024;
+var DEFAULT_HITS_MAX_LINES = 1e4;
+function readFileTailUtf8(file, maxBytes = MAX_HITS_READ_BYTES) {
+  let fd = -1;
+  try {
+    const stat = fs9.statSync(file);
+    if (!stat.size) return "";
+    if (stat.size <= maxBytes) return fs9.readFileSync(file, "utf8");
+    fd = fs9.openSync(file, "r");
+    const buf = Buffer.alloc(maxBytes);
+    const start = stat.size - maxBytes;
+    const bytesRead = fs9.readSync(fd, buf, 0, maxBytes, start);
+    const text = buf.subarray(0, bytesRead).toString("utf8");
+    const nl = text.indexOf("\n");
+    return nl >= 0 ? text.slice(nl + 1) : "";
+  } finally {
+    if (fd >= 0) {
+      try {
+        fs9.closeSync(fd);
+      } catch {
+      }
+    }
+  }
+}
+function DEFAULT_MCP_TRACE_DIR() {
+  return path11.join(agentDeckHomeDir(), "traces");
+}
+function dayStamp(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+function sanitizeLabel(value, maxLen = 64) {
+  return String(value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, maxLen);
+}
+function hitsFileForVault(vault, indexDir = "") {
+  const realVault = realPathSafe(vault || "");
+  if (!realVault) return "";
+  const dir = indexDir ? path11.resolve(indexDir) : DEFAULT_INDEX_DIR();
+  const cacheFile = path11.join(dir, `${vaultIndexKey(realVault)}.json`);
+  return vaultHitsFilePath(cacheFile);
+}
+function readExternalHitStats(vault, { indexDir = "", maxLines = DEFAULT_HITS_MAX_LINES, maxBytes = MAX_HITS_READ_BYTES } = {}) {
+  const stats = {};
+  if (!vault) return stats;
+  const file = hitsFileForVault(vault, indexDir);
+  if (!file || !fs9.existsSync(file)) return stats;
+  try {
+    const raw = readFileTailUtf8(file, maxBytes);
+    const lines = raw.split(/\r?\n/).filter(Boolean);
+    const slice = lines.length > maxLines ? lines.slice(-maxLines) : lines;
+    for (const line of slice) {
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (!row || !Array.isArray(row.ids)) continue;
+      const day = typeof row.ts === "string" && /^\d{4}-\d{2}-\d{2}/.test(row.ts) ? row.ts.slice(0, 10) : "";
+      for (const rawId of row.ids) {
+        const id = sanitizeLabel(rawId, 64);
+        if (!id) continue;
+        const prev = stats[id] || { count: 0, lastAt: "" };
+        stats[id] = {
+          count: prev.count + 1,
+          lastAt: day && (!prev.lastAt || day > prev.lastAt) ? day : prev.lastAt
+        };
+      }
+    }
+  } catch {
+    return stats;
+  }
+  return stats;
+}
+function mergeHitStats(baseStats = null, externalStats = null) {
+  const out = {};
+  const add = (src) => {
+    if (!src || typeof src !== "object") return;
+    for (const [id, rec] of Object.entries(src)) {
+      if (!id || !rec || typeof rec !== "object") continue;
+      const count = Math.max(0, Number(rec.count) || 0);
+      const lastAt = typeof rec.lastAt === "string" ? rec.lastAt : "";
+      if (!out[id]) {
+        out[id] = { count, lastAt };
+      } else {
+        out[id] = {
+          count: out[id].count + count,
+          lastAt: lastAt && (!out[id].lastAt || lastAt > out[id].lastAt) ? lastAt : out[id].lastAt
+        };
+      }
+    }
+  };
+  add(baseStats);
+  add(externalStats);
+  return out;
+}
+function summarizeMcpTelemetry({ traceDir = "", days = 7, nowMs = Date.now() } = {}) {
+  const dir = traceDir ? path11.resolve(traceDir) : DEFAULT_MCP_TRACE_DIR();
+  const cutoff = dayStamp(nowMs - Math.max(0, (Number(days) || 7) - 1) * 864e5);
+  let totalCalls = 0;
+  let zeroHitCount = 0;
+  let totalOutputChars = 0;
+  const byTool = {};
+  const byClient = {};
+  const hitCounts = {};
+  const errorCounts = {};
+  try {
+    if (fs9.existsSync(dir)) {
+      const files2 = fs9.readdirSync(dir).filter((f) => {
+        const m = MCP_TRACE_FILE_RE.exec(f);
+        return Boolean(m && m[1] >= cutoff);
+      }).sort();
+      for (const file of files2) {
+        let raw = "";
+        try {
+          raw = fs9.readFileSync(path11.join(dir, file), "utf8");
+        } catch {
+          continue;
+        }
+        for (const line of raw.split(/\r?\n/)) {
+          if (!line.trim()) continue;
+          let row;
+          try {
+            row = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (!row || typeof row !== "object") continue;
+          totalCalls++;
+          if (row.zero_hit) zeroHitCount++;
+          totalOutputChars += Math.max(0, Number(row.output_chars) || 0);
+          const tool = String(row.tool || "unknown");
+          byTool[tool] = (byTool[tool] || 0) + 1;
+          const client = String(row.client || "unknown");
+          byClient[client] = (byClient[client] || 0) + 1;
+          if (row.error_code) {
+            const code = String(row.error_code);
+            errorCounts[code] = (errorCounts[code] || 0) + 1;
+          }
+          if (Array.isArray(row.hit_ids)) {
+            for (const id of row.hit_ids) {
+              const clean = sanitizeLabel(id, 64);
+              if (clean) hitCounts[clean] = (hitCounts[clean] || 0) + 1;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+  }
+  const topHitIds = Object.entries(hitCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([id, count]) => ({ id, count }));
+  return {
+    days: Math.max(1, Number(days) || 7),
+    totalCalls,
+    zeroHitCount,
+    zeroHitRate: totalCalls > 0 ? Number((zeroHitCount / totalCalls).toFixed(4)) : 0,
+    avgOutputChars: totalCalls > 0 ? Math.round(totalOutputChars / totalCalls) : 0,
+    byTool,
+    byClient,
+    topHitIds,
+    errorCounts
+  };
+}
+
+// src/context-core/context-assembler.js
+var DEFAULT_BRIEF_BUDGET = 4800;
+var MIN_BRIEF_BUDGET = 400;
+var MAX_BRIEF_BUDGET = 12e3;
+function clampBudgetChars(value, fallback = DEFAULT_BRIEF_BUDGET) {
+  if (value === void 0 || value === null || value === "") return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(MIN_BRIEF_BUDGET, Math.min(MAX_BRIEF_BUDGET, Math.floor(n)));
+}
+function inferProjectFromCwd(vault, cwd = "", { configDir = "" } = {}) {
+  const cwdClean = String(cwd || "").trim();
+  if (!cwdClean) return { projectName: "", isCodeProject: null, insideVault: false };
+  const realCwd = realPathSafe(cwdClean);
+  const realVault = vault ? realPathSafe(vault) : "";
+  const cfg = vault ? readPluginConfig(vault, { configDir }) : {};
+  const folders = cfg?.projectFolders && typeof cfg.projectFolders === "object" ? cfg.projectFolders : {};
+  const caseInsensitive = process.platform === "win32";
+  let bestName = "";
+  let bestLen = -1;
+  for (const [proj, folder] of Object.entries(folders)) {
+    if (!proj || !folder) continue;
+    const realProj = realPathSafe(String(folder));
+    if (isPathContainedIn(realProj, realCwd, { caseInsensitive }) && realProj.length > bestLen) {
+      bestName = proj;
+      bestLen = realProj.length;
+    }
+  }
+  const insideVault = Boolean(realVault && isPathContainedIn(realVault, realCwd, { caseInsensitive }));
+  if (bestName) return { projectName: bestName, isCodeProject: true, insideVault };
+  if (!realVault) return { projectName: "", isCodeProject: null, insideVault: false };
+  return { projectName: "", isCodeProject: !insideVault, insideVault };
+}
+function resolveContextScope(vault, {
+  cwd = "",
+  project = "",
+  taskRef = "",
+  configDir = "",
+  scope = "",
+  defaultScope = "all"
+} = {}) {
+  const pinnedShared = String(defaultScope || "").trim().toLowerCase() === "shared";
+  const vaultScope = pinnedShared || String(scope || "").trim().toLowerCase() === "shared" ? "shared" : "all";
+  const inferred = inferProjectFromCwd(vault, cwd, { configDir });
+  const projectName = String(project || "").trim() || inferred.projectName || "";
+  const isCodeProject = typeof inferred.isCodeProject === "boolean" ? inferred.isCodeProject : projectName ? Boolean(loadProjectDomain(vault, projectName, { configDir })) : null;
+  const domainName = projectName ? loadProjectDomain(vault, projectName, { configDir }) : "";
+  const identity = normalizeCanonicalTaskId(taskRef);
+  return {
+    projectName,
+    isCodeProject,
+    domainName,
+    taskId: identity.canonicalTaskId,
+    canonicalTaskRef: identity.canonicalTaskId,
+    vaultScope,
+    insideVault: inferred.insideVault
+  };
+}
+function collectTopConcepts(entries = [], limit = 10) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const e of entries) {
+    const seen = /* @__PURE__ */ new Set();
+    for (const raw of [...e.concepts || [], ...e.projectLink ? [e.projectLink] : []]) {
+      const name2 = normalizeLinkName(raw);
+      const lk = name2.toLowerCase();
+      if (!name2 || seen.has(lk)) continue;
+      seen.add(lk);
+      counts.set(name2, (counts.get(name2) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit);
+}
+function buildZeroHitRecovery({
+  query,
+  entries = [],
+  pool = [],
+  filters = {},
+  aliasMap = null,
+  hitStats = null,
+  findVaultNotes = null,
+  toolsMode = "all",
+  nowMs = Date.now()
+}) {
+  const relaxedCounts = {};
+  const countWith = (override) => {
+    const opts = {
+      kind: filters.kind || "",
+      project: filters.project || "",
+      domain: filters.domain || "",
+      domainName: filters.domainName || "",
+      isCodeProject: filters.isCodeProject ?? null,
+      verifiedOnly: Boolean(filters.verifiedOnly),
+      trust: filters.trust || "",
+      includeStale: Boolean(filters.includeStale),
+      includeInactive: Boolean(filters.includeInactive),
+      includeProposed: Boolean(filters.includeProposed),
+      aliasMap,
+      hitStats,
+      nowMs,
+      ...override
+    };
+    const base = override.useAllEntries || override.project === "" || override.kind === "" || override.domain === "" ? entries.filter((e) => !e.private && (opts.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed") && inDateRange(e, { since: filters.since || "", until: filters.until || "" })) : pool;
+    return searchMemories(base, query, 20, opts).length;
+  };
+  if (filters.project) relaxedCounts.dropProject = countWith({ project: "" });
+  if (filters.kind) relaxedCounts.dropKind = countWith({ kind: "" });
+  if (filters.domain) relaxedCounts.dropDomain = countWith({ domain: "" });
+  if (filters.verifiedOnly || filters.trust) relaxedCounts.dropTrust = countWith({ verifiedOnly: false, trust: "" });
+  if (!filters.includeStale) relaxedCounts.includeStale = countWith({ includeStale: true });
+  if (!filters.includeInactive) relaxedCounts.includeInactive = countWith({ includeInactive: true, includeStale: true, useAllEntries: true });
+  if (!filters.includeProposed) relaxedCounts.includeProposed = countWith({ includeProposed: true, useAllEntries: true });
+  const topConcepts = collectTopConcepts(activeMemories(entries), 8);
+  let vaultHints = [];
+  if (toolsMode !== "memory-only" && typeof findVaultNotes === "function" && String(query || "").trim()) {
+    try {
+      const vRes = findVaultNotes(query, 3);
+      if (Array.isArray(vRes?.items)) {
+        vaultHints = vRes.items.slice(0, 3).map((it) => ({ name: it.name, path: it.path }));
+      }
+    } catch {
+    }
+  }
+  const lines = [`\u6CA1\u6709\u5339\u914D\u300C${query}\u300D\u7684\u8BB0\u5FC6\uFF08\u5F53\u524D\u7B5B\u9009\u6C60 ${pool.length} \u6761\uFF09\u3002`];
+  const relaxLabels = {
+    dropProject: "\u53BB\u6389 project \u8FC7\u6EE4",
+    dropKind: "\u53BB\u6389 kind \u8FC7\u6EE4",
+    dropDomain: "\u53BB\u6389 domain \u8FC7\u6EE4",
+    dropTrust: "\u653E\u5BBD trust/verified_only",
+    includeStale: "\u5305\u542B\u8FC7\u590D\u6838\u671F (include_stale: true)",
+    includeInactive: "\u5305\u542B\u5386\u53F2\u5DF2\u66FF\u4EE3/\u5F52\u6863 (include_inactive: true)",
+    includeProposed: "\u5305\u542B\u5F85\u5BA1\u63D0\u6848 (include_proposed: true)"
+  };
+  const helpfulRelax = Object.entries(relaxedCounts).filter(([, n]) => n > 0);
+  if (helpfulRelax.length) {
+    lines.push("\u53EF\u653E\u5BBD\u6761\u4EF6\u53EC\u56DE\uFF1A");
+    for (const [key, n] of helpfulRelax) lines.push(`- ${relaxLabels[key] || key} \u2192 ${n} \u6761`);
+  }
+  if (topConcepts.length) {
+    lines.push(`\u9AD8\u9891\u6982\u5FF5\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+  }
+  if (vaultHints.length) {
+    lines.push(`\u5168\u5E93\u7B14\u8BB0\u7EBF\u7D22\uFF08\u53EF\u6539\u7528 vault_read\uFF09\uFF1A${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("\u3001")}`);
+  } else if (toolsMode !== "memory-only") {
+    lines.push('\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u3001\u67E5 `context_brief(mode="index")`\uFF0C\u6216\u7528 `vault_find` \u641C\u624B\u5199\u7B14\u8BB0\u539F\u6587\u3002');
+  } else {
+    lines.push('\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u6216\u8C03\u7528 `context_brief(mode="index")` \u67E5\u770B\u5168\u90E8\u4E3B\u9898\u3002');
+  }
+  return { text: lines.join("\n"), relaxedCounts, topConcepts, vaultHints };
+}
+function compactBullet(entry, { why = [] } = {}) {
+  const proj = entry.project ? ` [${entry.project}]` : "";
+  const badge = entry.verified ? "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
+  const src = (entry.sources || []).map(sourceLink).find(Boolean);
+  const srcHint = src ? ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
+  const whyHint = why.length ? `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
+  return `- ${entry.type || entry.kind}${badge}${proj}\uFF1A${entry.text}${whyHint}${srcHint} (${entry.id})`;
+}
+function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } = {}) {
+  let proposals = [];
+  if (taskRef) {
+    proposals = listHandoffProposals(vault, { taskRef, configDir });
+  } else if (cwd) {
+    const realCwd = realPathSafe(cwd);
+    const caseInsensitive = process.platform === "win32";
+    proposals = listHandoffProposals(vault, { configDir }).filter((p) => {
+      if (!p.cwd) return false;
+      const realPCwd = realPathSafe(p.cwd);
+      return isPathContainedIn(realPCwd, realCwd, { caseInsensitive }) || isPathContainedIn(realCwd, realPCwd, { caseInsensitive });
+    });
+  }
+  const latest = proposals[0] || null;
+  if (!latest) return { text: "", checkpoint: null, gitState: null };
+  const parsed = parseTaskHandoff(latest.body || "");
+  if (!parsed.cwd && latest.cwd) parsed.cwd = latest.cwd;
+  if (!parsed.version && latest.version) parsed.version = latest.version;
+  if (!parsed.constraints?.length && latest.constraints?.length) parsed.constraints = latest.constraints;
+  if (!parsed.rejectedApproaches?.length && latest.rejectedApproaches?.length) parsed.rejectedApproaches = latest.rejectedApproaches;
+  const effectiveCwd = parsed.cwd || cwd || "";
+  const verified = verifyDeliverables(parsed.deliverables, { cwd: effectiveCwd, vaultPath: vault });
+  const realVault = realPathSafe(vault);
+  const gitState = effectiveCwd && !isPathContainedIn(realVault, realPathSafe(effectiveCwd), { caseInsensitive: process.platform === "win32" }) ? inspectGitWorktree(effectiveCwd) : null;
+  const header = `\u5F53\u524D\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`;
+  const body = formatHandoffSection(parsed, {
+    verified,
+    prevAgent: latest.agent || "",
+    prevCwd: effectiveCwd,
+    gitState
+  });
+  return { text: [header, body].filter(Boolean).join("\n"), checkpoint: latest, gitState };
+}
+function packSectionsWithBudget(sections, budgetChars) {
+  const out = [];
+  let used = 0;
+  let truncated = false;
+  let omittedCount = 0;
+  for (let i = 0; i < sections.length; i++) {
+    const sec = sections[i];
+    if (!sec) continue;
+    const cost = sec.length + (out.length ? 2 : 0);
+    if (used + cost <= budgetChars) {
+      out.push(sec);
+      used += cost;
+      continue;
+    }
+    truncated = true;
+    const remaining = budgetChars - used - (out.length ? 2 : 0) - 42;
+    if (remaining >= 120) {
+      out.push(sec.slice(0, remaining).trimEnd() + "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09");
+      used = budgetChars;
+      omittedCount += sections.length - i - 1;
+    } else {
+      omittedCount += sections.length - i;
+    }
+    break;
+  }
+  if (truncated && omittedCount > 0) {
+    out.push(`\uFF08\u53D7\u9884\u7B97\u9650\u5236\uFF0C\u5DF2\u7701\u7565 ${omittedCount} \u6BB5\uFF1B\u53EF\u589E\u5927 budget_chars \u6216\u6309\u9700\u8C03\u7528 memory_search / memory_inspect\uFF09`);
+  }
+  return { text: out.join("\n\n"), truncated, omittedCount };
+}
+function assembleContextBrief(vault, opts = {}) {
+  const modeRaw = String(opts.mode || "bootstrap").trim().toLowerCase();
+  const mode = ["bootstrap", "index", "recent", "glossary"].includes(modeRaw) ? modeRaw : "bootstrap";
+  const budgetChars = clampBudgetChars(opts.budgetChars, DEFAULT_BRIEF_BUDGET);
+  const nowMs = opts.nowMs || Date.now();
+  const configDir = opts.configDir || "";
+  const scopeInfo = resolveContextScope(vault, {
+    cwd: opts.cwd || "",
+    project: opts.project || "",
+    taskRef: opts.taskRef || "",
+    configDir,
+    scope: opts.scope || "",
+    defaultScope: opts.defaultScope || "all"
+  });
+  if (!vault || !fs10.existsSync(vault)) {
+    return {
+      ok: false,
+      error: `\u627E\u4E0D\u5230 Vault \u6839\u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`,
+      scope: scopeInfo,
+      text: "",
+      truncated: false,
+      omittedCount: 0,
+      hitIds: [],
+      zeroHit: false,
+      sections: { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" },
+      stats: { cacheHits: 0, cacheMisses: 0, resultCount: 0 }
+    };
+  }
+  const since = String(opts.since || "");
+  const until = String(opts.until || "");
+  for (const [label, val] of [["since", since], ["until", until]]) {
+    if (val && !DATE_RE.test(val)) {
+      return {
+        ok: false,
+        code: "INVALID_ARGUMENT",
+        error: `${label} \u683C\u5F0F\u9700\u4E3A YYYY-MM-DD\uFF0C\u6536\u5230\uFF1A${val}`,
+        scope: scopeInfo,
+        text: "",
+        truncated: false,
+        omittedCount: 0,
+        hitIds: [],
+        zeroHit: false,
+        sections: { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" },
+        stats: { cacheHits: 0, cacheMisses: 0, resultCount: 0 }
+      };
+    }
+  }
+  const includeProposed = Boolean(opts.includeProposed);
+  const includeInactive = Boolean(opts.includeInactive);
+  const includeArchived = scopeInfo.vaultScope !== "shared" && includeInactive;
+  const { entries, cacheStats } = loadMemories(vault, { includeArchived, scope: scopeInfo.vaultScope, configDir });
+  const visible = visibleMemories(entries, { includeProposed });
+  const active = activeMemories(entries, { includeProposed });
+  const basePool = includeInactive ? visible : active;
+  const pool = basePool.filter((e) => inDateRange(e, { since, until }));
+  const indexes = mode === "recent" ? buildIndexes(visible) : null;
+  const activeIdx = mode === "recent" ? buildIndexes(active) : null;
+  const baseStats = opts.hitStats ?? (readPluginConfig(vault, { configDir })?.dream?.hitStats || null);
+  const mergedHitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir: opts.indexDir || "" }));
+  if (mode === "glossary") {
+    const project = scopeInfo.projectName;
+    if (!project) {
+      return {
+        ok: false,
+        code: "INVALID_ARGUMENT",
+        error: "glossary \u6A21\u5F0F\u9700\u8981\u6307\u5B9A project \u6216\u53EF\u63A8\u5BFC\u9879\u76EE\u7684 cwd",
+        scope: scopeInfo,
+        text: "",
+        truncated: false,
+        omittedCount: 0,
+        hitIds: [],
+        zeroHit: false,
+        sections: { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" },
+        stats: { cacheHits: cacheStats?.hits || 0, cacheMisses: cacheStats?.misses || 0, resultCount: 0 }
+      };
+    }
+    const glossary2 = loadProjectGlossary(vault, project, { configDir });
+    const rawText = opts.history ? formatGlossaryHistory(glossary2, entries, opts.query || "") : formatProjectGlossary(glossary2, matchGlossary(glossary2, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30 });
+    const text = rawText || "\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u5339\u914D\u7684\u53EF\u8BFB\u672F\u8BED\u3002";
+    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09" : text;
+    return {
+      ok: true,
+      scope: scopeInfo,
+      text: clipped,
+      truncated: clipped.length < text.length,
+      omittedCount: 0,
+      hitIds: [],
+      zeroHit: !rawText,
+      sections: { handoff: "", profile: "", glossary: clipped, memories: "", topicMap: "" },
+      stats: { cacheHits: cacheStats?.hits || 0, cacheMisses: cacheStats?.misses || 0, resultCount: rawText ? 1 : 0 }
+    };
+  }
+  if (mode === "index") {
+    const archivedCount = scopeInfo.vaultScope === "shared" ? 0 : countArchivedMemories(vault, { configDir });
+    const idxText = formatIndex(active, {
+      kind: opts.kind || "",
+      project: scopeInfo.projectName,
+      limit: Number(opts.limit) || 30
+    });
+    const statText = formatStats(entries, { vault, archivedCount });
+    const combined = withBudget([idxText, "", statText], budgetChars);
+    return {
+      ok: true,
+      scope: scopeInfo,
+      text: combined,
+      truncated: combined.length < idxText.length + statText.length + 2,
+      omittedCount: 0,
+      hitIds: [],
+      zeroHit: active.length === 0,
+      sections: { handoff: "", profile: "", glossary: "", memories: "", topicMap: combined },
+      stats: { cacheHits: cacheStats?.hits || 0, cacheMisses: cacheStats?.misses || 0, resultCount: active.length }
+    };
+  }
+  if (mode === "recent") {
+    const list = recentMemories(pool, Number(opts.limit) || 10, {
+      kind: opts.kind || "",
+      project: scopeInfo.projectName,
+      verifiedOnly: Boolean(opts.verifiedOnly),
+      trust: opts.trust || "",
+      includeStale: opts.includeStale !== false || includeInactive,
+      includeProposed,
+      nowMs
+    });
+    if (!list.length) {
+      return {
+        ok: true,
+        scope: scopeInfo,
+        text: "\u8BB0\u5FC6\u5E93\u5F53\u524D\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6761\u76EE\u3002",
+        truncated: false,
+        omittedCount: 0,
+        hitIds: [],
+        zeroHit: true,
+        sections: { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" },
+        stats: { cacheHits: cacheStats?.hits || 0, cacheMisses: cacheStats?.misses || 0, resultCount: 0 }
+      };
+    }
+    const blocks = list.map((e, i) => `${i + 1}. ${formatEntry(e, [], {
+      supersedes: (e.supersedes || []).map((id) => indexes?.resolveRef(id) || id),
+      supersededBy: indexes?.supersededBy.get(e.id) || indexes?.supersededBy.get(e.name) || [],
+      extendsList: (e.extends || []).map((id) => indexes?.resolveRef(id) || id),
+      extendedBy: activeIdx?.extendedBy?.get(e.id) || activeIdx?.extendedBy?.get(e.name) || [],
+      neighbors: neighborsOf(pool, e, { vault, limit: 2, indexes: activeIdx, includeProposed })
+    })}`);
+    const text = withBudget(blocks, budgetChars);
+    return {
+      ok: true,
+      scope: scopeInfo,
+      text,
+      truncated: text.includes("\u5DF2\u7701\u7565"),
+      omittedCount: 0,
+      hitIds: list.map((e) => e.id).filter(Boolean),
+      zeroHit: false,
+      sections: { handoff: "", profile: "", glossary: "", memories: text, topicMap: "" },
+      stats: { cacheHits: cacheStats?.hits || 0, cacheMisses: cacheStats?.misses || 0, resultCount: list.length }
+    };
+  }
+  const hitIds = [];
+  const sections = { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" };
+  const orderedBlocks = [];
+  if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
+    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
+    if (taskState.text) {
+      sections.handoff = taskState.text;
+      orderedBlocks.push(taskState.text);
+    }
+  }
+  const profile = buildMemoryProfile(active, {
+    projectName: scopeInfo.projectName,
+    projectScopedDynamic: Boolean(scopeInfo.domainName),
+    isCodeProject: scopeInfo.isCodeProject,
+    maxStatic: Number(opts.maxStatic) || 6,
+    maxDynamic: opts.maxDynamic !== void 0 ? Number(opts.maxDynamic) : 4,
+    maxChars: Math.min(1200, Math.floor(budgetChars * 0.45)),
+    hitStats: mergedHitStats,
+    nowMs
+  });
+  if (profile.staticEntries.length || profile.dynamicEntries.length) {
+    const profText = formatProfile(profile, { projectName: scopeInfo.projectName });
+    sections.profile = profText;
+    orderedBlocks.push(profText);
+    for (const id of [...profile.staticIds, ...profile.dynamicIds]) {
+      if (id && !hitIds.includes(id)) hitIds.push(id);
+    }
+  }
+  const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
+  if (glossary?.entries?.length) {
+    const matched = matchGlossary(glossary, opts.query || "");
+    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6 });
+    if (gText) {
+      sections.glossary = gText;
+      orderedBlocks.push(gText);
+    }
+  }
+  let zeroHit = false;
+  let queryResultCount = 0;
+  if (String(opts.query || "").trim()) {
+    let aliasMap = null;
+    if (typeof opts.aliasMapLoader === "function") {
+      try {
+        aliasMap = opts.aliasMapLoader();
+      } catch {
+        aliasMap = null;
+      }
+    }
+    aliasMap = withGlossaryAliases(aliasMap, glossary);
+    const hits = searchMemories(pool, String(opts.query).trim(), Number(opts.limit) || 5, {
+      kind: opts.kind || "",
+      project: scopeInfo.projectName,
+      domainName: scopeInfo.domainName,
+      isCodeProject: scopeInfo.isCodeProject,
+      verifiedOnly: Boolean(opts.verifiedOnly),
+      trust: opts.trust || "",
+      includeStale: Boolean(opts.includeStale || includeInactive),
+      includeInactive,
+      includeProposed,
+      aliasMap,
+      excludeIds: hitIds,
+      hitStats: mergedHitStats,
+      nowMs
+    });
+    if (hits.length) {
+      queryResultCount = hits.length;
+      const mLines = [`\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08${hits.length} \u6761\uFF09\uFF1A`, ...hits.map((h) => compactBullet(h.entry, { why: h.why }))];
+      sections.memories = mLines.join("\n");
+      orderedBlocks.push(sections.memories);
+      for (const h of hits) {
+        if (h.entry?.id && !hitIds.includes(h.entry.id)) hitIds.push(h.entry.id);
+      }
+    } else {
+      zeroHit = true;
+      const recovery = buildZeroHitRecovery({
+        query: String(opts.query).trim(),
+        entries,
+        pool,
+        filters: {
+          kind: opts.kind || "",
+          project: scopeInfo.projectName,
+          domainName: scopeInfo.domainName,
+          isCodeProject: scopeInfo.isCodeProject,
+          verifiedOnly: Boolean(opts.verifiedOnly),
+          trust: opts.trust || "",
+          includeStale: Boolean(opts.includeStale || includeInactive),
+          includeInactive,
+          includeProposed,
+          since: opts.since || "",
+          until: opts.until || ""
+        },
+        aliasMap,
+        hitStats: mergedHitStats,
+        findVaultNotes: opts.findVaultNotes || null,
+        toolsMode: opts.toolsMode || "all",
+        nowMs
+      });
+      sections.memories = recovery.text;
+      orderedBlocks.push(recovery.text);
+    }
+  }
+  const verifiedCount = active.filter((e) => deriveTrustLevel(e) === "human-reviewed").length;
+  const staleCount = active.filter((e) => isMemoryStale(e, nowMs)).length;
+  const topConcepts = collectTopConcepts(active, 10);
+  const mapLines = [
+    `\u8BB0\u5FC6\u5730\u56FE\uFF1A\u5171 ${active.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u4EBA\u5DE5\u786E\u8BA4 ${verifiedCount} \u6761${staleCount ? `\uFF0C\u8FC7\u590D\u6838\u671F ${staleCount} \u6761` : ""}\uFF09${scopeInfo.projectName ? ` \xB7 \u5F53\u524D\u9879\u76EE\uFF1A${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 \u9886\u57DF\uFF1A${scopeInfo.domainName}` : ""}`
+  ];
+  if (topConcepts.length) {
+    mapLines.push(`\u53EF\u67E5\u4E3B\u9898\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+  }
+  sections.topicMap = mapLines.join("\n");
+  orderedBlocks.push(sections.topicMap);
+  const packed = packSectionsWithBudget(orderedBlocks, budgetChars);
+  return {
+    ok: true,
+    scope: scopeInfo,
+    text: packed.text,
+    truncated: packed.truncated,
+    omittedCount: packed.omittedCount,
+    hitIds,
+    zeroHit,
+    sections,
+    stats: {
+      cacheHits: cacheStats?.hits || 0,
+      cacheMisses: cacheStats?.misses || 0,
+      resultCount: hitIds.length || queryResultCount
+    }
+  };
+}
+
+// src/context-core/mcp-clients.js
+import fs13 from "node:fs";
+import os3 from "node:os";
+import path14 from "node:path";
+
+// src/context-core/mcp-formats.js
+import fs11 from "node:fs";
+import path12 from "node:path";
 var MCP_SERVER_NAME = "agent-deck-memory";
 var DSH_RECALL_HOOK_ID = "agent-deck-memory-hook";
 function normalizeCfgDir(dir) {
@@ -7038,7 +7889,7 @@ function customConfigDirFlag(configDir) {
   return normalizeCfgDir(configDir);
 }
 function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir = "", { scope = "" } = {}) {
-  const args = [path11.resolve(mcpScript), "--vault", path11.resolve(vaultPath)];
+  const args = [path12.resolve(mcpScript), "--vault", path12.resolve(vaultPath)];
   const customCfg = customConfigDirFlag(configDir);
   if (customCfg) args.push("--config-dir", customCfg);
   if (allowWrite) args.push("--allow-write");
@@ -7084,18 +7935,18 @@ function parseServerArgs(args = []) {
 }
 function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {
   let mode = 384;
-  if (fs9.existsSync(filePath)) {
+  if (fs11.existsSync(filePath)) {
     try {
-      const st = fs9.statSync(filePath);
+      const st = fs11.statSync(filePath);
       if (st.mode & 511) mode = st.mode & 511;
     } catch {
     }
     if (backup) {
       const bakPath = `${filePath}.agent-deck.bak`;
-      fs9.copyFileSync(filePath, bakPath);
+      fs11.copyFileSync(filePath, bakPath);
       if (process.platform !== "win32") {
         try {
-          fs9.chmodSync(bakPath, mode);
+          fs11.chmodSync(bakPath, mode);
         } catch {
         }
       }
@@ -7601,9 +8452,9 @@ function buildDshHookChildLines({ queryScript = "", vaultPath = "", configDir = 
   const customCfg = customConfigDirFlag(configDir);
   const lines = [
     `${pad}- id: ${DSH_RECALL_HOOK_ID}`,
-    `${sub}name: ${JSON.stringify(path11.resolve(queryScript))}`,
+    `${sub}name: ${JSON.stringify(path12.resolve(queryScript))}`,
     `${sub}config:`,
-    `${cfgSub}vaultPath: ${JSON.stringify(path11.resolve(vaultPath))}`
+    `${cfgSub}vaultPath: ${JSON.stringify(path12.resolve(vaultPath))}`
   ];
   if (customCfg) lines.push(`${cfgSub}configDir: ${JSON.stringify(customCfg)}`);
   return lines;
@@ -7743,8 +8594,8 @@ var FORMAT_CODECS = {
 };
 
 // src/context-core/mcp-handshake.js
-import fs10 from "node:fs";
-import path12 from "node:path";
+import fs12 from "node:fs";
+import path13 from "node:path";
 import { spawnSync } from "node:child_process";
 var HANDSHAKE_STEP_SCRIPT = `
 const fs = require("fs");
@@ -7755,6 +8606,8 @@ const child = spawn(cfg.bin, cfg.args, { stdio: ["pipe", "pipe", "pipe"], window
 let buf = "";
 let errBuf = "";
 let initDone = false;
+let serverVersion = "";
+let hasInstructions = false;
 let settled = false;
 const finish = (res) => {
   if (settled) return;
@@ -7765,10 +8618,10 @@ const finish = (res) => {
   process.exit(0);
 };
 const timer = setTimeout(() => {
-  finish({ ok: false, toolsCount: 0, toolNames: [], error: initDone ? "tools/list \u8D85\u65F6" : "initialize \u63E1\u624B\u8D85\u65F6" });
+  finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: initDone ? "tools/list \u8D85\u65F6" : "initialize \u63E1\u624B\u8D85\u65F6" });
 }, cfg.timeoutMs);
 child.stderr.on("data", (d) => { errBuf += String(d); });
-child.on("error", (e) => finish({ ok: false, toolsCount: 0, toolNames: [], error: e && e.message || String(e) }));
+child.on("error", (e) => finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: e && e.message || String(e) }));
 child.stdout.on("data", (chunk) => {
   buf += String(chunk);
   for (;;) {
@@ -7778,33 +8631,55 @@ child.stdout.on("data", (chunk) => {
     buf = buf.slice(nl + 1);
     if (!line) continue;
     let msg;
-    try { msg = JSON.parse(line); } catch (e) { return finish({ ok: false, toolsCount: 0, toolNames: [], error: "\u65E0\u6548 JSON \u54CD\u5E94" }); }
+    try { msg = JSON.parse(line); } catch (e) { return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: "\u65E0\u6548 JSON \u54CD\u5E94" }); }
     if (msg.id === 1) {
-      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], error: msg.error.message || "initialize rejected" });
+      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: msg.error.message || "initialize rejected" });
       const ver = msg.result && msg.result.protocolVersion;
       if (!supported.has(ver) || !msg.result || typeof msg.result.capabilities !== "object") {
-        return finish({ ok: false, toolsCount: 0, toolNames: [], error: "\u4E0D\u652F\u6301\u7684 MCP \u534F\u8BAE\u7248\u672C\uFF1A" + String(ver || "") });
+        return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: "\u4E0D\u652F\u6301\u7684 MCP \u534F\u8BAE\u7248\u672C\uFF1A" + String(ver || "") });
       }
+      serverVersion = String((msg.result.serverInfo && msg.result.serverInfo.version) || "");
+      hasInstructions = typeof msg.result.instructions === "string" && msg.result.instructions.trim().length > 0;
       initDone = true;
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\\n");
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\\n");
     } else if (msg.id === 2) {
-      if (!initDone) return finish({ ok: false, toolsCount: 0, toolNames: [], error: "\u672A\u5B8C\u6210 initialize \u5373\u8FD4\u56DE tools/list" });
-      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], error: msg.error.message || "tools/list error" });
+      if (!initDone) return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: "\u672A\u5B8C\u6210 initialize \u5373\u8FD4\u56DE tools/list" });
+      if (msg.error) return finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: msg.error.message || "tools/list error" });
       const tools = Array.isArray(msg.result && msg.result.tools) ? msg.result.tools : [];
       const toolNames = tools.map((t) => t.name);
+      const hasBrief = toolNames.includes("context_brief");
+      const hasInspect = toolNames.includes("memory_inspect");
       const hasPropose = toolNames.includes("memory_propose");
+      const hasCheckpoint = toolNames.includes("task_checkpoint");
       const hasVaultTools = toolNames.includes("vault_find");
       const wantMode = cfg.toolsMode === "memory-only" ? "memory-only" : "all";
-      const okCount = wantMode === "memory-only" ? (tools.length >= 6 && !hasVaultTools) : (tools.length >= 10 && hasVaultTools);
-      const ok = okCount && (cfg.allowWrite ? hasPropose : !hasPropose);
+      const expectedCount = wantMode === "memory-only"
+        ? (cfg.allowWrite ? 4 : 3)
+        : (cfg.allowWrite ? 8 : 6);
+      const readOnlySet = new Set(["context_brief", "memory_search", "memory_inspect", "vault_find", "vault_read", "vault_related"]);
+      const annotationsOk = tools
+        .filter((t) => readOnlySet.has(t.name))
+        .every((t) => t.annotations && t.annotations.readOnlyHint === true);
+      const okMode = wantMode === "memory-only"
+        ? (!hasVaultTools && !hasCheckpoint)
+        : (hasVaultTools && (cfg.allowWrite ? hasCheckpoint : !hasCheckpoint));
+      const okWrite = cfg.allowWrite ? hasPropose : !hasPropose;
+      const ok = hasInstructions && Boolean(serverVersion) && hasBrief && hasInspect && tools.length === expectedCount && okMode && okWrite && annotationsOk;
       try { child.stdin.end(); } catch {}
-      return finish({ ok, toolsCount: tools.length, toolNames, error: ok ? "" : "\u5DE5\u5177\u5217\u8868\u5F02\u5E38\uFF08mode=" + wantMode + ", count=" + tools.length + ", allowWrite=" + Boolean(cfg.allowWrite) + "\uFF09" });
+      return finish({
+        ok,
+        toolsCount: tools.length,
+        toolNames,
+        serverVersion,
+        hasInstructions,
+        error: ok ? "" : "\u5DE5\u5177\u5951\u7EA6\u5F02\u5E38\uFF08mode=" + wantMode + ", count=" + tools.length + "/" + expectedCount + ", allowWrite=" + Boolean(cfg.allowWrite) + ", instructions=" + hasInstructions + ", annotationsOk=" + annotationsOk + "\uFF09",
+      });
     }
   }
 });
 child.on("close", (code) => {
-  if (!settled) finish({ ok: false, toolsCount: 0, toolNames: [], error: errBuf.trim() || ("exit " + code) });
+  if (!settled) finish({ ok: false, toolsCount: 0, toolNames: [], serverVersion, hasInstructions, error: errBuf.trim() || ("exit " + code) });
 });
 child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", clientInfo: { name: "agent-deck-check", version: "1" }, capabilities: {} } }) + "\\n");
 `;
@@ -7818,17 +8693,17 @@ function verifyMcpHandshake({
   timeoutMs = 6e3,
   nodeBin = ""
 } = {}) {
-  if (!mcpScript || !fs10.existsSync(mcpScript)) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs: 0, error: `\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}` };
+  if (!mcpScript || !fs12.existsSync(mcpScript)) {
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs: 0, error: `\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}` };
   }
-  if (!vaultPath || !fs10.existsSync(vaultPath)) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs: 0, error: `\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}` };
+  if (!vaultPath || !fs12.existsSync(vaultPath)) {
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs: 0, error: `\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}` };
   }
-  const resolved = nodeBin && fs10.existsSync(nodeBin) ? nodeBin : resolveNodeBinary();
+  const resolved = nodeBin && fs12.existsSync(nodeBin) ? nodeBin : resolveNodeBinary();
   let bin = resolved;
   let spawnEnv = process.env;
   if (!bin) {
-    if (process.versions?.electron && fs10.existsSync(process.execPath)) {
+    if (process.versions?.electron && fs12.existsSync(process.execPath)) {
       bin = process.execPath;
       spawnEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
     } else {
@@ -7837,7 +8712,7 @@ function verifyMcpHandshake({
   }
   const wantToolsMode = toolsMode || mcpSettingsOf(vaultPath, { configDir }).toolsMode;
   const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), configDir);
-  if (indexDir) args.push("--index-dir", path12.resolve(indexDir));
+  if (indexDir) args.push("--index-dir", path13.resolve(indexDir));
   const t0 = Date.now();
   const res = spawnSync(bin, ["-e", HANDSHAKE_STEP_SCRIPT], {
     input: JSON.stringify({ bin, args, allowWrite: Boolean(allowWrite), toolsMode: wantToolsMode, timeoutMs }),
@@ -7847,9 +8722,9 @@ function verifyMcpHandshake({
     windowsHide: true
   });
   const latencyMs = Date.now() - t0;
-  if (res.error) return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: res.error.message || String(res.error) };
+  if (res.error) return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs, error: res.error.message || String(res.error) };
   if (res.status !== 0 && !String(res.stdout || "").trim()) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: (res.stderr || "").trim() || `exit ${res.status}` };
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs, error: (res.stderr || "").trim() || `exit ${res.status}` };
   }
   try {
     const parsed = JSON.parse(String(res.stdout || "").trim());
@@ -7857,11 +8732,13 @@ function verifyMcpHandshake({
       ok: Boolean(parsed.ok),
       toolsCount: Number(parsed.toolsCount) || 0,
       toolNames: Array.isArray(parsed.toolNames) ? parsed.toolNames : [],
+      serverVersion: String(parsed.serverVersion || ""),
+      hasInstructions: Boolean(parsed.hasInstructions),
       latencyMs,
       error: parsed.error || ""
     };
   } catch (e) {
-    return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: `\u89E3\u6790 MCP \u54CD\u5E94\u5931\u8D25\uFF1A${e?.message || e}` };
+    return { ok: false, toolsCount: 0, toolNames: [], serverVersion: "", hasInstructions: false, latencyMs, error: `\u89E3\u6790 MCP \u54CD\u5E94\u5931\u8D25\uFF1A${e?.message || e}` };
   }
 }
 
@@ -7869,39 +8746,39 @@ function verifyMcpHandshake({
 var RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
 var RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
 function defaultHome(homeDir) {
-  return homeDir ? path13.resolve(homeDir) : os3.homedir();
+  return homeDir ? path14.resolve(homeDir) : os3.homedir();
 }
 function normPath2(p, platform = process.platform) {
   const s = String(p || "").trim();
   if (!s) return "";
   if (platform === "win32" || /^[a-z]:[\\/]|^\/\/\?\//i.test(s) || /^\\\\/.test(s)) return pathKey(s, platform);
-  const clean = path13.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
+  const clean = path14.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
   return clean;
 }
 function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
   const home = defaultHome(homeDir);
-  const codexHome = env?.CODEX_HOME && !homeDir ? path13.resolve(env.CODEX_HOME) : path13.join(home, ".codex");
-  const claudeDesktopPath = path13.join(
+  const codexHome = env?.CODEX_HOME && !homeDir ? path14.resolve(env.CODEX_HOME) : path14.join(home, ".codex");
+  const claudeDesktopPath = path14.join(
     osUserDataDir({ homeDir: home, platform, env: homeDir ? {} : env }),
     "Claude",
     "claude_desktop_config.json"
   );
-  const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir ? path13.join(path13.resolve(env.XDG_CONFIG_HOME), "opencode") : path13.join(home, ".config", "opencode");
-  const dshHome = env?.DSH_HOME && !homeDir ? path13.resolve(env.DSH_HOME) : path13.join(home, ".dsh");
+  const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir ? path14.join(path14.resolve(env.XDG_CONFIG_HOME), "opencode") : path14.join(home, ".config", "opencode");
+  const dshHome = env?.DSH_HOME && !homeDir ? path14.resolve(env.DSH_HOME) : path14.join(home, ".dsh");
   const specs = [
     {
       id: "claude-code",
       label: "Claude Code",
       format: "json",
-      configPath: path13.join(home, ".claude.json"),
-      detectPath: path13.join(home, ".claude"),
+      configPath: path14.join(home, ".claude.json"),
+      detectPath: path14.join(home, ".claude"),
       restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548"
     },
     {
       id: "codex",
       label: "Codex",
       format: "toml",
-      configPath: path13.join(codexHome, "config.toml"),
+      configPath: path14.join(codexHome, "config.toml"),
       detectPath: codexHome,
       restartHint: "\u91CD\u5F00 Codex \u4F1A\u8BDD\u751F\u6548"
     },
@@ -7909,16 +8786,16 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       id: "cursor",
       label: "Grok Build",
       format: "json",
-      configPath: path13.join(home, ".cursor", "mcp.json"),
-      detectPath: path13.join(home, ".cursor"),
+      configPath: path14.join(home, ".cursor", "mcp.json"),
+      detectPath: path14.join(home, ".cursor"),
       restartHint: "\u91CD\u542F Grok Build \u6216\u5237\u65B0 MCP \u751F\u6548"
     },
     {
       id: "antigravity",
       label: "Antigravity",
       format: "json",
-      configPath: path13.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      detectPath: path13.join(home, ".gemini", "antigravity"),
+      configPath: path14.join(home, ".gemini", "antigravity", "mcp_config.json"),
+      detectPath: path14.join(home, ".gemini", "antigravity"),
       restartHint: "\u5237\u65B0 Antigravity MCP \u751F\u6548"
     },
     {
@@ -7926,46 +8803,46 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       label: "Claude Desktop",
       format: "json",
       configPath: claudeDesktopPath,
-      detectPath: path13.dirname(claudeDesktopPath),
+      detectPath: path14.dirname(claudeDesktopPath),
       restartHint: "\u91CD\u542F Claude Desktop \u751F\u6548"
     },
     {
       id: "gemini-cli",
       label: "Gemini CLI",
       format: "json",
-      configPath: path13.join(home, ".gemini", "settings.json"),
-      detectPath: path13.join(home, ".gemini"),
+      configPath: path14.join(home, ".gemini", "settings.json"),
+      detectPath: path14.join(home, ".gemini"),
       restartHint: "\u91CD\u5F00 Gemini CLI \u4F1A\u8BDD\u751F\u6548"
     },
     {
       id: "opencode",
       label: "OpenCode",
       format: "opencode-json",
-      configPath: path13.join(openCodeDir, "opencode.json"),
+      configPath: path14.join(openCodeDir, "opencode.json"),
       detectPath: openCodeDir,
-      altDetectPaths: [path13.join(home, ".local", "share", "opencode")],
+      altDetectPaths: [path14.join(home, ".local", "share", "opencode")],
       restartHint: "\u91CD\u5F00 OpenCode \u4F1A\u8BDD\u751F\u6548"
     },
     {
       id: "dsh-desktop",
       label: "DeepSeek Harness",
       format: "dsh-cordis-yaml",
-      configPath: path13.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
-      detectPath: path13.join(dshHome, "profiles", "desktop"),
+      configPath: path14.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
+      detectPath: path14.join(dshHome, "profiles", "desktop"),
       restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548"
     },
     {
       id: "dsh-acp",
       label: "DeepSeek Harness (ACP)",
       format: "dsh-cordis-yaml",
-      configPath: path13.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
-      detectPath: path13.join(dshHome, "profiles", "acp"),
+      configPath: path14.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
+      detectPath: path14.join(dshHome, "profiles", "acp"),
       restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548"
     }
   ];
   if (configOverrides && typeof configOverrides === "object") {
     for (const spec of specs) {
-      if (configOverrides[spec.id]) spec.configPath = path13.resolve(configOverrides[spec.id]);
+      if (configOverrides[spec.id]) spec.configPath = path14.resolve(configOverrides[spec.id]);
     }
   }
   return specs;
@@ -7989,11 +8866,11 @@ function listRecallHookClients({
   const wantVault = normPath2(vaultPath, platform);
   const wantCfg = normHookCfgDir(configDir);
   return specs.map((spec) => {
-    const detected = fs11.existsSync(spec.detectPath) || fs11.existsSync(spec.configPath);
+    const detected = fs13.existsSync(spec.detectPath) || fs13.existsSync(spec.configPath);
     let parsed = { exists: false, found: false, name: "", vaultPath: "", configDir: "", error: "" };
-    if (fs11.existsSync(spec.configPath)) {
+    if (fs13.existsSync(spec.configPath)) {
       try {
-        parsed = { exists: true, ...readDshCordisHook(fs11.readFileSync(spec.configPath, "utf8")) };
+        parsed = { exists: true, ...readDshCordisHook(fs13.readFileSync(spec.configPath, "utf8")) };
       } catch (e) {
         parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
       }
@@ -8030,10 +8907,10 @@ function installRecallHook(clientId, {
   if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
     throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
   }
-  if (!vaultPath || !fs11.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
-  if (!queryScript || !fs11.existsSync(queryScript)) throw new Error(`\u627E\u4E0D\u5230 memory-query.mjs \u811A\u672C\uFF1A${queryScript || "(\u672A\u6307\u5B9A)"}`);
+  if (!vaultPath || !fs13.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
+  if (!queryScript || !fs13.existsSync(queryScript)) throw new Error(`\u627E\u4E0D\u5230 memory-query.mjs \u811A\u672C\uFF1A${queryScript || "(\u672A\u6307\u5B9A)"}`);
   const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  const raw = fs11.existsSync(spec.configPath) ? fs11.readFileSync(spec.configPath, "utf8") : "[]\n";
+  const raw = fs13.existsSync(spec.configPath) ? fs13.readFileSync(spec.configPath, "utf8") : "[]\n";
   const next = upsertDshCordisHook(raw, { queryScript, vaultPath, configDir });
   writeAtomicWithBackup(spec.configPath, next, { backup });
   return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, restartHint: spec.restartHint };
@@ -8049,22 +8926,22 @@ function uninstallRecallHook(clientId, {
     throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
   }
   const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  if (!fs11.existsSync(spec.configPath)) {
+  if (!fs13.existsSync(spec.configPath)) {
     return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
   }
-  const raw = fs11.readFileSync(spec.configPath, "utf8");
+  const raw = fs13.readFileSync(spec.configPath, "utf8");
   const next = removeDshCordisHook(raw);
   if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
   writeAtomicWithBackup(spec.configPath, next, { backup });
   return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
 }
 function readClientEntry(spec) {
-  if (!fs11.existsSync(spec.configPath)) {
+  if (!fs13.existsSync(spec.configPath)) {
     return { exists: false, found: false, command: "", args: [], error: "" };
   }
   let raw = "";
   try {
-    raw = fs11.readFileSync(spec.configPath, "utf8");
+    raw = fs13.readFileSync(spec.configPath, "utf8");
   } catch (e) {
     return { exists: true, found: false, command: "", args: [], error: e?.message || String(e) };
   }
@@ -8087,7 +8964,7 @@ function listMcpClients({
   const wantVault = vaultPath ? normPath2(vaultPath, platform) : "";
   const wantCfgDir = customConfigDirFlag(configDir);
   return specs.map((spec) => {
-    const detected = fs11.existsSync(spec.configPath) || fs11.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs11.existsSync(p));
+    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs13.existsSync(p));
     const cur = readClientEntry(spec);
     const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
     let status = "not-installed";
@@ -8097,12 +8974,12 @@ function listMcpClients({
       const sameVault = !wantVault || normPath2(parsed.vault, platform) === wantVault;
       const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = path13.basename(cur.command || "").toLowerCase();
+      const baseCmd = path14.basename(cur.command || "").toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!path13.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!path14.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + path13.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const rawRel = spec.configPath.startsWith(home + path14.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
@@ -8134,15 +9011,15 @@ function installMcpClient(clientId, {
   execPath = process.execPath,
   configOverrides = null
 } = {}) {
-  if (!vaultPath || !fs11.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
-  if (!mcpScript || !fs11.existsSync(mcpScript)) throw new Error(`\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}`);
+  if (!vaultPath || !fs13.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
+  if (!mcpScript || !fs13.existsSync(mcpScript)) throw new Error(`\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}`);
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
   const spec = specs.find((s) => s.id === clientId);
   if (!spec) throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u5BA2\u6237\u7AEF\uFF1A${clientId}`);
   const nodeCmd = resolveNodeBinary({ homeDir, platform, env, execPath }) || "node";
   const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), configDir);
   const codec = FORMAT_CODECS[spec.format] || FORMAT_CODECS.json;
-  const raw = fs11.existsSync(spec.configPath) ? fs11.readFileSync(spec.configPath, "utf8") : codec.defaultRaw;
+  const raw = fs13.existsSync(spec.configPath) ? fs13.readFileSync(spec.configPath, "utf8") : codec.defaultRaw;
   const next = codec.upsert(raw, MCP_SERVER_NAME, { command: nodeCmd, args, configPath: spec.configPath });
   writeAtomicWithBackup(spec.configPath, next, { backup });
   return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, allowWrite: Boolean(allowWrite), restartHint: spec.restartHint };
@@ -8157,11 +9034,11 @@ function uninstallMcpClient(clientId, {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
   const spec = specs.find((s) => s.id === clientId);
   if (!spec) throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u5BA2\u6237\u7AEF\uFF1A${clientId}`);
-  if (!fs11.existsSync(spec.configPath)) {
+  if (!fs13.existsSync(spec.configPath)) {
     return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
   }
   const codec = FORMAT_CODECS[spec.format] || FORMAT_CODECS.json;
-  const raw = fs11.readFileSync(spec.configPath, "utf8");
+  const raw = fs13.readFileSync(spec.configPath, "utf8");
   const next = codec.remove(raw, MCP_SERVER_NAME);
   if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
   writeAtomicWithBackup(spec.configPath, next, { backup });
@@ -8170,9 +9047,9 @@ function uninstallMcpClient(clientId, {
 
 // src/context-core/recall-hook.js
 import { createHash as createHash6, randomUUID as randomUUID2 } from "node:crypto";
-import fs12 from "node:fs";
+import fs14 from "node:fs";
 import os4 from "node:os";
-import path14 from "node:path";
+import path15 from "node:path";
 var DSH_HOOK_SOURCE_KIND = "agent-deck-memory";
 var DSH_HOOK_INJECT = {
   agents: { required: false },
@@ -8182,9 +9059,9 @@ var HOOK_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 var HOOK_STATE_MAX_FILES = 50;
 var MIN_PROMPT_RECALL_CHARS = 12;
 function defaultHookStateDir({ homeDir = "", stateDir = "" } = {}) {
-  if (stateDir) return path14.resolve(stateDir);
-  const home = homeDir ? path14.resolve(homeDir) : os4.homedir();
-  return path14.join(home, ".agent-deck", "hook-state");
+  if (stateDir) return path15.resolve(stateDir);
+  const home = homeDir ? path15.resolve(homeDir) : os4.homedir();
+  return path15.join(home, ".agent-deck", "hook-state");
 }
 function safeSessionKey(sessionId = "") {
   const raw = String(sessionId || "").trim() || "default";
@@ -8202,10 +9079,10 @@ function emptyHookState(now = Date.now()) {
 }
 function loadHookState(sessionId, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path14.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path15.join(dir, `${safeSessionKey(sessionId)}.json`);
   const now = opts.nowMs || Date.now();
   try {
-    const raw = fs12.readFileSync(filePath, "utf8");
+    const raw = fs14.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.version !== HOOK_STATE_VERSION || opts.scope && parsed.scope !== opts.scope) return emptyHookState(now);
     const updatedAt = Number(parsed.updatedAt) || 0;
@@ -8223,10 +9100,10 @@ function loadHookState(sessionId, opts = {}) {
 }
 function pruneHookStateDir(dir, now) {
   try {
-    const files2 = fs12.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => {
-      const p = path14.join(dir, n);
+    const files2 = fs14.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => {
+      const p = path15.join(dir, n);
       try {
-        return { path: p, mtimeMs: fs12.statSync(p).mtimeMs };
+        return { path: p, mtimeMs: fs14.statSync(p).mtimeMs };
       } catch {
         return null;
       }
@@ -8234,7 +9111,7 @@ function pruneHookStateDir(dir, now) {
     for (let i = 0; i < files2.length; i++) {
       if (i >= HOOK_STATE_MAX_FILES || now - files2[i].mtimeMs > HOOK_STATE_TTL_MS) {
         try {
-          fs12.rmSync(files2[i].path, { force: true });
+          fs14.rmSync(files2[i].path, { force: true });
         } catch {
         }
       }
@@ -8244,7 +9121,7 @@ function pruneHookStateDir(dir, now) {
 }
 function saveHookState(sessionId, state, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path14.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path15.join(dir, `${safeSessionKey(sessionId)}.json`);
   const now = opts.nowMs || Date.now();
   const payload = {
     version: HOOK_STATE_VERSION,
@@ -8258,7 +9135,7 @@ function saveHookState(sessionId, state, opts = {}) {
   pruneHookStateDir(dir, now);
   return filePath;
 }
-function inferProjectFromCwd(vault, cwd = "", { configDir = "" } = {}) {
+function inferProjectFromCwd2(vault, cwd = "", { configDir = "" } = {}) {
   const cwdClean = String(cwd || "").trim();
   if (!cwdClean) return { projectName: "", isCodeProject: null };
   const realCwd = realPathSafe(cwdClean);
@@ -8317,10 +9194,10 @@ function runSessionStartRecall({
   homeDir = "",
   nowMs = Date.now()
 } = {}) {
-  if (!vault || !fs12.existsSync(vault)) {
+  if (!vault || !fs14.existsSync(vault)) {
     return { injected: false, text: "", memoryIds: [], projectName: "", isCodeProject: null };
   }
-  const { projectName, isCodeProject } = inferProjectFromCwd(vault, cwd, { configDir });
+  const { projectName, isCodeProject } = inferProjectFromCwd2(vault, cwd, { configDir });
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
   const hitStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
   const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, projectName) };
@@ -8367,10 +9244,10 @@ function runPromptRecall({
   nowMs = Date.now()
 } = {}) {
   const cleanPrompt = String(prompt || "").trim();
-  if (!vault || !fs12.existsSync(vault) || cleanPrompt.length < MIN_PROMPT_RECALL_CHARS || /^[/!]/.test(cleanPrompt)) {
+  if (!vault || !fs14.existsSync(vault) || cleanPrompt.length < MIN_PROMPT_RECALL_CHARS || /^[/!]/.test(cleanPrompt)) {
     return { injected: false, text: "", memoryIds: [], mode: "skip", projectName: "" };
   }
-  const { projectName, isCodeProject } = inferProjectFromCwd(vault, cwd, { configDir });
+  const { projectName, isCodeProject } = inferProjectFromCwd2(vault, cwd, { configDir });
   const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, projectName) };
   const state = sessionId ? loadHookState(sessionId, stateOpts) : emptyHookState(nowMs);
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
@@ -8469,10 +9346,10 @@ function applyDshRecallHook(ctx, config = {}) {
       if (hdr?.parentSession || Number(hdr?.delegationDepth) > 0) return decision;
       const latestHuman = latestHumanPrompt(decision.messages);
       if (alreadyInjectedAfterLatestHuman(decision.messages, latestHuman.index)) return decision;
-      const vault = config.vaultPath ? path14.resolve(config.vaultPath) : resolveVault();
-      if (!vault || !fs12.existsSync(vault)) return decision;
+      const vault = config.vaultPath ? path15.resolve(config.vaultPath) : resolveVault();
+      if (!vault || !fs14.existsSync(vault)) return decision;
       const configDir = normalizeRelPath(config.configDir || "");
-      const stateDir = config.stateDir ? path14.resolve(config.stateDir) : "";
+      const stateDir = config.stateDir ? path15.resolve(config.stateDir) : "";
       let cwd = "";
       try {
         cwd = await ctx.workingDirectory?.ensure?.(event.agent, event.signal);
@@ -8482,7 +9359,7 @@ function applyDshRecallHook(ctx, config = {}) {
       if (!cwd) cwd = String(hdr?.cwd || "");
       const sessionId = String(event?.agent?.session?.id || hdr?.id || `dsh-${Date.now()}`);
       const prompt = latestHuman.text || latestHumanPrompt(event?.messages || []).text;
-      const { projectName } = inferProjectFromCwd(vault, cwd, { configDir });
+      const { projectName } = inferProjectFromCwd2(vault, cwd, { configDir });
       const state = loadHookState(sessionId, { stateDir, scope: recallScope(vault, configDir, projectName) });
       const blocks = [];
       if (!state.profileSent) {
@@ -8525,6 +9402,10 @@ var usage = () => [
   "  node memory-query.mjs vault-outline <\u7B14\u8BB0\u540D/\u8DEF\u5F84> [--vault /\u5E93\u6839]",
   "  node memory-query.mjs vault-read <\u7B14\u8BB0\u540D/\u8DEF\u5F84/#\u7AE0\u8282/#^\u5757\u53F7> [--start N] [--lines 120] [--hash H] [--include-ai-logs] [--include-handoff] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs vault-related <\u7B14\u8BB0\u540D/\u8DEF\u5F84> [--k 8] [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs context-brief [--cwd DIR] [--project P] [--task <ref>] [--query Q] [--mode bootstrap|index|recent|glossary] [--budget N] [--scope all|shared] [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs memory-inspect <\u8BB0\u5FC6ID/\u6587\u4EF6\u540D/\u6982\u5FF5\u540D> [--depth 2] [--scope all|shared] [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs task-checkpoint --task <[[\u7B14\u8BB0#^\u5757\u53F7]]> [--expected-revision N] [--idempotency-key K] [--constraint S] [--rejected S] [--agent A] [--cwd DIR] [--version V] [--deliverable P] [--done S] [--check S] [--next S] [--summary S] [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs mcp-stats [--days 7] [--trace-dir DIR]",
   "  node memory-query.mjs handoff-propose --task <[[\u7B14\u8BB0#^\u5757\u53F7]]> [--agent A] [--cwd DIR] [--version V] [--deliverable P] [--done S] [--check S] [--next S] [--summary S] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs handoff-list [--task <ref>] [--all] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs mcp-clients [--allow-write] [--vault /\u5E93\u6839]",
@@ -8566,6 +9447,16 @@ function run(argv, { start } = {}) {
     includeAiLogs: false,
     includeHandoff: false,
     task: "",
+    taskId: "",
+    expectedRevision: void 0,
+    idempotencyKey: "",
+    constraints: [],
+    rejectedApproaches: [],
+    query: "",
+    mode: "bootstrap",
+    budgetChars: 0,
+    days: 7,
+    traceDir: "",
     agent: "",
     version: "",
     deliverables: [],
@@ -8609,6 +9500,18 @@ function run(argv, { start } = {}) {
     else if (a === "--include-ai-logs") flags.includeAiLogs = true;
     else if (a === "--include-handoff") flags.includeHandoff = true;
     else if (a === "--task") flags.task = rest[++i] || "";
+    else if (a === "--task-id") flags.taskId = rest[++i] || "";
+    else if (a === "--expected-revision") {
+      const n = Number(rest[++i]);
+      if (Number.isFinite(n)) flags.expectedRevision = n;
+    } else if (a === "--idempotency-key") flags.idempotencyKey = rest[++i] || "";
+    else if (a === "--constraint") flags.constraints.push(rest[++i] || "");
+    else if (a === "--rejected") flags.rejectedApproaches.push(rest[++i] || "");
+    else if (a === "--query") flags.query = rest[++i] || "";
+    else if (a === "--mode") flags.mode = rest[++i] || "bootstrap";
+    else if (a === "--budget") flags.budgetChars = Number(rest[++i]) || 0;
+    else if (a === "--days") flags.days = Number(rest[++i]) || 7;
+    else if (a === "--trace-dir") flags.traceDir = rest[++i] || "";
     else if (a === "--agent") flags.agent = rest[++i] || "";
     else if (a === "--version") flags.version = rest[++i] || "";
     else if (a === "--deliverable") flags.deliverables.push(rest[++i] || "");
@@ -8665,9 +9568,9 @@ function run(argv, { start } = {}) {
   }
   if (!verb || verb === "-h" || verb === "--help") return { code: verb ? 0 : 2, out: usage() };
   const resolveScriptSibling = (vaultRoot = "", filename = "memory-mcp.mjs") => {
-    const sibling = path15.join(path15.dirname(fileURLToPath3(import.meta.url)), filename);
-    if (fs13.existsSync(sibling)) return sibling;
-    return vaultRoot ? path15.join(resolvePluginScriptsDir(vaultRoot), filename) : "";
+    const sibling = path16.join(path16.dirname(fileURLToPath3(import.meta.url)), filename);
+    if (fs15.existsSync(sibling)) return sibling;
+    return vaultRoot ? path16.join(resolvePluginScriptsDir(vaultRoot), filename) : "";
   };
   if (verb === "hook-uninstall") {
     const id = args[0] || "";
@@ -8689,8 +9592,20 @@ function run(argv, { start } = {}) {
       return { code: 1, out: e?.message || String(e) };
     }
   }
+  if (verb === "mcp-stats") {
+    const stats = summarizeMcpTelemetry({ traceDir: flags.traceDir, days: flags.days });
+    if (flags.json) return { code: 0, out: JSON.stringify(stats, null, 2) };
+    const pct = `${(stats.zeroHitRate * 100).toFixed(1)}%`;
+    const lines = [
+      `\u8FD1 ${stats.days} \u5929 MCP / Hook \u9065\u6D4B\uFF1A\u5171 ${stats.totalCalls} \u6B21\u8C03\u7528 \xB7 \u96F6\u53EC\u56DE ${stats.zeroHitCount}\uFF08${pct}\uFF09\xB7 \u5E73\u5747\u8F93\u51FA ${stats.avgOutputChars} \u5B57`
+    ];
+    const toolPairs = Object.entries(stats.byTool).sort((a, b) => b[1] - a[1]);
+    if (toolPairs.length) lines.push(`\u6309\u5DE5\u5177\uFF1A${toolPairs.map(([k, v]) => `${k}(${v})`).join("\u3001")}`);
+    if (stats.topHitIds.length) lines.push(`Top \u547D\u4E2D\u8BB0\u5FC6\uFF1A${stats.topHitIds.map((x) => `${x.id}(${x.count})`).join("\u3001")}`);
+    return { code: 0, out: lines.join("\n") };
+  }
   const vault = flags.vault ? resolveVaultRoot(flags.vault) : resolveVault(start);
-  if (!vault || !fs13.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `\u627E\u4E0D\u5230\u5E93\u6839\uFF1B\u7528 --vault \u6307\u8FC7\u6765\uFF1A${flags.vault || "(\u672A\u7ED9)"}` };
+  if (!vault || !fs15.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `\u627E\u4E0D\u5230\u5E93\u6839\uFF1B\u7528 --vault \u6307\u8FC7\u6765\uFF1A${flags.vault || "(\u672A\u7ED9)"}` };
   const indexOpts = {
     ...flags.indexDir ? { indexDir: flags.indexDir, persist: true } : {},
     ...flags.configDir ? { configDir: flags.configDir } : {}
@@ -8726,7 +9641,7 @@ function run(argv, { start } = {}) {
       const hasCliInput = Boolean(flags.cwd || flags.session || flags.prompt);
       if (!hasCliInput && !process.stdin.isTTY) {
         try {
-          const rawIn = fs13.readFileSync(0, "utf8").trim();
+          const rawIn = fs15.readFileSync(0, "utf8").trim();
           if (rawIn.startsWith("{")) stdinPayload = JSON.parse(rawIn);
         } catch {
         }
@@ -8796,14 +9711,73 @@ function run(argv, { start } = {}) {
     const res = vaultRelated(vault, target, { k, indexOpts });
     return { code: res.ok ? 0 : 1, out: formatVaultRelated(res) };
   }
+  if (verb === "context-brief") {
+    const brief = assembleContextBrief(vault, {
+      cwd: flags.cwd,
+      project: flags.project,
+      taskRef: flags.task || flags.taskId,
+      query: flags.query || args.join(" ").trim(),
+      mode: flags.mode,
+      scope: flags.scope,
+      kind: flags.kind,
+      trust: flags.trust,
+      verifiedOnly: flags.verified,
+      since: flags.since,
+      until: flags.until,
+      limit: flags.kExplicit ? flags.k : void 0,
+      includeStale: flags.includeStale || flags.all,
+      includeProposed: flags.includeProposed,
+      includeInactive: flags.all,
+      history: flags.history,
+      budgetChars: flags.budgetChars || void 0,
+      configDir: flags.configDir,
+      indexDir: flags.indexDir,
+      indexOpts,
+      aliasMapLoader: () => loadVaultAliasMap(vault, indexOpts),
+      findVaultNotes: (q, k) => vaultFind(vault, q, { k, indexOpts })
+    });
+    if (!brief.ok) return { code: 1, out: brief.error || "\u4E0A\u4E0B\u6587\u88C5\u914D\u5931\u8D25" };
+    return { code: 0, out: flags.json ? JSON.stringify(brief, null, 2) : brief.text };
+  }
+  if (verb === "task-checkpoint") {
+    try {
+      const res = writeTaskCheckpoint(vault, {
+        configDir: flags.configDir,
+        taskRef: flags.task || args.join(" ").trim(),
+        expectedRevision: flags.expectedRevision,
+        idempotencyKey: flags.idempotencyKey,
+        agent: flags.agent,
+        cwd: flags.cwd,
+        version: flags.version,
+        constraints: flags.constraints,
+        rejectedApproaches: flags.rejectedApproaches,
+        deliverables: flags.deliverables,
+        done: flags.done,
+        checks: flags.checks,
+        next: flags.next,
+        summary: flags.summary
+      });
+      if (!res.ok) {
+        return { code: 1, out: `[${res.code}] \u68C0\u67E5\u70B9\u7248\u672C\u51B2\u7A81\uFF08\u671F\u671B=${res.expectedRevision}\uFF0C\u5F53\u524D=${res.currentRevision}\uFF09\uFF1A${res.latestSummary || res.latestRelPath}` };
+      }
+      const tag = res.idempotent ? "\u547D\u4E2D\u5E42\u7B49\u91CD\u653E" : "\u5DF2\u5199\u5165\u68C0\u67E5\u70B9";
+      return { code: 0, out: `${tag}\uFF08status: proposed\uFF09\uFF1A${res.relPath}\uFF08task_id=${res.taskId}, revision=${res.revision}, \u4EA4\u4ED8\u72B6\u6001\uFF1A${res.deliveryStatus}\uFF09` };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
   if (verb === "handoff-propose") {
     try {
       const res = proposeHandoff(vault, {
         configDir: flags.configDir,
         taskRef: flags.task || args.join(" ").trim(),
+        expectedRevision: flags.expectedRevision,
+        idempotencyKey: flags.idempotencyKey,
         agent: flags.agent,
         cwd: flags.cwd,
         version: flags.version,
+        constraints: flags.constraints,
+        rejectedApproaches: flags.rejectedApproaches,
         deliverables: flags.deliverables,
         done: flags.done,
         checks: flags.checks,
@@ -8812,7 +9786,7 @@ function run(argv, { start } = {}) {
       });
       return {
         code: 0,
-        out: `\u5DF2\u5199\u5165\u4EA4\u63A5\u63D0\u6848\uFF08status: proposed\uFF09\uFF1A${res.relPath}\uFF08\u4EA4\u4ED8\u72B6\u6001\uFF1A${res.deliveryStatus}\uFF09`
+        out: `\u5DF2\u5199\u5165\u4EA4\u63A5\u63D0\u6848\uFF08status: proposed\uFF09\uFF1A${res.relPath}\uFF08task_id=${res.taskId}, revision=${res.revision}, \u4EA4\u4ED8\u72B6\u6001\uFF1A${res.deliveryStatus}\uFF09`
       };
     } catch (e) {
       return { code: 1, out: e?.message || String(e) };
@@ -8901,6 +9875,29 @@ function run(argv, { start } = {}) {
   if (verb === "stats") {
     const archivedCount = flags.scope === "shared" ? 0 : countArchivedMemories(vault, { configDir: flags.configDir });
     return { code: 0, out: formatStats(entries, { vault, archivedCount }) };
+  }
+  if (verb === "memory-inspect") {
+    const target = args.join(" ").trim();
+    if (!target) return { code: 2, out: usage() };
+    let allEntries = entries;
+    let hit = findMemory(allEntries, dir, target, flags);
+    if (!hit && flags.scope !== "shared") {
+      allEntries = loadMemories(vault, { includeArchived: true, scope: flags.scope, configDir: flags.configDir }).entries;
+      hit = findMemory(allEntries, dir, target, flags);
+    }
+    if (hit) {
+      const readIndexes = buildIndexes(visibleMemories(allEntries, flags));
+      const readExtras = {
+        supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
+        supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
+        extendsList: (hit.extends || []).map((id) => readIndexes.resolveRef(id) || id),
+        extendedBy: readIndexes.extendedBy?.get(hit.id) || readIndexes.extendedBy?.get(hit.name) || [],
+        neighbors: neighborsOf(pool, hit, { vault, limit: 2, indexes: readIndexes, includeProposed: flags.includeProposed })
+      };
+      const verification = formatCitationVerification(verifyMemoryCitations(vault, hit, { indexOpts }));
+      return { code: 0, out: [formatRead(hit, { verification }), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
+    }
+    return { code: 0, out: formatGraph(graphOf(allEntries, target, { vault, depth: flags.depth, includeProposed: flags.includeProposed })) };
   }
   if (verb === "graph") {
     const target = args.join(" ").trim();
@@ -9037,4 +10034,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 30;
+export const ASSET_VERSION = 31;

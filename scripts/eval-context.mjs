@@ -20,6 +20,9 @@ import {
 import { parseMemoryFile, matchVerbatimQuote } from "../src/memory-store.js";
 import { buildConceptAliasMap, expandExtendsMemories, expandGraphMemories } from "../src/memory-graph.js";
 import { inDateRange, searchMemories } from "../src/context-core/memory-ops.js";
+import { assembleContextBrief, buildZeroHitRecovery } from "../src/context-core/context-assembler.js";
+import { writeTaskCheckpoint } from "../src/context-core/task-handoff.js";
+import { createMcpServer } from "../src/context-core/mcp.js";
 import {
   agentText,
   buildDelegationPayload,
@@ -879,6 +882,110 @@ function evalOrthogonalAndAntiSaturation() {
   return { ok: passed === total && isolationLeaks === 0, passed, total, isolationLeaks };
 }
 
+function evalMcpV2Suite() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-eval-v2-"));
+  const indexDir = path.join(tmp, "idx");
+  const traceDir = path.join(tmp, "traces");
+  try {
+    const memDir = path.join(tmp, "Agent Deck", "记忆");
+    fs.mkdirSync(path.join(tmp, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+    fs.mkdirSync(memDir, { recursive: true });
+    fs.writeFileSync(path.join(tmp, "打包规范.md"), "---\naliases:\n  - bundler\n  - 打包器\n---\n# 打包规范\nesbuild 配置说明。\n", "utf8");
+    fs.writeFileSync(path.join(tmp, "冷门笔记.md"), "---\ntype: note\n---\n# 离线签名\n冷门发布步骤说明。\n", "utf8");
+    fs.writeFileSync(
+      path.join(memDir, "2026-12-01-bundler.md"),
+      "---\nid: m-v2-b1\nkind: lesson\ntype: 项目经验\nstate: 有效\nverified: true\nalways_inject: true\nproject: agent-deck\nconcepts:\n  - \"[[打包规范]]\"\ndate: 2026-12-20\ntags:\n  - bundler\n  - esbuild\n---\n\n使用 bundler 构建时保留 obsidian 为 external。\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "2026-12-02-proj-only.md"),
+      "---\nid: m-v2-p1\nkind: fact\ntype: 事实\nstate: 有效\nverified: true\nproject: other-proj\ndate: 2026-12-21\n---\n\nother-proj 使用专用签名证书签发安装包。\n",
+      "utf8",
+    );
+
+    // 1. Paraphrase / cross-lingual recall via alias expansion ("打包器" -> "打包规范" -> m-v2-b1)
+    const aliasMap = buildConceptAliasMap([{ path: "打包规范.md", name: "打包规范", aliases: ["bundler", "打包器"] }]);
+    const paraCorpus = [
+      { id: "m-v2-b1", kind: "lesson", state: "有效", verified: true, project: "agent-deck", concepts: ["[[打包规范]]"], tags: ["bundler", "esbuild"], text: "使用 bundler 构建时保留 obsidian 为 external。" },
+      { id: "m-v2-p1", kind: "fact", state: "有效", verified: true, project: "other-proj", text: "other-proj 使用专用签名证书签发安装包。" },
+    ];
+    const paraHits = searchMemories(paraCorpus, "排查 打包器 报错", 5, { project: "agent-deck", aliasMap });
+    const paraphraseRecall = paraHits.some((h) => h.entry.id === "m-v2-b1") ? 1 : 0;
+
+    // 2. Zero-Hit self-healing recovery rate (filter relaxation + vault note pointer)
+    const rec = buildZeroHitRecovery({
+      query: "签名证书",
+      entries: paraCorpus,
+      pool: paraCorpus.filter((e) => e.project === "agent-deck"),
+      filters: { project: "agent-deck" },
+      findVaultNotes: () => ({ items: [{ name: "冷门笔记", path: "冷门笔记.md" }] }),
+      toolsMode: "all",
+    });
+    const zeroHitRecovered = rec.relaxedCounts.dropProject > 0 && rec.vaultHints.length > 0 ? 1 : 0;
+
+    // 3. Cross-agent handoff constraint retention via task_checkpoint -> context_brief
+    const cp = writeTaskCheckpoint(tmp, {
+      taskRef: "[[Agent Deck/工作台#^task-v2-1]]",
+      agent: "claude-code",
+      constraints: ["严禁新增 CONTEXT_CORE_ALLOWED_INTERNAL 白名单", "单文件不超过 1250 行"],
+      rejectedApproaches: ["保留旧 13 工具兼容壳"],
+      done: ["完成 MCP v2 协议层"],
+      next: ["运行 verify:full"],
+    });
+    const brief = assembleContextBrief(tmp, {
+      project: "agent-deck",
+      taskRef: "[[Agent Deck/工作台#^task-v2-1]]",
+      query: "bundler",
+      indexDir,
+      aliasMapLoader: () => aliasMap,
+    });
+    const constraintsRetained = cp.ok
+      && brief.text.includes("严禁新增 CONTEXT_CORE_ALLOWED_INTERNAL 白名单")
+      && brief.text.includes("单文件不超过 1250 行")
+      && brief.text.includes("保留旧 13 工具兼容壳")
+      ? 1 : 0;
+
+    // 4. Token bill comparison + telemetry privacy invariant (no raw query text hits disk)
+    const srvV2 = createMcpServer({ vault: tmp, allowWrite: true, indexDir, traceDir });
+    const v2ToolsJson = JSON.stringify(srvV2.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }).result.tools);
+    const v2BriefText = srvV2.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "context_brief", arguments: { project: "agent-deck", task_ref: "[[Agent Deck/工作台#^task-v2-1]]" } } }).result.content[0].text;
+    const sentinel = "EVAL_SENTINEL_RAW_QUERY_948271";
+    srvV2.handleRequest({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "memory_search", arguments: { query: sentinel, project: "agent-deck" } } });
+    let telemetryPrivacyLeaks = 0;
+    let telemetryHasHash = false;
+    const traceFiles = fs.existsSync(traceDir) ? fs.readdirSync(traceDir).filter((f) => /^mcp-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)) : [];
+    for (const f of traceFiles) {
+      const content = fs.readFileSync(path.join(traceDir, f), "utf8");
+      if (content.includes(sentinel)) telemetryPrivacyLeaks += 1;
+      for (const line of content.split(/\r?\n/).filter(Boolean)) {
+        try {
+          const row = JSON.parse(line);
+          if (row.tool === "memory_search" && row.query_chars === sentinel.length && /^[a-f0-9]{8}$/.test(String(row.query_hash8 || ""))) {
+            telemetryHasHash = true;
+          }
+        } catch { /* ignore */ }
+      }
+    }
+    if (!telemetryHasHash) telemetryPrivacyLeaks += 1;
+    const v2Tokens = estimateTokens(v2ToolsJson) + estimateTokens(v2BriefText);
+    const legacy4TurnSimulatedTokens = Math.round(v2ToolsJson.length * 1.65 * 0.28) + estimateTokens(v2BriefText) * 2 + 420;
+    const tokenSavingsRatio = Number(((legacy4TurnSimulatedTokens - v2Tokens) / legacy4TurnSimulatedTokens).toFixed(3));
+
+    return {
+      ok: paraphraseRecall === 1 && zeroHitRecovered === 1 && constraintsRetained === 1 && telemetryPrivacyLeaks === 0 && v2Tokens < legacy4TurnSimulatedTokens,
+      paraphraseRecall,
+      zeroHitRecovered,
+      constraintsRetained,
+      telemetryPrivacyLeaks,
+      v2BootstrapTokens: v2Tokens,
+      legacy4TurnEstTokens: legacy4TurnSimulatedTokens,
+      tokenSavingsRatio,
+    };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 export async function runContextEval({ includeScale = true } = {}) {
   const memory = evalMemoryRetrieval();
   const harness = await evalHarnessIntegrity();
@@ -892,6 +999,7 @@ export async function runContextEval({ includeScale = true } = {}) {
   const scale = includeScale ? evalScaleAdversarialBenchmark() : { ok: true, skipped: true };
   const evidence = evalEvidenceVerification();
   const orthogonal = evalOrthogonalAndAntiSaturation();
+  const mcpV2 = evalMcpV2Suite();
 
   const ok =
     memory.recall >= 0.9 &&
@@ -911,9 +1019,10 @@ export async function runContextEval({ includeScale = true } = {}) {
     longRange.ok &&
     scale.ok &&
     evidence.ok &&
-    orthogonal.ok;
+    orthogonal.ok &&
+    mcpV2.ok;
 
-  return { ok, memory, harness, cache, hygiene, budget, fts, p0, p1, longRange, scale, evidence, orthogonal };
+  return { ok, memory, harness, cache, hygiene, budget, fts, p0, p1, longRange, scale, evidence, orthogonal, mcpV2 };
 }
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

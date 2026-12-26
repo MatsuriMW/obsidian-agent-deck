@@ -2,6 +2,7 @@
 
 import { Notice } from "obsidian";
 import { MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "../../constants.js";
+import { summarizeMcpTelemetry } from "../../context-core/mcp-telemetry.js";
 import { checkExternalAssets } from "../../trace.js";
 import { t } from "../../i18n.js";
 import { writeClipboard } from "../../host/host-bridge.js";
@@ -38,8 +39,8 @@ export function renderMemoryMcpCard(tab, body) {
   mcpCard.createDiv({ cls: "ad-mcp-assets", text: statusText });
 
   const defaultMcpPrompt = (mode) => (mode === "memory-only"
-    ? t("当涉及我的个人偏好、历史决定、项目踩坑经验或过往记忆时，先调用 agent-deck-memory MCP（memory_search / memory_graph / memory_recent / memory_read）查证再回答。")
-    : t("当涉及我的个人偏好、过往记忆或笔记库内容时，先调用 agent-deck-memory MCP 的 memory_search 与 vault_find / vault_outline / vault_read 查证（跳过 AI 自动流水，以用户手写笔记与已沉淀记忆为准），再回答。"));
+    ? t("开工或涉及个人偏好、历史决定、项目踩坑经验时，先调用 agent-deck-memory MCP 的 context_brief（1 轮拉齐画像/术语/主题），需要细节再用 memory_search / memory_inspect 查证。")
+    : t("开工或接力任务时先调用 1 次 agent-deck-memory MCP 的 context_brief（传 cwd 或 task_ref）；细查记忆用 memory_search / memory_inspect；查手写笔记用 vault_find / vault_read(mode=\"outline\"|\"read\") / vault_related；收尾时用 task_checkpoint 留存约束与进度。"));
 
   let mcpAllowWrite = mcpCfg.allowWrite;
   let renderClients = () => {};
@@ -86,11 +87,11 @@ export function renderMemoryMcpCard(tab, body) {
     },
   );
 
-  // 显性控制 2：允许提交候选记忆（持久化 --allow-write）
+  // 显性控制 2：允许提交候选记忆与检查点（持久化 --allow-write）
   tab.rowToggle(
     mcpCard,
     t("允许外部 Agent 提交候选记忆（--allow-write）"),
-    t("开启后增加 memory_propose 工具；外部写入仅进 AI 待审列表，绝不改动原笔记"),
+    t("开启后增加 memory_propose 与 task_checkpoint 工具；外部写入仅进待审列表（status: proposed），绝不改动原笔记"),
     mcpCfg.allowWrite,
     (v) => {
       mcpAllowWrite = Boolean(v);
@@ -185,6 +186,21 @@ export function renderMemoryMcpCard(tab, body) {
     }));
   };
   renderIndexStats();
+
+  const telSummary = summarizeMcpTelemetry({ days: 7 });
+  const telPct = `${(telSummary.zeroHitRate * 100).toFixed(1)}%`;
+  const telTop = telSummary.topHitIds.length
+    ? t(" ｜ Top 命中：{ids}", { ids: telSummary.topHitIds.slice(0, 3).map((x) => `${x.id}(${x.count})`).join("、") })
+    : "";
+  const telDesc = telSummary.totalCalls > 0
+    ? t("调用 {n} 次 ｜ 零召回率 {rate} ｜ 平均输出 {chars} 字{top}", {
+      n: telSummary.totalCalls,
+      rate: telPct,
+      chars: telSummary.avgOutputChars,
+      top: telTop,
+    })
+    : t("暂无调用记录（仅记录脱敏计数与延迟，不落原始查询明文）");
+  tab.row(mcpCard, t("近 7 天 MCP / Hook 遥测"), telDesc, () => {});
 
   // 显性控制 5：可手动编辑的 Agent 自动触发提示词 + 复制 / 恢复默认
   const promptField = mcpCard.createDiv({ cls: "ad-field ad-mcp-prompt" });

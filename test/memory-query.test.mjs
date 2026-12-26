@@ -669,7 +669,7 @@ test("项目术语从人工证据到待审、批准、派发与 GMCP，保留手
   write(other, "# 术语\n\n## 网络联调流程\n- 别名：GMCP\n- 定义：项目乙使用远端样例\n");
   write(journal, "- [[Projects/项目甲]] 验收\n  - ✍️ 答：术语更正：GMCP = 项目甲只允许本地调用 ^mem-source123\n  - ✍️ 答：验收通过：本地模拟收到了三条工具返回\n");
   plugin.jobs.j1 = { path: journal, startedAt: Date.now() };
-  const ask = (project) => mcp("memory_glossary", { project, query: "GMCP" });
+  const ask = (project) => mcp("context_brief", { mode: "glossary", project, query: "GMCP" });
   assert.match(ask("项目甲").content[0].text, /沿用第一版流程/);
   assert.match(ask("项目乙").content[0].text, /项目乙使用远端样例/);
   assert.equal(ask("").isError, true);
@@ -685,9 +685,9 @@ test("项目术语从人工证据到待审、批准、派发与 GMCP，保留手
   assert.match(read(glossary), /\[\[记录\/2026_12_02#\^mem-source123\]\]/);
   assert.match(ask("项目甲").content[0].text, /只允许本地调用/);
   assert.match(ask("项目乙").content[0].text, /使用远端样例/);
-  const history = mcp("memory_glossary", { project: "项目甲", query: "GMCP", history: true }).content[0].text;
+  const history = mcp("context_brief", { mode: "glossary", project: "项目甲", query: "GMCP", history: true }).content[0].text;
   assert.match(history, /沿用第一版流程 → 项目甲只允许本地调用/);
-  assert.doesNotMatch(mcp("memory_glossary", { project: "项目乙", history: true }).content[0].text, /沿用第一版流程/);
+  assert.doesNotMatch(mcp("context_brief", { mode: "glossary", project: "项目乙", history: true }).content[0].text, /沿用第一版流程/);
   assert.match(run(["glossary", "GMCP", "--vault", vaultPath, "--project", "项目甲"]).out, /只允许本地调用/);
   assert.match((await dream.pickContext("请按 GMCP 完成验收", { projectName: "项目甲" })).section, /只允许本地调用/);
   assert.doesNotMatch((await dream.pickContext("请按 GMCP 完成验收")).section, /项目甲只允许|项目乙使用/);
@@ -1197,7 +1197,7 @@ test("recall-hook: 仅向 DeepSeek Harness 开放安装与卸载（保留现有 
     const midOutline = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, configDir: ".outline-journal", homeDir: env.home });
     assert.equal(midOutline.every((c) => c.status === "outdated"), true);
 
-    // 拒绝非 DSH 客户端
+    // 拒绝非 DSH 客户端（Batch 4 维持仅支持 DSH Desktop/ACP）
     for (const blocked of ["claude-code", "cursor", "codex", "antigravity", "gemini-cli", "opencode"]) {
       assert.throws(
         () => installRecallHook(blocked, { vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home }),

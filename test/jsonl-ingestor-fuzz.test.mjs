@@ -535,6 +535,7 @@ test("bench-jsonl-search pure helpers compute median, iqr, p95, CLI args, and 7-
       ftsHotSynced: 5,
       ftsHits: 8,
       memoryRecalled: 4,
+      briefOk: true,
       privacyLeaks: 0,
       consistent: true,
     },
@@ -546,6 +547,9 @@ test("bench-jsonl-search pure helpers compute median, iqr, p95, CLI args, and 7-
       syncFtsHot: { unit: "deltaDocs", units: 5, unitsPerSec: 500, stats: goodStats },
       searchFtsIndex: { unit: "queries", units: 5, unitsPerSec: 500, stats: goodStats },
       pickMemoriesFromEntries: { unit: "queries", units: 4, unitsPerSec: 400, stats: goodStats },
+      contextBriefCold: { unit: "calls", units: 1, unitsPerSec: 100, stats: goodStats },
+      contextBriefHot: { unit: "calls", units: 1, unitsPerSec: 200, stats: goodStats },
+      loadMemoriesCacheHit: { unit: "files", units: 40, unitsPerSec: 4000, stats: goodStats },
     },
     caveats: ["synthetic corpus", "single platform"],
   };

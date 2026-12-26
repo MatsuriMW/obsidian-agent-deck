@@ -59,13 +59,13 @@
     },
     {
       "id": "context-core-cli-mcp",
-      "title": "纯 Node Context Core、CLI 与 stdio MCP Server",
-      "owners": ["src/context-core/cli.js", "src/context-core/mcp.js", "src/context-core/fts-index.js", "src/context-core/note-hygiene.js"],
+      "title": "纯 Node Context Core、CLI 与 stdio MCP Server v2",
+      "owners": ["src/context-core/cli.js", "src/context-core/mcp.js", "src/context-core/context-assembler.js", "src/context-core/mcp-telemetry.js", "src/context-core/fts-index.js", "src/context-core/note-hygiene.js"],
       "cliEntry": "scripts/memory-query.mjs",
-      "invariants": ["零 Obsidian/Electron/DOM 耦合", "private 与 excludedDirs 零泄漏", "status: proposed 未经确认不进默认检索"],
-      "testSuites": ["test/context-core.test.mjs", "test/memory-query.test.mjs", "test/memory-mcp.test.mjs", "test/mcp-clients.test.mjs", "test/fast-check-properties.test.mjs"],
+      "invariants": ["零 Obsidian/Electron/DOM 耦合", "private 与 excludedDirs 零泄漏", "status: proposed 未经确认不进默认检索", "task_id 精确隔离且检查点写入受原子 wx CAS 保护"],
+      "testSuites": ["test/context-core.test.mjs", "test/context-protocol-properties.test.mjs", "test/memory-query.test.mjs", "test/memory-mcp.test.mjs", "test/mcp-clients.test.mjs", "test/fast-check-properties.test.mjs", "test/settings-experimental.test.mjs"],
       "evalCoverage": true,
-      "formalModel": null,
+      "formalModel": "formal/tla/TaskCheckpointProtocol.tla",
       "hostRuntimeVerify": "scripts/eval-context.mjs + stdio handshake"
     },
     {

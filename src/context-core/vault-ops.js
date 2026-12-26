@@ -1,4 +1,4 @@
-// Vault-level read-only context tools (`vault_find`, `vault_outline`, `vault_read`, `vault_related`).
+// Vault-level read-only context tools (`vault_find`, `vault_read` incl. outline mode, `vault_related`).
 // Zero Obsidian / Electron / i18n dependencies; enforces privacy gates and zero-silent-loss guarantees.
 
 import path from "node:path";
@@ -27,7 +27,7 @@ const OKF_VAULT_KEYS = ["type", "def", "domain", "category", "father", "status",
 
 function blockedGeneratedError(ref, resolved) {
   if (resolved?.blockedMemoryStore) {
-    return `目标属于 Agent Deck 记忆库（已沉淀记忆请使用 memory_search / memory_read / memory_index 检索，不混入普通笔记）：${ref}`;
+    return `目标属于 Agent Deck 记忆库（已沉淀记忆请使用 context_brief / memory_search / memory_inspect 检索，不混入普通笔记）：${ref}`;
   }
   return `目标属于 AI/插件自动生成文件，不作为用户数据参与 Vault 检索：${ref}`;
 }

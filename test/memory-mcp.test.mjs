@@ -129,30 +129,38 @@ function sendLspStdio(scriptArgs, messages) {
   });
 }
 
-test("memory-mcp: newline JSON stdio 跑通 initialize / tools/list / index / search / read / resources", async () => {
+test("memory-mcp: newline JSON stdio 跑通 initialize / tools/list / context_brief / search / inspect / resources / prompts", async () => {
   const vault = makeTestVault();
   try {
     const { responses, err } = await sendJsonlStdio(["--vault", vault], [
-      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", clientInfo: { name: "test-client", version: "1" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
-      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "memory_index", arguments: {} } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "context_brief", arguments: { mode: "index" } } },
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "memory_search", arguments: { query: "A股 投资偏好" } } },
-      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "memory_read", arguments: { ref: "2026-11-22-secret" } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "memory_inspect", arguments: { ref: "2026-11-22-secret" } } },
       { jsonrpc: "2.0", id: 6, method: "resources/read", params: { uri: "memory://index" } },
+      { jsonrpc: "2.0", id: 7, method: "resources/templates/list" },
+      { jsonrpc: "2.0", id: 8, method: "prompts/list" },
     ]);
     assert.equal(err, "");
-    assert.equal(responses.length, 6);
+    assert.equal(responses.length, 8);
     assert.equal(responses[0].result.serverInfo.name, "agent-deck-memory");
+    assert.equal(responses[0].result.serverInfo.version, "30");
+    assert.ok(responses[0].result.instructions.length > 0 && responses[0].result.instructions.length <= 300);
     assert.deepEqual(responses[1].result.tools.map((t) => t.name), [
-      "memory_index", "memory_profile", "memory_glossary", "memory_search", "memory_read", "memory_recent", "memory_graph",
-      "vault_find", "vault_outline", "vault_read", "vault_related",
+      "context_brief", "memory_search", "memory_inspect",
+      "vault_find", "vault_read", "vault_related",
     ]);
+    assert.ok(responses[1].result.tools.every((t) => t.annotations?.readOnlyHint === true));
     assert.match(responses[2].result.content[0].text, /共 2 条有效记忆（已确认 1 条）/);
     assert.match(responses[3].result.content[0].text, /A 股投资/);
-    assert.equal(responses[4].result.isError, true, "private:true 记忆禁止被 memory_read 读出");
+    assert.match(responses[4].result.content[0].text, /暂无连接到/);
+    assert.ok(!responses[4].result.content[0].text.includes("sk-secret"), "private:true 记忆禁止被 memory_inspect 读出");
     assert.match(responses[5].result.contents[0].text, /agent-deck/);
     assert.ok(!responses[5].result.contents[0].text.includes("sk-secret"));
+    assert.ok(responses[6].result.resourceTemplates.some((r) => r.uriTemplate === "handoff://task/{task_ref}"));
+    assert.ok(responses[7].result.prompts.some((p) => p.name === "resume-task"));
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }
@@ -222,10 +230,10 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
       params: { name: "memory_search", arguments: { query: "打包方案", include_stale: true } },
     });
     assert.match(staleSearch.result.content[0].text, /已过复核期/);
-    const idxOut = srv.handleRequest({ jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "memory_index", arguments: {} } });
+    const idxOut = srv.handleRequest({ jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "context_brief", arguments: { mode: "index" } } });
     assert.ok(!idxOut.result.content[0].text.includes("记忆变更日志"));
 
-    // verify memory_graph tool & short_title propose
+    // verify memory_inspect graph mode & short_title propose
     const propGraph = srv.handleRequest({
       jsonrpc: "2.0",
       id: 15,
@@ -247,14 +255,14 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
       jsonrpc: "2.0",
       id: 160,
       method: "tools/call",
-      params: { name: "memory_graph", arguments: { ref: "KnowledgeGraph" } },
+      params: { name: "memory_inspect", arguments: { ref: "KnowledgeGraph" } },
     });
-    assert.ok(!gHidden.result.content[0].text.includes("图谱零向量检索"), "未审阅 status: proposed 提案默认不进入 memory_graph");
+    assert.ok(!gHidden.result.content[0].text.includes("图谱零向量检索"), "未审阅 status: proposed 提案默认不进入 memory_inspect");
     const gRes = srv.handleRequest({
       jsonrpc: "2.0",
       id: 16,
       method: "tools/call",
-      params: { name: "memory_graph", arguments: { ref: "KnowledgeGraph", include_proposed: true } },
+      params: { name: "memory_inspect", arguments: { ref: "KnowledgeGraph", include_proposed: true } },
     });
     assert.match(gRes.result.content[0].text, /图谱零向量检索/);
 
@@ -269,7 +277,7 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
       path.join(archDir, "旧版MCP归档记忆.md"),
       "---\nid: m-mcp-arch\ntitle: \"已归档的旧 MCP 打包方案\"\nkind: lesson\nstate: 已被替代\nstatus: deprecated\ndate: 2025-02-01\n---\n\n已归档的旧 MCP 打包方案\n",
     );
-    const idxArch = srv.handleRequest({ jsonrpc: "2.0", id: 17, method: "tools/call", params: { name: "memory_index", arguments: {} } });
+    const idxArch = srv.handleRequest({ jsonrpc: "2.0", id: 17, method: "tools/call", params: { name: "context_brief", arguments: { mode: "index" } } });
     assert.match(idxArch.result.content[0].text, /已归档 1 条/);
     assert.match(idxArch.result.content[0].text, /待审提案 2/);
     const searchArch = srv.handleRequest({
@@ -308,7 +316,7 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
       jsonrpc: "2.0",
       id: 19,
       method: "tools/call",
-      params: { name: "memory_read", arguments: { ref: "旧版MCP归档记忆" } },
+      params: { name: "memory_inspect", arguments: { ref: "旧版MCP归档记忆" } },
     });
     assert.match(readArch.result.content[0].text, /已归档的旧 MCP 打包方案/);
   } finally {
@@ -353,7 +361,7 @@ test("memory-mcp: vault_find / vault_outline / vault_read / vault_related 在纯
     const { responses, err } = await sendJsonlStdio(["--vault", vault, "--index-dir", indexDir], [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
       { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "vault_find", arguments: { query: "上下文层" } } },
-      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "vault_outline", arguments: { ref: "架构领域" } } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "vault_read", arguments: { ref: "架构领域", mode: "outline" } } },
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "vault_read", arguments: { ref: "ContextLayer" } } },
       { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "vault_read", arguments: { ref: "架构领域#^rule-1" } } },
       { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "vault_read", arguments: { ref: "架构领域#^missing" } } },
@@ -399,8 +407,8 @@ test("memory-mcp: toolsMode='memory-only' 动态切换暴露工具并按 exclude
     }));
     const srv = createCoreMcpServer({ vault, allowWrite: false, configDir: ".obsidian", indexDir });
     const list1 = srv.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
-    assert.equal(list1.result.tools.length, 7);
-    assert.ok(list1.result.tools.every((t) => t.name.startsWith("memory_")));
+    assert.equal(list1.result.tools.length, 3);
+    assert.ok(list1.result.tools.every((t) => t.name === "context_brief" || t.name.startsWith("memory_")));
 
     const blockedCall = srv.handleRequest({
       jsonrpc: "2.0",
@@ -416,7 +424,7 @@ test("memory-mcp: toolsMode='memory-only' 动态切换暴露工具并按 exclude
       dream: { dir: "Agent Deck/记忆", mcp: { toolsMode: "all", excludeAiLogs: false } },
     }));
     const list2 = srv.handleRequest({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} });
-    assert.equal(list2.result.tools.length, 11);
+    assert.equal(list2.result.tools.length, 6);
     assert.ok(list2.result.tools.some((t) => t.name === "vault_find"));
 
     const findAi = srv.handleRequest({
@@ -542,7 +550,7 @@ test("memory-mcp P0: memory_profile、memory://profile、别名扩展检索与 w
     );
 
     const srv = createMcpServer({ vault });
-    const profRes = srv.handleRequest({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "memory_profile", arguments: {} } });
+    const profRes = srv.handleRequest({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "context_brief", arguments: {} } });
     const profText = profRes.result.content[0].text;
     assert.match(profText, /所有回复默认直接先给结论/);
     assert.ok(!profText.includes("未确认条目即使标注 always_inject 也不进常驻"));
@@ -559,7 +567,7 @@ test("memory-mcp P0: memory_profile、memory://profile、别名扩展检索与 w
     const defaultProfile = srv.handleRequest({ jsonrpc: "2.0", id: 98, method: "resources/read", params: { uri: "memory://profile" } });
     assert.doesNotMatch(defaultProfile.result.contents[0].text, /项目甲专属规则/);
     const scopedProfile = srv.handleRequest({ jsonrpc: "2.0", id: 97, method: "tools/call",
-      params: { name: "memory_profile", arguments: { project: "项目甲" } } });
+      params: { name: "context_brief", arguments: { project: "项目甲" } } });
     assert.match(scopedProfile.result.content[0].text, /项目甲专属规则/);
 
     const aliasSearch = srv.handleRequest({
@@ -642,27 +650,19 @@ test("memory-mcp P0: memory_profile、memory://profile、别名扩展检索与 w
     });
     assert.equal(propChild.result.isError, undefined);
 
-    for (const name of ["memory_graph", "memory_read"]) {
-      const hidden = writeSrv.handleRequest({
-        jsonrpc: "2.0", id: 99, method: "tools/call",
-        params: { name, arguments: { ref: "P1 MCP 子细则" } },
-      });
-      assert.doesNotMatch(hidden.result.content[0].text, /扩展参数走 schema/);
-    }
+    const hidden = writeSrv.handleRequest({
+      jsonrpc: "2.0", id: 99, method: "tools/call",
+      params: { name: "memory_inspect", arguments: { ref: "P1 MCP 子细则" } },
+    });
+    assert.doesNotMatch(hidden.result.content[0].text, /扩展参数走 schema/);
     const gChild = writeSrv.handleRequest({
       jsonrpc: "2.0",
       id: 17,
       method: "tools/call",
-      params: { name: "memory_graph", arguments: { ref: "P1 MCP 子细则", include_proposed: true } },
+      params: { name: "memory_inspect", arguments: { ref: "P1 MCP 子细则", include_proposed: true } },
     });
     assert.match(gChild.result.content[0].text, /延伸自：/);
-    const readChild = writeSrv.handleRequest({
-      jsonrpc: "2.0",
-      id: 18,
-      method: "tools/call",
-      params: { name: "memory_read", arguments: { ref: "P1 MCP 子细则", include_proposed: true } },
-    });
-    assert.match(readChild.result.content[0].text, /2025-05-02/);
+    assert.match(gChild.result.content[0].text, /2025-05-02/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }

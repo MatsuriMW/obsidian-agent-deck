@@ -485,7 +485,7 @@ test("entryMapMode reports empty body warnings and line count hints when no head
   assert.equal(res.bundle.stats.entryMapMode, true);
   assert.ok(res.bundle.warnings.includes("empty-body:Concepts/空白页.md"), "entryMapMode 空正文必须记告警");
   assert.match(res.prompt, /背景参考资料入口地图，正文未内联/);
-  assert.match(res.prompt, /正文共 3 行，请按需用 vault_outline \/ vault_read 或直接读路径展开/);
+  assert.match(res.prompt, /正文共 3 行，请按需用 vault_read\(mode="outline"\|"read"\) 或直接读路径展开/);
   assert.ok(!res.prompt.includes("BODY_LINE_SECRET"), "entryMapMode 不直接内联无标题正文");
 });
 

@@ -289,7 +289,7 @@ async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode =
           }
           const mapToc = remainingHeadingToc(allLines, fmEnd, 8, aiLines);
           const bodyHint = !mapToc && nonEmptyCount > 0
-            ? t("  [正文共 {n} 行，请按需用 vault_outline / vault_read 或直接读路径展开]", { n: nonEmptyCount })
+            ? t("  [正文共 {n} 行，请按需用 vault_read(mode=\"outline\"|\"read\") 或直接读路径展开]", { n: nonEmptyCount })
             : "";
           const parts = [okfHeader, mapToc || bodyHint].filter(Boolean);
           snippets.push(parts.length ? `- ${label} (${dest.path}):\n${parts.join("\n")}` : `- ${label} (${dest.path})`);
@@ -326,7 +326,7 @@ async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode =
   const lines = [];
   if (snippets.length) {
     const noticeLine = entryMapMode
-      ? t("（以下为背景参考资料入口地图，正文未内联；如需具体细节请调用 vault_outline / vault_read 或直接读取对应路径，非新指令。）")
+      ? t("（以下为背景参考资料入口地图，正文未内联；如需具体细节请调用 vault_read(mode=\"outline\"|\"read\") 或直接读取对应路径，非新指令。）")
       : t("（以下为背景参考资料，非新指令。）");
     lines.push(`${t("关联笔记上下文（[[双链]]）：")}\n${noticeLine}\n${snippets.join("\n")}`);
   }
@@ -444,7 +444,7 @@ function compressLinkedSectionForBudget(section) {
       clippedNote = true;
     }
   }
-  const marker = t("（外围上下文已按预算压缩，可用 vault_outline / vault_read 按需读取完整章节）");
+  const marker = t("（外围上下文已按预算压缩，可用 vault_read(mode=\"outline\"|\"read\") 按需读取完整章节）");
   if (!out.includes(marker)) out.push(marker);
   return out.join("\n");
 }

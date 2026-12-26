@@ -12,6 +12,8 @@ import { AgentUsage } from "../src/readers.js";
 import { ingestClaudeLine } from "../src/adapters/claude-jsonl.js";
 import { ingestCodexLine } from "../src/adapters/codex-jsonl.js";
 import { ftsFilePath, loadNodeSqlite, searchFtsIndex, syncFtsIndex } from "../src/context-core/fts-index.js";
+import { clearMemoryCache, loadMemories } from "../src/context-core/memory-ops.js";
+import { assembleContextBrief } from "../src/context-core/context-assembler.js";
 import { isPathExcluded, pickMemoriesFromEntries } from "../src/core/memory-query-core.js";
 
 function round2(n) {
@@ -139,7 +141,7 @@ export function evaluateChecklist(report) {
     {
       id: "Q3_stability",
       question: "Are results separated from warmup with spread reported?",
-      ok: Number(report?.config?.warmup) >= 0 && Number(report?.config?.runs) >= 1 && stageNames.length === 6 &&
+      ok: Number(report?.config?.warmup) >= 0 && Number(report?.config?.runs) >= 1 && stageNames.length === 9 &&
         stageNames.every((k) => {
           const s = stages[k]?.stats;
           return s && s.count === report.config.runs && Number.isFinite(s.median) && Number.isFinite(s.p95) && Number.isFinite(s.iqr);
@@ -529,11 +531,41 @@ export function runBenchmark({ runs = 5, warmup = 1 } = {}) {
     syncFtsHot: [],
     searchFtsIndex: [],
     pickMemoriesFromEntries: [],
+    contextBriefCold: [],
+    contextBriefHot: [],
+    loadMemoriesCacheHit: [],
   };
 
   let errors = 0;
   let baselineWork = null;
   let consistent = true;
+
+  const briefVault = path.join(tmpRoot, "brief-vault");
+  const briefMemDir = path.join(briefVault, "Agent Deck", "记忆");
+  fs.mkdirSync(path.join(briefVault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+  fs.mkdirSync(briefMemDir, { recursive: true });
+  for (let i = 0; i < 40; i++) {
+    fs.writeFileSync(
+      path.join(briefMemDir, `2026-12-01-bench-${i}.md`),
+      [
+        "---",
+        `id: m-bench-${i}`,
+        `kind: ${i % 2 === 0 ? "lesson" : "preference"}`,
+        "type: 项目经验",
+        "state: 有效",
+        "verified: true",
+        ...(i < 3 ? ["always_inject: true"] : []),
+        "project: agent-deck",
+        "date: 2026-12-20",
+        "tags: [esbuild, sqlite, mcp]",
+        "---",
+        "",
+        `基准测试规则 ${i}：esbuild 打包保留 external，sqlite FTS5 注意隐私隔离与 budget 裁剪`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+  }
 
   try {
     // Seed a single baseline DB to copy into isolated per-run hot-sync temp directories.
@@ -615,6 +647,27 @@ export function runBenchmark({ runs = 5, warmup = 1 } = {}) {
       }
       const memMs = performance.now() - tMem0;
 
+      clearMemoryCache();
+      const tBriefCold0 = performance.now();
+      const briefCold = assembleContextBrief(briefVault, {
+        project: "agent-deck",
+        query: "esbuild sqlite 隐私隔离",
+        indexDir: path.join(runDir, "idx"),
+      });
+      const briefColdMs = performance.now() - tBriefCold0;
+
+      const tBriefHot0 = performance.now();
+      const briefHot = assembleContextBrief(briefVault, {
+        project: "agent-deck",
+        query: "esbuild sqlite 隐私隔离",
+        indexDir: path.join(runDir, "idx"),
+      });
+      const briefHotMs = performance.now() - tBriefHot0;
+
+      const tLoadCache0 = performance.now();
+      const loadedCached = loadMemories(briefVault);
+      const loadCacheMs = performance.now() - tLoadCache0;
+
       const curWork = {
         claudeSessions: claudeRes.work.sessions,
         claudeTokens: claudeRes.work.out + claudeRes.work.fresh + claudeRes.work.cached,
@@ -626,6 +679,7 @@ export function runBenchmark({ runs = 5, warmup = 1 } = {}) {
         ftsHotSynced: hotRes.syncedCount,
         ftsHits,
         memoryRecalled,
+        briefOk: Boolean(briefCold.ok && briefHot.ok && briefHot.stats.cacheHits > 0 && loadedCached.cacheStats.hits > 0),
         privacyLeaks,
       };
 
@@ -642,6 +696,7 @@ export function runBenchmark({ runs = 5, warmup = 1 } = {}) {
         curWork.ftsHotSynced !== ftsCorpus.deltaCount ||
         curWork.ftsHits <= 0 ||
         curWork.memoryRecalled <= 0 ||
+        !curWork.briefOk ||
         curWork.privacyLeaks !== 0
       ) {
         consistent = false;
@@ -662,6 +717,9 @@ export function runBenchmark({ runs = 5, warmup = 1 } = {}) {
         samples.syncFtsHot.push(hotMs);
         samples.searchFtsIndex.push(searchMs);
         samples.pickMemoriesFromEntries.push(memMs);
+        samples.contextBriefCold.push(briefColdMs);
+        samples.contextBriefHot.push(briefHotMs);
+        samples.loadMemoriesCacheHit.push(loadCacheMs);
       }
       fs.rmSync(runDir, { recursive: true, force: true });
     }
@@ -676,6 +734,9 @@ export function runBenchmark({ runs = 5, warmup = 1 } = {}) {
     syncFtsHot: { unit: "deltaDocs", units: ftsCorpus.deltaCount },
     searchFtsIndex: { unit: "queries", units: ftsCorpus.queries.length },
     pickMemoriesFromEntries: { unit: "queries", units: memoryCorpus.queries.length },
+    contextBriefCold: { unit: "calls", units: 1 },
+    contextBriefHot: { unit: "calls", units: 1 },
+    loadMemoriesCacheHit: { unit: "files", units: 40 },
   };
 
   const stages = {};

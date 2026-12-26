@@ -142,7 +142,7 @@ flowchart TB
   INJ["★ 派发时注入<br/>≥2 词重合，≤5 条 / 1200 字"]:::dream
   PAY["载荷正文（一次性）"]:::mem
   HINT["prompt 用法行 & 9 家一键 MCP 配置"]:::tool
-  CLI["memory-query / memory-mcp（版本见 architecture-and-boundaries.md）<br/>7×memory_* + 4×vault_* + memory_propose + hook (FTS5 + 证据核验 + proposed 隔离)"]:::tool
+  CLI["memory-query / memory-mcp（版本见 architecture-and-boundaries.md）<br/>MCP v2：6 只读 + 2 写（context_brief / memory_search / memory_inspect / vault_* / memory_propose / task_checkpoint）+ DSH/Claude Hook"]:::tool
   A["Agent"]:::agent
 
   J --> RUN --> FILE --> MEM
@@ -156,7 +156,7 @@ flowchart TB
 
 ## 图 5｜双链包裹上下文与强弱信号治理
 
-> 针对两类常见场景：① 写了实体名但未加 `[[]]`；② 概念页正文极短或为空、实际内容沉淀在日记/概念反链里。运行时 `vault_outline` / `vault_read` / `vault_related` / `vault_find` 已由 stdio MCP 提供，此处标注信号强弱与退路。
+> 针对两类常见场景：① 写了实体名但未加 `[[]]`；② 概念页正文极短或为空、实际内容沉淀在日记/概念反链里。运行时 `vault_read(mode="outline"|"read")` / `vault_related` / `vault_find` 已由 stdio MCP 提供，此处标注信号强弱与退路。
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontSize":"13px","lineColor":"#8A93A6"}}}%%
@@ -177,7 +177,7 @@ flowchart TB
   S1["强信号：[[X]] 在块首 / 块尾 / 独占带子块<br/>（同档按日记日期新→旧排序）"]:::strong
   S2["弱信号：[[X]] 嵌在句中提及<br/>+ #tag 符号信号筛选与标注"]:::weak
   PV["ConfirmSendModal 预览与剔除<br/>逐条展示记忆 / 日记反链块 / 警告<br/>标明「参考资料非指令」与锚点漂移"]:::gate
-  RT["运行时按需取回（stdio MCP）<br/>vault_outline / vault_read / vault_related / vault_find"]:::mcp
+  RT["运行时按需取回（stdio MCP v2）<br/>context_brief / memory_search / memory_inspect / vault_read(outline|read) / vault_related / vault_find"]:::mcp
 
   W --> UL --> G --> R
   R --> D1 --> PV
@@ -209,7 +209,7 @@ flowchart TB
 | Dream 注入与索引 | `src/memory-commands.js` → `src/dream.js` / `src/core/memory-query-core.js` / `src/memory-store.js` | `MIN_MEMORY_OVERLAP = 2`（含英文技术词、CJK 去停用词与 1–2 跳图谱扩散）、`limit = 5`、`maxChars = 1200`；`dream-memory` 接入任务域分流与 OKF 信任加权（单一真源收口进 `memory-query-core.js`）；`status: proposed` 默认隔离、`renderMemoryIndex` 接受有效条目，过滤私密和待审条目 |
 | 拼装 ContextBundle | `src/harness.js` `createContextBundle` / `renderContextBundle` / `buildDelegationPayload` | 按**前稳后动**顺序生成结构化包（`prefix` → `entries` → `tail`），`compressLinkedSectionForBudget` 双语保留元信息与章节目录，永不截断任务正文 |
 | 富化、仓内规则与工具入口 | `src/delegation.js` `Delegator.enrichPrompt` / `detectRepoRuleFiles` / `memoryToolHint` | 并行扫描祖先链+任务块双链、技能路径、`replyText`、仓内 `AGENTS.md`/`CLAUDE.md` 分工与 `memory_*` / `vault-*` 用法并写入对应槽位后重渲；`AntigravityRunner` 在超长/多行或 Windows `.cmd` 下改走 `agy --input-format stream-json` `stdin` NDJSON |
-| 纯 Node 库级 CLI / MCP 与一键接入 | `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-formats,mcp-handshake,mcp-clients,recall-hook,project-glossary,cli,mcp,index}.js` | 四入口同步打包 `main.js` + `scripts/memory-query.mjs` + `scripts/memory-mcp.mjs`（资产与 `FTS_SCHEMA_VERSION` 版本见 `architecture-and-boundaries.md`）；Built-in `node:sqlite` FTS5 `trigram` + `cjk_bigrams` 与 WAL/`busy_timeout`；支持 L0/L1/L2 `verifyMemoryCitations` 与 `verified[]` 筛选；默认双向聚焦（`dream.scope = "ai-records"`、`dream.mcp.excludeAiLogs = true`）；设置页 `src/ui/settings/experimental.js` 支持 9 家客户端一键配置与握手检测 |
+| 纯 Node 库级 CLI / MCP v2 与一键接入 | `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,context-assembler,mcp-telemetry,task-handoff,mcp-formats,mcp-handshake,mcp-clients,recall-hook,project-glossary,cli,mcp,index}.js` | 四入口同步打包 `main.js` + `scripts/memory-query.mjs` + `scripts/memory-mcp.mjs`（资产与 `FTS_SCHEMA_VERSION` 版本见 `architecture-and-boundaries.md`）；MCP v2 暴露 8 工具（`all` 6 RO / 8 RW，`memory-only` 3 RO / 4 RW）、Annotations、`instructions`、Resource Templates 与 Prompts；`mcp-telemetry.js` 写脱敏 JSONL 与 `<vaultHash>.hits.jsonl`；设置页 `src/ui/settings/experimental.js` 支持 9 家客户端 MCP + DSH/Claude Code Hook 与近 7 天遥测 |
 | 载荷快照 | `src/delegation.js` `payloadSnapshot` / `writeTaskPayload` | 无草稿时先富化再落盘 `Agent Deck/派发/*.md`；有草稿时按草稿原文幂等富化且保留 `entryMap` / 隐私统计 |
 | 问答写回与信箱 | `src/reply-actions.js` + `src/thread-replies.js` + `src/reply-inbox.js` + `src/ui/reply-inbox/reply-inbox-view.js` + `src/ui/reply-inbox/reply-modal.js` | `^ad-q-*` / `^ad-a-*` 锚点、`stillPending` 校对、焦点归还与剪贴板/外链走 `src/host/host-bridge.js` |
 | 续聊、回写与结论总结 | `src/delegation.js` `continueSession` / `src/journal.js` `syncSessionEntry` / `src/conclusion.js` / `src/host/scan-coordinator.js` | 续聊回传 `✍️` 回答；12 行入站问句检测；`conclusion.js` 分流编码（`90`）/问答（`200`）/合并（`180`）总结；Antigravity 统一走官方 `agy` CLI (`--resume`) |

@@ -66,7 +66,10 @@ import {
 import {
   listHandoffProposals,
   proposeHandoff,
+  writeTaskCheckpoint,
 } from "./task-handoff.js";
+import { assembleContextBrief } from "./context-assembler.js";
+import { summarizeMcpTelemetry } from "./mcp-telemetry.js";
 import {
   formatPublishPreview,
   planSharedMemoryPublish,
@@ -160,6 +163,10 @@ const usage = () =>
     "  node memory-query.mjs vault-outline <笔记名/路径> [--vault /库根]",
     "  node memory-query.mjs vault-read <笔记名/路径/#章节/#^块号> [--start N] [--lines 120] [--hash H] [--include-ai-logs] [--include-handoff] [--vault /库根]",
     "  node memory-query.mjs vault-related <笔记名/路径> [--k 8] [--vault /库根]",
+    "  node memory-query.mjs context-brief [--cwd DIR] [--project P] [--task <ref>] [--query Q] [--mode bootstrap|index|recent|glossary] [--budget N] [--scope all|shared] [--vault /库根]",
+    "  node memory-query.mjs memory-inspect <记忆ID/文件名/概念名> [--depth 2] [--scope all|shared] [--vault /库根]",
+    "  node memory-query.mjs task-checkpoint --task <[[笔记#^块号]]> [--expected-revision N] [--idempotency-key K] [--constraint S] [--rejected S] [--agent A] [--cwd DIR] [--version V] [--deliverable P] [--done S] [--check S] [--next S] [--summary S] [--vault /库根]",
+    "  node memory-query.mjs mcp-stats [--days 7] [--trace-dir DIR]",
     "  node memory-query.mjs handoff-propose --task <[[笔记#^块号]]> [--agent A] [--cwd DIR] [--version V] [--deliverable P] [--done S] [--check S] [--next S] [--summary S] [--vault /库根]",
     "  node memory-query.mjs handoff-list [--task <ref>] [--all] [--vault /库根]",
     "  node memory-query.mjs mcp-clients [--allow-write] [--vault /库根]",
@@ -203,6 +210,16 @@ export function run(argv, { start } = {}) {
     includeAiLogs: false,
     includeHandoff: false,
     task: "",
+    taskId: "",
+    expectedRevision: undefined,
+    idempotencyKey: "",
+    constraints: [],
+    rejectedApproaches: [],
+    query: "",
+    mode: "bootstrap",
+    budgetChars: 0,
+    days: 7,
+    traceDir: "",
     agent: "",
     version: "",
     deliverables: [],
@@ -244,6 +261,19 @@ export function run(argv, { start } = {}) {
     else if (a === "--include-ai-logs") flags.includeAiLogs = true;
     else if (a === "--include-handoff") flags.includeHandoff = true;
     else if (a === "--task") flags.task = rest[++i] || "";
+    else if (a === "--task-id") flags.taskId = rest[++i] || "";
+    else if (a === "--expected-revision") {
+      const n = Number(rest[++i]);
+      if (Number.isFinite(n)) flags.expectedRevision = n;
+    }
+    else if (a === "--idempotency-key") flags.idempotencyKey = rest[++i] || "";
+    else if (a === "--constraint") flags.constraints.push(rest[++i] || "");
+    else if (a === "--rejected") flags.rejectedApproaches.push(rest[++i] || "");
+    else if (a === "--query") flags.query = rest[++i] || "";
+    else if (a === "--mode") flags.mode = rest[++i] || "bootstrap";
+    else if (a === "--budget") flags.budgetChars = Number(rest[++i]) || 0;
+    else if (a === "--days") flags.days = Number(rest[++i]) || 7;
+    else if (a === "--trace-dir") flags.traceDir = rest[++i] || "";
     else if (a === "--agent") flags.agent = rest[++i] || "";
     else if (a === "--version") flags.version = rest[++i] || "";
     else if (a === "--deliverable") flags.deliverables.push(rest[++i] || "");
@@ -324,6 +354,19 @@ export function run(argv, { start } = {}) {
     } catch (e) {
       return { code: 1, out: e?.message || String(e) };
     }
+  }
+
+  if (verb === "mcp-stats") {
+    const stats = summarizeMcpTelemetry({ traceDir: flags.traceDir, days: flags.days });
+    if (flags.json) return { code: 0, out: JSON.stringify(stats, null, 2) };
+    const pct = `${(stats.zeroHitRate * 100).toFixed(1)}%`;
+    const lines = [
+      `近 ${stats.days} 天 MCP / Hook 遥测：共 ${stats.totalCalls} 次调用 · 零召回 ${stats.zeroHitCount}（${pct}）· 平均输出 ${stats.avgOutputChars} 字`,
+    ];
+    const toolPairs = Object.entries(stats.byTool).sort((a, b) => b[1] - a[1]);
+    if (toolPairs.length) lines.push(`按工具：${toolPairs.map(([k, v]) => `${k}(${v})`).join("、")}`);
+    if (stats.topHitIds.length) lines.push(`Top 命中记忆：${stats.topHitIds.map((x) => `${x.id}(${x.count})`).join("、")}`);
+    return { code: 0, out: lines.join("\n") };
   }
 
   const vault = flags.vault ? resolveVaultRoot(flags.vault) : resolveVault(start);
@@ -451,14 +494,75 @@ export function run(argv, { start } = {}) {
     return { code: res.ok ? 0 : 1, out: formatVaultRelated(res) };
   }
 
+  if (verb === "context-brief") {
+    const brief = assembleContextBrief(vault, {
+      cwd: flags.cwd,
+      project: flags.project,
+      taskRef: flags.task || flags.taskId,
+      query: flags.query || args.join(" ").trim(),
+      mode: flags.mode,
+      scope: flags.scope,
+      kind: flags.kind,
+      trust: flags.trust,
+      verifiedOnly: flags.verified,
+      since: flags.since,
+      until: flags.until,
+      limit: flags.kExplicit ? flags.k : undefined,
+      includeStale: flags.includeStale || flags.all,
+      includeProposed: flags.includeProposed,
+      includeInactive: flags.all,
+      history: flags.history,
+      budgetChars: flags.budgetChars || undefined,
+      configDir: flags.configDir,
+      indexDir: flags.indexDir,
+      indexOpts,
+      aliasMapLoader: () => loadVaultAliasMap(vault, indexOpts),
+      findVaultNotes: (q, k) => vaultFind(vault, q, { k, indexOpts }),
+    });
+    if (!brief.ok) return { code: 1, out: brief.error || "上下文装配失败" };
+    return { code: 0, out: flags.json ? JSON.stringify(brief, null, 2) : brief.text };
+  }
+
+  if (verb === "task-checkpoint") {
+    try {
+      const res = writeTaskCheckpoint(vault, {
+        configDir: flags.configDir,
+        taskRef: flags.task || args.join(" ").trim(),
+        expectedRevision: flags.expectedRevision,
+        idempotencyKey: flags.idempotencyKey,
+        agent: flags.agent,
+        cwd: flags.cwd,
+        version: flags.version,
+        constraints: flags.constraints,
+        rejectedApproaches: flags.rejectedApproaches,
+        deliverables: flags.deliverables,
+        done: flags.done,
+        checks: flags.checks,
+        next: flags.next,
+        summary: flags.summary,
+      });
+      if (!res.ok) {
+        return { code: 1, out: `[${res.code}] 检查点版本冲突（期望=${res.expectedRevision}，当前=${res.currentRevision}）：${res.latestSummary || res.latestRelPath}` };
+      }
+      const tag = res.idempotent ? "命中幂等重放" : "已写入检查点";
+      return { code: 0, out: `${tag}（status: proposed）：${res.relPath}（task_id=${res.taskId}, revision=${res.revision}, 交付状态：${res.deliveryStatus}）` };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
+
   if (verb === "handoff-propose") {
     try {
       const res = proposeHandoff(vault, {
         configDir: flags.configDir,
         taskRef: flags.task || args.join(" ").trim(),
+        expectedRevision: flags.expectedRevision,
+        idempotencyKey: flags.idempotencyKey,
         agent: flags.agent,
         cwd: flags.cwd,
         version: flags.version,
+        constraints: flags.constraints,
+        rejectedApproaches: flags.rejectedApproaches,
         deliverables: flags.deliverables,
         done: flags.done,
         checks: flags.checks,
@@ -467,7 +571,7 @@ export function run(argv, { start } = {}) {
       });
       return {
         code: 0,
-        out: `已写入交接提案（status: proposed）：${res.relPath}（交付状态：${res.deliveryStatus}）`,
+        out: `已写入交接提案（status: proposed）：${res.relPath}（task_id=${res.taskId}, revision=${res.revision}, 交付状态：${res.deliveryStatus}）`,
       };
     } catch (e) {
       return { code: 1, out: e?.message || String(e) };
@@ -575,6 +679,30 @@ export function run(argv, { start } = {}) {
   if (verb === "stats") {
     const archivedCount = flags.scope === "shared" ? 0 : countArchivedMemories(vault, { configDir: flags.configDir });
     return { code: 0, out: formatStats(entries, { vault, archivedCount }) };
+  }
+
+  if (verb === "memory-inspect") {
+    const target = args.join(" ").trim();
+    if (!target) return { code: 2, out: usage() };
+    let allEntries = entries;
+    let hit = findMemory(allEntries, dir, target, flags);
+    if (!hit && flags.scope !== "shared") {
+      allEntries = loadMemories(vault, { includeArchived: true, scope: flags.scope, configDir: flags.configDir }).entries;
+      hit = findMemory(allEntries, dir, target, flags);
+    }
+    if (hit) {
+      const readIndexes = buildIndexes(visibleMemories(allEntries, flags));
+      const readExtras = {
+        supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
+        supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
+        extendsList: (hit.extends || []).map((id) => readIndexes.resolveRef(id) || id),
+        extendedBy: readIndexes.extendedBy?.get(hit.id) || readIndexes.extendedBy?.get(hit.name) || [],
+        neighbors: neighborsOf(pool, hit, { vault, limit: 2, indexes: readIndexes, includeProposed: flags.includeProposed }),
+      };
+      const verification = formatCitationVerification(verifyMemoryCitations(vault, hit, { indexOpts }));
+      return { code: 0, out: [formatRead(hit, { verification }), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
+    }
+    return { code: 0, out: formatGraph(graphOf(allEntries, target, { vault, depth: flags.depth, includeProposed: flags.includeProposed })) };
   }
 
   if (verb === "graph") {

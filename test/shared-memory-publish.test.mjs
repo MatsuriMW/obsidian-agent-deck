@@ -371,9 +371,9 @@ test("CLI/MCP --scope shared, server-pinned --scope shared, and DreamSharing sna
       jsonrpc: "2.0",
       id: 4,
       method: "tools/call",
-      params: { name: "memory_read", arguments: { ref: "m-priv-only", scope: "all" } },
+      params: { name: "memory_inspect", arguments: { ref: "m-priv-only", scope: "all" } },
     });
-    assert.equal(pinnedReadPriv.result.isError, true);
+    assert.ok(!pinnedReadPriv.result.content[0].text.includes("家庭安排"));
 
     const pinnedRes = pinnedMcp.handleRequest({
       jsonrpc: "2.0",
@@ -776,8 +776,8 @@ test("同一 MCP 实例在等长、等时间的私密切换后不得复用旧记
     params: { uri: "memory://index" } }).result.contents[0].text;
   const call = (name, args = {}) => server.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/call",
     params: { name, arguments: args } }).result.content[0].text;
-  const profile = () => call("memory_profile");
-  const read = () => call("memory_read", { ref: "m-abc" });
+  const profile = () => call("context_brief");
+  const read = () => call("memory_inspect", { ref: "m-abc" });
   const search = () => call("memory_search", { query: "标记" });
   const raw = serializeMemoryFile({ id: "m-abc", kind: "preference", text: "标记甲", verified: true, alwaysInject: true, private: true });
   const replace = text => {

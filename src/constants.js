@@ -14,8 +14,8 @@ export const CONFIRM_FIRST = "先阅读任务及相关上下文。只有影响�
 export const DIRECT_EXECUTE = "直接执行并完成交付，不要停下来向我反问确认；除非遇到不可逆的高危歧义，其余非核心边界细节请按合理常规自行决定并直接实现，完成后在汇报中简述处理方式与验证结果。";
 
 export const STORE_VERSION = 5;
-export const MEMORY_QUERY_ASSET_VERSION = 30;
-export const MEMORY_MCP_ASSET_VERSION = 29;
+export const MEMORY_QUERY_ASSET_VERSION = 31;
+export const MEMORY_MCP_ASSET_VERSION = 30;
 export const VIEW_TYPE = "agent-deck-view";
 export const SESSION_MIME = "application/x-agent-deck-session";
 export const ITEM_MIME = "application/x-agent-deck-item";

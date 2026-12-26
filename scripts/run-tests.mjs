@@ -83,6 +83,7 @@ export const nodeTestBatches = [
     "memory-graph.test.mjs",
     "record-views.test.mjs",
     "semantic-identifiers.test.mjs",
+    "settings-experimental.test.mjs",
     "sidebar-cards-and-refresh.test.mjs",
     "staged-queue.test.mjs",
     "startup.test.mjs",
