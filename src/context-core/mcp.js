@@ -8,6 +8,7 @@ import { assembleContextBrief, buildZeroHitRecovery, clampBudgetChars, resolveCo
 import { mergeHitStats, readExternalHitStats, recordExternalHits, recordMcpCall } from "./mcp-telemetry.js";
 import {
   DATE_RE,
+  MEMORY_ID_RE,
   activeMemories,
   buildIndexes,
   findMemory,
@@ -552,7 +553,7 @@ export function createMcpServer({
       }
 
       // Return explicit NOT_FOUND for memory IDs instead of falling through to concept graph
-      if (/^m-[a-z0-9-]+$/i.test(ref)) {
+      if (MEMORY_ID_RE.test(ref)) {
         meta.errorCode = "NOT_FOUND";
         return { res: mcpError("NOT_FOUND", `找不到记忆：${ref}`, "确认记忆 ID 正确且未被设为 private 或不在当前 scope。"), meta };
       }

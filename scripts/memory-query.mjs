@@ -926,10 +926,11 @@ function entryRefKeys(entry) {
   if (entry?.name) keys.push(normKey(entry.name));
   return [...new Set(keys.filter(Boolean))];
 }
+var MEMORY_ID_RE = /^m-[a-z0-9-]+$/i;
 function resolveExtendsTarget(byRef, raw) {
   const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
   if (!targetName) return null;
-  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
+  if (MEMORY_ID_RE.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
   const full = normKey(targetName);
   if (full && byRef.has(full)) return byRef.get(full);
   const base = normKey(targetName.split("/").pop());
@@ -4907,7 +4908,7 @@ function buildIndexes(entries = []) {
   const resolveRef = (raw) => {
     const clean = stripLink(raw);
     if (!clean) return null;
-    if (/^m-[a-f0-9]+$/i.test(clean) && byId.has(clean)) return byId.get(clean);
+    if (MEMORY_ID_RE.test(clean) && byId.has(clean)) return byId.get(clean);
     const base = clean.split(/[\\/]/).pop();
     return byId.get(clean) || byName.get(base) || null;
   };
@@ -5136,7 +5137,7 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
-  if (/^m-[a-z0-9-]+$/i.test(raw)) {
+  if (MEMORY_ID_RE.test(raw)) {
     const byId = entries.find((e) => e.id === raw);
     if (byId) return byId;
   }
@@ -5365,7 +5366,7 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
   const cleanSingleLineLink = (raw) => stripLink(String(raw || "").replace(/[\r\n]+/g, " ")).replace(/[\r\n]+/g, " ").trim();
-  const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => /^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`))].slice(0, 4);
+  const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => MEMORY_ID_RE.test(c) ? c : `[[${c}]]`))].slice(0, 4);
   const rawProjLink = cleanSingleLineLink(projectLink);
   const cleanProjLink = rawProjLink ? `[[${rawProjLink}]]` : "";
   const cleanConcepts = [...new Set((Array.isArray(concepts) ? concepts : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => `[[${c}]]`))].slice(0, 5);

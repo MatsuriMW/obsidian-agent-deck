@@ -59,9 +59,26 @@ if (!cMcpVer || !mMcpVer || cMcpVer !== mMcpVer) {
 let tmpMcpDir = "";
 try {
   tmpMcpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-check-deploy-mcp-"));
+  const traceDir = path.join(tmpMcpDir, "traces");
+  const indexDir = path.join(tmpMcpDir, "index");
+  const memDir = path.join(tmpMcpDir, "Agent Deck", "记忆");
   fs.mkdirSync(path.join(tmpMcpDir, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+  fs.mkdirSync(memDir, { recursive: true });
+  fs.mkdirSync(path.join(tmpMcpDir, "notes"), { recursive: true });
+  fs.writeFileSync(path.join(tmpMcpDir, "notes", "secret_deploy_title.md"), "- TODO deploy secret ^t1\n");
+  fs.writeFileSync(path.join(memDir, "2026-12-20-deploy-check.md"), [
+    "---",
+    "id: m-deploy-01",
+    "kind: fact",
+    "status: active",
+    "date: 2026-12-20",
+    "verified: [user]",
+    "---",
+    "部署门禁校验记忆条目。",
+    "",
+  ].join("\n"));
   const mcpMod = await import(pathToFileURL(path.join(root, "scripts/memory-mcp.mjs")).href);
-  const srv = mcpMod.createMcpServer({ vault: tmpMcpDir, allowWrite: true });
+  const srv = mcpMod.createMcpServer({ vault: tmpMcpDir, allowWrite: true, traceDir, indexDir });
   const initRes = srv.handleRequest({
     jsonrpc: "2.0",
     id: 1,
@@ -88,6 +105,65 @@ try {
   }
   if (rwTools.join(",") !== "memory_propose,task_checkpoint") {
     errors.push(`memory-mcp write tool set drift: got [${rwTools.join(",")}] (expected [memory_propose,task_checkpoint])`);
+  }
+  const searchRes = srv.handleRequest({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: { name: "memory_search", arguments: { query: "部署门禁校验" } },
+  });
+  const searchText = String(searchRes?.result?.content?.[0]?.text || "");
+  const idMatch = /ID：(m-deploy-01)/.exec(searchText);
+  if (!idMatch) {
+    errors.push("memory-mcp memory_search failed to expose ID：m-deploy-01 for memory_inspect chaining");
+  } else {
+    const inspectRes = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "memory_inspect", arguments: { ref: idMatch[1] } },
+    });
+    const inspectText = String(inspectRes?.result?.content?.[0]?.text || "");
+    if (inspectRes?.result?.isError || !inspectText.includes("部署门禁校验记忆条目")) {
+      errors.push(`memory-mcp memory_inspect chain failed for ${idMatch[1]}`);
+    }
+  }
+  srv.handleRequest({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/call",
+    params: {
+      name: "task_checkpoint",
+      arguments: {
+        task_ref: "[[notes/secret_deploy_title#^t1]]",
+        agent: "check-deploy",
+        expected_revision: 0,
+        idempotency_key: "deploy-k1",
+        summary: "deploy isolation probe",
+      },
+    },
+  });
+  const sharedRes = srv.handleRequest({
+    jsonrpc: "2.0",
+    id: 6,
+    method: "tools/call",
+    params: {
+      name: "context_brief",
+      arguments: {
+        scope: "shared",
+        task_ref: "[[notes/secret_deploy_title#^t1]]",
+        query: "RAW_SECRET_DEPLOY_QUERY_999",
+      },
+    },
+  });
+  const sharedText = String(sharedRes?.result?.content?.[0]?.text || "");
+  if (sharedText.includes("secret_deploy_title") || sharedText.includes("deploy isolation probe")) {
+    errors.push("memory-mcp context_brief shared scope leaked local task handoff");
+  }
+  const traceFiles = fs.existsSync(traceDir) ? fs.readdirSync(traceDir).filter((f) => f.startsWith("mcp-") && f.endsWith(".jsonl")) : [];
+  const traceRaw = traceFiles.map((f) => fs.readFileSync(path.join(traceDir, f), "utf8")).join("\n");
+  if (traceRaw.includes("RAW_SECRET_DEPLOY_QUERY_999") || traceRaw.includes("secret_deploy_title")) {
+    errors.push("memory-mcp telemetry leaked raw query or raw task_ref title");
   }
 } catch (error) {
   errors.push(`memory-mcp contract check failed: ${error?.message || error}`);

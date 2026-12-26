@@ -46,7 +46,8 @@ import {
   serializeMemoryFile,
   classifyAnchorStatus,
 } from "../memory-store.js";
-import { deriveShortMemoryTitle, expandExtendsMemories, normalizeLinkName } from "../memory-graph.js";
+import { MEMORY_ID_RE, deriveShortMemoryTitle, expandExtendsMemories, normalizeLinkName } from "../memory-graph.js";
+export { MEMORY_ID_RE };
 import {
   resolveVault,
   readPluginConfig,
@@ -365,7 +366,7 @@ export function buildIndexes(entries = []) {
   const resolveRef = (raw) => {
     const clean = stripLink(raw);
     if (!clean) return null;
-    if (/^m-[a-f0-9]+$/i.test(clean) && byId.has(clean)) return byId.get(clean);
+    if (MEMORY_ID_RE.test(clean) && byId.has(clean)) return byId.get(clean);
     const base = clean.split(/[\\/]/).pop();
     return byId.get(clean) || byName.get(base) || null;
   };
@@ -609,7 +610,7 @@ export function findMemory(entries, dir, ref, { includeProposed = false } = {}) 
   entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
-  if (/^m-[a-z0-9-]+$/i.test(raw)) {
+  if (MEMORY_ID_RE.test(raw)) {
     const byId = entries.find((e) => e.id === raw);
     if (byId) return byId;
   }
@@ -855,7 +856,7 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
   const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : [])
     .map((x) => cleanSingleLineLink(x))
     .filter(Boolean)
-    .map((c) => (/^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`)))].slice(0, 4);
+    .map((c) => (MEMORY_ID_RE.test(c) ? c : `[[${c}]]`)))].slice(0, 4);
   const rawProjLink = cleanSingleLineLink(projectLink);
   const cleanProjLink = rawProjLink ? `[[${rawProjLink}]]` : "";
   const cleanConcepts = [...new Set((Array.isArray(concepts) ? concepts : [])
