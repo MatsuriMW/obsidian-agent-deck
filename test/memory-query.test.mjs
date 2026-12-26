@@ -1304,14 +1304,35 @@ test("recall-hook: 向 DeepSeek Harness & Claude Code 开放安装与卸载（�
     assert.equal(winParsed.name, winScript);
     assert.equal(winParsed.nodeCmd, winNode);
 
-    // CLI hook --client claude-code writes telemetry client field
+    // Windows UNC vault path must not collapse leading double backslashes inside double quotes
+    const uncVault = "\\\\server\\share\\my vault";
+    const uncCfg = upsertClaudeCodeHooks("{}", { nodeCmd: "node.exe", queryScript: winScript, vaultPath: uncVault, platform: "win32" });
+    const uncParsed = readClaudeCodeHooks(uncCfg, { platform: "win32" });
+    assert.equal(uncParsed.found, true);
+    assert.equal(uncParsed.outdated, false);
+    assert.equal(uncParsed.vaultPath, uncVault);
+
+    // listRecallHookClients validates node.exe using target platform path helpers (not host POSIX path)
+    const winHookOverride = path.join(env.home, "win-claude-settings.json");
+    fs.writeFileSync(winHookOverride, uncCfg);
+    const winClientStatus = listRecallHookClients({
+      vaultPath: uncVault,
+      queryScript: winScript,
+      homeDir: env.home,
+      platform: "win32",
+      configOverrides: { "claude-code:hook": winHookOverride },
+    }).find((c) => c.id === "claude-code");
+    assert.equal(winClientStatus.status, "connected");
+
+    // CLI hook --client claude-code & --task-id= writes telemetry client & hashed task_id fields
     const traceDir = path.join(env.stateDir, "traces");
-    const cliClientRes = runCli(["hook", "session-start", "--cwd", env.subRepo, "--session", "cli-cc-1", "--client", "claude-code", "--trace-dir", traceDir, "--state-dir", env.stateDir, "--vault", env.vault, "--json"]);
+    const cliClientRes = runCli(["hook", "session-start", "--cwd", env.subRepo, "--session", "cli-cc-1", "--task-id=notes/t1#^a1", "--client", "claude-code", "--trace-dir", traceDir, "--state-dir", env.stateDir, "--vault", env.vault, "--json"]);
     assert.equal(cliClientRes.code, 0);
     const traceFiles = fs.readdirSync(traceDir).filter((f) => f.startsWith("mcp-") && f.endsWith(".jsonl"));
     assert.equal(traceFiles.length, 1);
     const traceRow = JSON.parse(fs.readFileSync(path.join(traceDir, traceFiles[0]), "utf8").trim());
     assert.equal(traceRow.client, "claude-code");
+    assert.match(traceRow.task_id, /^[a-f0-9]{8}$/);
 
     const badCli = runCli(["hook-install", "unknown-client", "--vault", env.vault]);
     assert.equal(badCli.code, 1);

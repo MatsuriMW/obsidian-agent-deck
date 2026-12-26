@@ -263,6 +263,7 @@ export function run(argv, { start } = {}) {
     else if (a === "--include-handoff") flags.includeHandoff = true;
     else if (a === "--task") flags.task = rest[++i] || "";
     else if (a === "--task-id") flags.taskId = rest[++i] || "";
+    else if (a.startsWith("--task-id=")) flags.taskId = a.slice(10);
     else if (a === "--expected-revision") {
       const n = Number(rest[++i]);
       if (Number.isFinite(n)) flags.expectedRevision = n;

@@ -213,6 +213,7 @@ export function listRecallHookClients({
   configOverrides = null,
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => Boolean(s.recallHook));
+  const p = platform === "win32" ? path.win32 : path.posix;
   const home = defaultHome(homeDir);
   const wantScript = normPath(queryScript, platform);
   const wantVault = normPath(vaultPath, platform);
@@ -229,10 +230,10 @@ export function listRecallHookClients({
         parsed = { exists: true, found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: e?.message || String(e) };
       }
     }
-    const baseCmd = path.basename(parsed.nodeCmd || "").toLowerCase();
+    const baseCmd = p.basename(parsed.nodeCmd || "").toLowerCase();
     const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
     const validNode = hook.format !== "claude-code-hooks"
-      || (validNodeName && (!path.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform)));
+      || (validNodeName && (!p.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform)));
     const matches = parsed.found
       && !parsed.outdated
       && validNode
@@ -242,7 +243,7 @@ export function listRecallHookClients({
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
-    const rawRel = hook.configPath.startsWith(home + path.sep) || hook.configPath === home
+    const rawRel = hook.configPath.startsWith(home + p.sep) || hook.configPath === home
       ? `~${hook.configPath.slice(home.length)}`
       : hook.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");

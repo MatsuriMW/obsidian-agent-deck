@@ -674,7 +674,7 @@ function parseClaudeHookCommand(cmd = "", platform = process.platform) {
       } else if (ch === '"') {
         i++;
         while (i < str.length && str[i] !== '"') {
-          if (str[i] === "\\" && i + 1 < str.length && (str[i + 1] === '"' || str[i + 1] === "\\")) {
+          if (str[i] === "\\" && i + 1 < str.length && (str[i + 1] === '"' || (platform !== "win32" && str[i + 1] === "\\"))) {
             tok += str[i + 1];
             i += 2;
             continue;

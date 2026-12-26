@@ -8663,7 +8663,7 @@ function parseClaudeHookCommand(cmd = "", platform = process.platform) {
       } else if (ch === '"') {
         i++;
         while (i < str.length && str[i] !== '"') {
-          if (str[i] === "\\" && i + 1 < str.length && (str[i + 1] === '"' || str[i + 1] === "\\")) {
+          if (str[i] === "\\" && i + 1 < str.length && (str[i + 1] === '"' || platform !== "win32" && str[i + 1] === "\\")) {
             tok += str[i + 1];
             i += 2;
             continue;
@@ -9181,6 +9181,7 @@ function listRecallHookClients({
   configOverrides = null
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => Boolean(s.recallHook));
+  const p = platform === "win32" ? path14.win32 : path14.posix;
   const home = defaultHome(homeDir);
   const wantScript = normPath2(queryScript, platform);
   const wantVault = normPath2(vaultPath, platform);
@@ -9197,14 +9198,14 @@ function listRecallHookClients({
         parsed = { exists: true, found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: e?.message || String(e) };
       }
     }
-    const baseCmd = path14.basename(parsed.nodeCmd || "").toLowerCase();
+    const baseCmd = p.basename(parsed.nodeCmd || "").toLowerCase();
     const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-    const validNode = hook.format !== "claude-code-hooks" || validNodeName && (!path14.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform));
+    const validNode = hook.format !== "claude-code-hooks" || validNodeName && (!p.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform));
     const matches = parsed.found && !parsed.outdated && validNode && (!wantScript || normPath2(parsed.name, platform) === wantScript) && (!wantVault || normPath2(parsed.vaultPath, platform) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
-    const rawRel = hook.configPath.startsWith(home + path14.sep) || hook.configPath === home ? `~${hook.configPath.slice(home.length)}` : hook.configPath;
+    const rawRel = hook.configPath.startsWith(home + p.sep) || hook.configPath === home ? `~${hook.configPath.slice(home.length)}` : hook.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
@@ -9876,6 +9877,7 @@ function run(argv, { start } = {}) {
     else if (a === "--include-handoff") flags.includeHandoff = true;
     else if (a === "--task") flags.task = rest[++i] || "";
     else if (a === "--task-id") flags.taskId = rest[++i] || "";
+    else if (a.startsWith("--task-id=")) flags.taskId = a.slice(10);
     else if (a === "--expected-revision") {
       const n = Number(rest[++i]);
       if (Number.isFinite(n)) flags.expectedRevision = n;
