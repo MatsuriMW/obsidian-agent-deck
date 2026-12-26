@@ -271,12 +271,12 @@ export class Delegator {
       const cfg = (this.settings.delegate ||= {}).antigravity ||= {};
       const models = await fetchAgyCliModels({ binPath: cfg.path || "", cwd: this.vaultPath });
       cfg.availableModels = models;
-      this.plugin.saveSettings?.().catch(() => {});
+      if (this.plugin) Promise.resolve(resolveKernelContext(this.plugin).host.saveSettings?.()).catch(() => {});
       return models;
     }
     return new Promise((resolve, reject) => {
       const d = { settings: this.settings, vaultPath: this.vaultPath,
-        saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onDone: (job) => { this.plugin.saveSettings?.().catch(() => {}); resolve(job.availableModels || []); },
+        saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onDone: (job) => { if (this.plugin) Promise.resolve(resolveKernelContext(this.plugin).host.saveSettings?.()).catch(() => {}); resolve(job.availableModels || []); },
         onError: (job) => reject(new Error(job.error)) };
       const runner = new AcpRunner(d, { agent });
       runner.start({ discoverOnly: true }).catch((e) => runner.fail(e.message));

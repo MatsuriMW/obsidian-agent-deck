@@ -434,7 +434,7 @@ export function saveRuntimeState(plugin, keys = RUNTIME_STATE_KEYS) {
       console.error("[agent-deck] runtime state save", err);
     }
   }
-  return host.saveSettings?.() ?? Promise.resolve(false);
+  return Promise.resolve(host.saveSettings?.() ?? false);
 }
 
 export async function savePluginSettings(plugin, options = {}) {

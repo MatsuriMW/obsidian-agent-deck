@@ -482,7 +482,7 @@ export class AcpRunner extends BaseRunner {
         const changed = JSON.stringify(agentCfg.availableModels || []) !== JSON.stringify(available);
         agentCfg.availableModels = available;
         this.job.availableModels = available;
-        if (changed) d.plugin?.saveSettings?.().catch(() => {});
+        if (changed && d.plugin) Promise.resolve(resolveKernelContext(d.plugin).host.saveSettings?.()).catch(() => {});
       }
       if (opts.discoverOnly) { this.done({}); return true; }
       this.job.state = "running";
