@@ -172,10 +172,10 @@ const usage = () =>
     "  node memory-query.mjs mcp-clients [--allow-write] [--vault /库根]",
     "  node memory-query.mjs mcp-install <客户端ID|all> [--allow-write] [--vault /库根]",
     "  node memory-query.mjs mcp-uninstall <客户端ID>",
-    "  node memory-query.mjs hook <session-start|prompt-recall> [--cwd DIR] [--session SID] [--prompt TEXT] [--json] [--state-dir DIR] [--vault /库根]",
+    "  node memory-query.mjs hook <session-start|prompt-recall> [--cwd DIR] [--session SID] [--task-id ID] [--client ID] [--prompt TEXT] [--json] [--state-dir DIR] [--vault /库根]",
     "  node memory-query.mjs hook-status [--vault /库根]",
-    "  node memory-query.mjs hook-install <dsh-desktop|dsh-acp|all> [--vault /库根]",
-    "  node memory-query.mjs hook-uninstall <dsh-desktop|dsh-acp>",
+    "  node memory-query.mjs hook-install <dsh-desktop|dsh-acp|claude-code|all> [--vault /库根]",
+    "  node memory-query.mjs hook-uninstall <dsh-desktop|dsh-acp|claude-code>",
   ].join("\n");
 
 /** @param {string[]} argv @param {{ start?: any }} [opts] */
@@ -237,6 +237,7 @@ export function run(argv, { start } = {}) {
     isCodeProject: null,
     cwd: "",
     session: "",
+    client: "",
     prompt: "",
     stateDir: "",
     json: false,
@@ -295,6 +296,8 @@ export function run(argv, { start } = {}) {
     else if (a === "--code") flags.isCodeProject = true;
     else if (a === "--cwd") flags.cwd = rest[++i] || "";
     else if (a === "--session") flags.session = rest[++i] || "";
+    else if (a === "--client") flags.client = rest[++i] || "";
+    else if (a.startsWith("--client=")) flags.client = a.slice(9);
     else if (a === "--prompt") flags.prompt = rest[++i] || "";
     else if (a === "--state-dir") flags.stateDir = rest[++i] || "";
     else if (a === "--json") flags.json = true;
@@ -381,7 +384,7 @@ export function run(argv, { start } = {}) {
     const queryScript = resolveScriptSibling(vault, "memory-query.mjs");
     const list = listRecallHookClients({ vaultPath: vault, queryScript, configDir: flags.configDir });
     const lines = list.map((c) => `- ${c.id} (${c.label}) [实验性]：${c.status}${c.detected ? "" : " [未检测到]"} — ${c.configPath}`);
-    lines.push("说明：Direct Recall Hook 当前仅对 DeepSeek Harness 开放实验，其他外部 Agent 已关闭。");
+    lines.push("说明：Direct Recall Hook 当前支持 DeepSeek Harness（Desktop / ACP）与 Claude Code。");
     return { code: 0, out: lines.join("\n") };
   }
 
@@ -392,7 +395,7 @@ export function run(argv, { start } = {}) {
     const ids = target === "all"
       ? listRecallHookClients({ vaultPath: vault, queryScript, configDir: flags.configDir }).filter((c) => c.detected).map((c) => c.id)
       : [target];
-    if (!ids.length) return { code: 1, out: "未检测到 DeepSeek Harness 配置目录" };
+    if (!ids.length) return { code: 1, out: "未检测到支持自动召回 Hook 的客户端配置目录" };
     try {
       const results = [];
       for (const id of ids) {
@@ -418,11 +421,12 @@ export function run(argv, { start } = {}) {
       }
       const cwd = flags.cwd || String(stdinPayload.cwd || "");
       const sessionId = flags.session || String(stdinPayload.session_id || stdinPayload.sessionId || "");
+      const taskId = flags.taskId || flags.task || String(stdinPayload.task_id || stdinPayload.taskId || "");
       const prompt = flags.prompt || String(stdinPayload.prompt || stdinPayload.message || "");
       const res = sub === "session-start"
-        ? runSessionStartRecall({ vault, cwd, sessionId, configDir: flags.configDir, stateDir: flags.stateDir })
+        ? runSessionStartRecall({ vault, cwd, sessionId, taskId, configDir: flags.configDir, stateDir: flags.stateDir, traceDir: flags.traceDir, indexDir: flags.indexDir, client: flags.client || "" })
         : sub === "prompt-recall"
-          ? runPromptRecall({ vault, cwd, sessionId, prompt, configDir: flags.configDir, stateDir: flags.stateDir })
+          ? runPromptRecall({ vault, cwd, sessionId, taskId, prompt, configDir: flags.configDir, stateDir: flags.stateDir, traceDir: flags.traceDir, indexDir: flags.indexDir, client: flags.client || "" })
           : { injected: false, text: "", memoryIds: [], mode: "unknown" };
       if (flags.json) return { code: 0, out: JSON.stringify(res) };
       return { code: 0, out: res.injected ? res.text : "" };

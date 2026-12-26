@@ -7194,9 +7194,12 @@ function listHandoffProposals(vault, { taskRef = "", taskId = "", includeApplied
 import fs10 from "node:fs";
 
 // src/context-core/mcp-telemetry.js
+import { createHash as createHash6 } from "node:crypto";
 import fs9 from "node:fs";
 import path11 from "node:path";
+var TELEMETRY_SCHEMA_VERSION = 1;
 var MCP_TRACE_FILE_RE = /^mcp-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+var DEFAULT_KEEP_DAYS = 14;
 var PRUNE_INTERVAL_MS = 6 * 3600 * 1e3;
 var MAX_HITS_READ_BYTES = 512 * 1024;
 var MAX_HITS_FILE_BYTES = 2 * 1024 * 1024;
@@ -7223,6 +7226,7 @@ function readFileTailUtf8(file, maxBytes = MAX_HITS_READ_BYTES) {
     }
   }
 }
+var lastPrunedAt = 0;
 function DEFAULT_MCP_TRACE_DIR() {
   return path11.join(agentDeckHomeDir(), "traces");
 }
@@ -7233,6 +7237,11 @@ function dayStamp(ts = Date.now()) {
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
+function hashQuery8(query) {
+  const raw = String(query || "").trim();
+  if (!raw) return "";
+  return createHash6("sha256").update(raw).digest("hex").slice(0, 8);
+}
 function sanitizeLabel(value, maxLen = 64) {
   return String(value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, maxLen);
 }
@@ -7242,6 +7251,98 @@ function hitsFileForVault(vault, indexDir = "") {
   const dir = indexDir ? path11.resolve(indexDir) : DEFAULT_INDEX_DIR();
   const cacheFile = path11.join(dir, `${vaultIndexKey(realVault)}.json`);
   return vaultHitsFilePath(cacheFile);
+}
+function pruneOldMcpTraces({ traceDir = "", keepDays = DEFAULT_KEEP_DAYS, nowMs = Date.now() } = {}) {
+  const dir = traceDir ? path11.resolve(traceDir) : DEFAULT_MCP_TRACE_DIR();
+  try {
+    if (!fs9.existsSync(dir)) return 0;
+    const cutoff = dayStamp(nowMs - Math.max(1, Number(keepDays) || DEFAULT_KEEP_DAYS) * 864e5);
+    let removed = 0;
+    for (const file of fs9.readdirSync(dir)) {
+      const m = MCP_TRACE_FILE_RE.exec(file);
+      if (m && m[1] < cutoff) {
+        fs9.rmSync(path11.join(dir, file), { force: true });
+        removed++;
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+function recordMcpCall(event = {}, { traceDir = "", nowMs = Date.now(), enabled = void 0 } = {}) {
+  const shouldWrite = enabled !== void 0 ? Boolean(enabled) : Boolean(traceDir) || !isTestRuntime();
+  if (!shouldWrite) return false;
+  const dir = traceDir ? path11.resolve(traceDir) : DEFAULT_MCP_TRACE_DIR();
+  const rawQuery = typeof event.query === "string" ? event.query : "";
+  const hitIds = [...new Set((Array.isArray(event.hitIds || event.hit_ids) ? event.hitIds || event.hit_ids : []).map((id) => sanitizeLabel(id, 64)).filter(Boolean))].slice(0, 32);
+  const resultCount = Math.max(0, Number(event.resultCount ?? event.result_count) || 0);
+  const queryChars = event.queryChars !== void 0 || event.query_chars !== void 0 ? Math.max(0, Number(event.queryChars ?? event.query_chars) || 0) : rawQuery.length;
+  const queryHash8 = event.queryHash8 || event.query_hash8 ? sanitizeLabel(event.queryHash8 || event.query_hash8, 16) : hashQuery8(rawQuery);
+  const rawTaskId = String(event.taskId || event.task_id || "").trim();
+  const safeTaskId = rawTaskId ? /^[a-f0-9]{8}$/i.test(rawTaskId) ? rawTaskId.toLowerCase() : hashQuery8(rawTaskId) : "";
+  const payload = {
+    v: TELEMETRY_SCHEMA_VERSION,
+    ts: new Date(nowMs).toISOString(),
+    source: sanitizeLabel(event.source || "mcp", 16) || "mcp",
+    client: sanitizeLabel(event.client || "", 48),
+    tool: sanitizeLabel(event.tool || "", 48),
+    mode: sanitizeLabel(event.mode || "", 32),
+    scope: sanitizeLabel(event.scope || "all", 16) || "all",
+    project: sanitizeLabel(event.project || "", 64),
+    task_id: safeTaskId,
+    query_chars: queryChars,
+    query_hash8: queryHash8,
+    zero_hit: Boolean(event.zeroHit ?? event.zero_hit),
+    result_count: resultCount,
+    hit_ids: hitIds,
+    output_chars: Math.max(0, Number(event.outputChars ?? event.output_chars) || 0),
+    truncated: Boolean(event.truncated),
+    latency_ms: Math.max(0, Math.round(Number(event.latencyMs ?? event.latency_ms) || 0)),
+    error_code: sanitizeLabel(event.errorCode || event.error_code || "", 40)
+  };
+  try {
+    fs9.mkdirSync(dir, { recursive: true });
+    const file = path11.join(dir, `mcp-${dayStamp(nowMs)}.jsonl`);
+    fs9.appendFileSync(file, JSON.stringify(payload) + "\n", "utf8");
+    if (nowMs - lastPrunedAt > PRUNE_INTERVAL_MS) {
+      lastPrunedAt = nowMs;
+      pruneOldMcpTraces({ traceDir: dir, keepDays: DEFAULT_KEEP_DAYS, nowMs });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+function recordExternalHits(vault, ids = [], { indexDir = "", source = "mcp", tool = "", nowMs = Date.now(), enabled = void 0 } = {}) {
+  const shouldWrite = enabled !== void 0 ? Boolean(enabled) : Boolean(indexDir) || !isTestRuntime();
+  if (!shouldWrite || !vault) return false;
+  const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((id) => sanitizeLabel(id, 64)).filter(Boolean))].slice(0, 64);
+  if (!cleanIds.length) return false;
+  const file = hitsFileForVault(vault, indexDir);
+  if (!file) return false;
+  const line = JSON.stringify({
+    ts: new Date(nowMs).toISOString(),
+    source: sanitizeLabel(source || "mcp", 16) || "mcp",
+    tool: sanitizeLabel(tool || "", 48),
+    ids: cleanIds
+  });
+  try {
+    fs9.mkdirSync(path11.dirname(file), { recursive: true });
+    fs9.appendFileSync(file, line + "\n", "utf8");
+    try {
+      const size = fs9.statSync(file).size;
+      if (size > MAX_HITS_FILE_BYTES) {
+        const tailLines = readFileTailUtf8(file, MAX_HITS_READ_BYTES).split(/\r?\n/).filter(Boolean);
+        const kept = tailLines.length > DEFAULT_HITS_MAX_LINES ? tailLines.slice(-DEFAULT_HITS_MAX_LINES) : tailLines;
+        writeAtomicSync(file, kept.length ? kept.join("\n") + "\n" : "");
+      }
+    } catch {
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 function readExternalHitStats(vault, { indexDir = "", maxLines = DEFAULT_HITS_MAX_LINES, maxBytes = MAX_HITS_READ_BYTES } = {}) {
   const stats = {};
@@ -8482,6 +8583,186 @@ function upsertDshCordisHook(text, opts = {}) {
 function removeDshCordisHook(text) {
   return removeDshEntryById(text, DSH_RECALL_HOOK_ID, { requireMcpName: false });
 }
+var CLAUDE_CODE_HOOK_MARKER = "agent-deck-memory-hook";
+var CLAUDE_CODE_CLIENT_ID = "claude-code";
+function resolveHookPath(target, platform = process.platform) {
+  const s = String(target || "");
+  if (!s) return "";
+  return platform === "win32" ? path12.win32.resolve(s) : path12.posix.resolve(s);
+}
+function shellQuoteHookArg(arg, platform = process.platform) {
+  const s = String(arg || "");
+  if (!s) return '""';
+  if (platform === "win32") {
+    if (/^[A-Za-z0-9_./:\\@=-]+$/.test(s)) return s;
+    return `"${s.replace(/"/g, '\\"')}"`;
+  }
+  if (/^[A-Za-z0-9_./:@=-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, "'\\''")}'`;
+}
+function buildClaudeHookCommand({ nodeCmd = "node", queryScript = "", vaultPath = "", configDir = "", verb = "session-start", platform = process.platform } = {}) {
+  const parts = [
+    shellQuoteHookArg(nodeCmd || "node", platform),
+    shellQuoteHookArg(resolveHookPath(queryScript, platform), platform),
+    "hook",
+    verb,
+    "--vault",
+    shellQuoteHookArg(resolveHookPath(vaultPath, platform), platform),
+    "--client",
+    CLAUDE_CODE_CLIENT_ID
+  ];
+  const customCfg = customConfigDirFlag(configDir);
+  if (customCfg) parts.push("--config-dir", shellQuoteHookArg(customCfg, platform));
+  return parts.join(" ");
+}
+function isAgentDeckClaudeHookCommand(cmd) {
+  return typeof cmd === "string" && (cmd.includes(CLAUDE_CODE_HOOK_MARKER) || /memory-query\.mjs["']?\s+hook\s+(?:session-start|prompt-recall)\b/.test(cmd));
+}
+function findAgentDeckClaudeHookCommand(groups = []) {
+  for (const group of groups) {
+    if (!group || typeof group !== "object") continue;
+    const hooks = Array.isArray(group.hooks) ? group.hooks : [];
+    for (const h of hooks) {
+      if (isAgentDeckClaudeHookCommand(h?.command)) return h.command;
+    }
+  }
+  return "";
+}
+function stripAgentDeckClaudeHooks(groups = []) {
+  const out = [];
+  let changed = false;
+  for (const group of groups) {
+    if (!group || typeof group !== "object" || !Array.isArray(group.hooks)) {
+      out.push(group);
+      continue;
+    }
+    const kept = group.hooks.filter((h) => !isAgentDeckClaudeHookCommand(h?.command));
+    if (kept.length !== group.hooks.length) {
+      changed = true;
+      if (kept.length) out.push({ ...group, hooks: kept });
+    } else {
+      out.push(group);
+    }
+  }
+  return { list: out, changed };
+}
+function parseClaudeHookCommand(cmd = "", platform = process.platform) {
+  const str = String(cmd || "");
+  const tokens = [];
+  let i = 0;
+  while (i < str.length) {
+    while (i < str.length && /\s/.test(str[i])) i++;
+    if (i >= str.length || str[i] === "#") break;
+    let tok = "";
+    while (i < str.length && !/\s/.test(str[i])) {
+      const ch = str[i];
+      if (ch === "'") {
+        i++;
+        while (i < str.length && str[i] !== "'") tok += str[i++];
+        if (i < str.length && str[i] === "'") i++;
+      } else if (ch === '"') {
+        i++;
+        while (i < str.length && str[i] !== '"') {
+          if (str[i] === "\\" && i + 1 < str.length && (str[i + 1] === '"' || str[i + 1] === "\\")) {
+            tok += str[i + 1];
+            i += 2;
+            continue;
+          }
+          tok += str[i++];
+        }
+        if (i < str.length && str[i] === '"') i++;
+      } else if (platform !== "win32" && ch === "\\" && i + 1 < str.length) {
+        tok += str[i + 1];
+        i += 2;
+      } else {
+        tok += ch;
+        i++;
+      }
+    }
+    if (tok) tokens.push(tok);
+  }
+  const hookIdx = tokens.indexOf("hook");
+  const nodeCmd = hookIdx > 1 ? tokens[0] : "";
+  const script = hookIdx > 0 ? tokens[hookIdx - 1] : "";
+  let vaultPath = "";
+  let configDir = "";
+  for (let j = Math.max(0, hookIdx); j < tokens.length; j++) {
+    if (tokens[j] === "--vault" && tokens[j + 1]) vaultPath = tokens[++j];
+    else if (tokens[j] === "--config-dir" && tokens[j + 1]) configDir = normalizeCfgDir(tokens[++j]);
+  }
+  return { nodeCmd, name: script, vaultPath, configDir };
+}
+function normHookComparePath(val, platform = process.platform) {
+  const s = String(val || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  return platform === "win32" ? s.toLowerCase() : s;
+}
+function readClaudeCodeHooks(text, { platform = process.platform } = {}) {
+  const empty = { found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: "" };
+  if (!String(text || "").trim()) return empty;
+  try {
+    const json = JSON.parse(text);
+    if (!json || typeof json !== "object" || Array.isArray(json)) {
+      return { ...empty, error: "Claude Code settings.json \u6839\u8282\u70B9\u4E0D\u662F\u5BF9\u8C61" };
+    }
+    if (json.hooks !== void 0 && (!json.hooks || typeof json.hooks !== "object" || Array.isArray(json.hooks))) {
+      return { ...empty, error: "Claude Code settings.json \u4E2D hooks \u5B57\u6BB5\u4E0D\u662F\u5BF9\u8C61" };
+    }
+    const ss = Array.isArray(json.hooks?.SessionStart) ? json.hooks.SessionStart : [];
+    const up = Array.isArray(json.hooks?.UserPromptSubmit) ? json.hooks.UserPromptSubmit : [];
+    const ssCmd = findAgentDeckClaudeHookCommand(ss);
+    const upCmd = findAgentDeckClaudeHookCommand(up);
+    if (!ssCmd && !upCmd) return empty;
+    if (!ssCmd || !upCmd) return { ...empty, found: true, outdated: true };
+    const ssParsed = parseClaudeHookCommand(ssCmd, platform);
+    const upParsed = parseClaudeHookCommand(upCmd, platform);
+    const aligned = normHookComparePath(ssParsed.name, platform) === normHookComparePath(upParsed.name, platform) && normHookComparePath(ssParsed.vaultPath, platform) === normHookComparePath(upParsed.vaultPath, platform) && normalizeCfgDir(ssParsed.configDir) === normalizeCfgDir(upParsed.configDir) && normHookComparePath(ssParsed.nodeCmd, platform) === normHookComparePath(upParsed.nodeCmd, platform);
+    if (!aligned) return { ...empty, found: true, outdated: true };
+    return { found: true, ...ssParsed, outdated: false, error: "" };
+  } catch (e) {
+    return { ...empty, error: `JSON \u89E3\u6790\u5931\u8D25\uFF1A${e?.message || e}` };
+  }
+}
+function upsertClaudeCodeHooks(text, { nodeCmd = "node", queryScript = "", vaultPath = "", configDir = "", configPath = "", platform = process.platform } = {}) {
+  const data = parseJsonObjectStrict(text, configPath);
+  if (data.hooks !== void 0 && (!data.hooks || typeof data.hooks !== "object" || Array.isArray(data.hooks))) {
+    throw new Error(`\u914D\u7F6E\u6587\u4EF6 hooks \u5B57\u6BB5\u4E0D\u662F JSON \u5BF9\u8C61\uFF1A${configPath}`);
+  }
+  const prevHooks = data.hooks && typeof data.hooks === "object" ? { ...data.hooks } : {};
+  const replaceEvent = (eventName, verb) => {
+    const prevList = Array.isArray(prevHooks[eventName]) ? stripAgentDeckClaudeHooks(prevHooks[eventName]).list : [];
+    prevList.push({
+      hooks: [{
+        type: "command",
+        command: buildClaudeHookCommand({ nodeCmd, queryScript, vaultPath, configDir, verb, platform })
+      }]
+    });
+    prevHooks[eventName] = prevList;
+  };
+  replaceEvent("SessionStart", "session-start");
+  replaceEvent("UserPromptSubmit", "prompt-recall");
+  return JSON.stringify({ ...data, hooks: prevHooks }, null, 2) + "\n";
+}
+function removeClaudeCodeHooks(text) {
+  if (!String(text || "").trim()) return text;
+  const data = JSON.parse(text);
+  if (!data?.hooks || typeof data.hooks !== "object") return text;
+  const nextHooks = { ...data.hooks };
+  let changed = false;
+  for (const eventName of ["SessionStart", "UserPromptSubmit"]) {
+    if (!Array.isArray(nextHooks[eventName])) continue;
+    const stripped = stripAgentDeckClaudeHooks(nextHooks[eventName]);
+    if (stripped.changed) {
+      changed = true;
+      if (stripped.list.length) nextHooks[eventName] = stripped.list;
+      else delete nextHooks[eventName];
+    }
+  }
+  if (!changed) return text;
+  const nextData = { ...data };
+  if (Object.keys(nextHooks).length) nextData.hooks = nextHooks;
+  else delete nextData.hooks;
+  return JSON.stringify(nextData, null, 2) + "\n";
+}
 function parseJsonObjectStrict(raw, configPath = "") {
   if (!String(raw || "").trim()) return {};
   const data = JSON.parse(raw);
@@ -8743,8 +9024,6 @@ function verifyMcpHandshake({
 }
 
 // src/context-core/mcp-clients.js
-var RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
-var RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
 function defaultHome(homeDir) {
   return homeDir ? path14.resolve(homeDir) : os3.homedir();
 }
@@ -8772,7 +9051,13 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       format: "json",
       configPath: path14.join(home, ".claude.json"),
       detectPath: path14.join(home, ".claude"),
-      restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548"
+      restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548",
+      recallHook: {
+        format: "claude-code-hooks",
+        configPath: path14.join(home, ".claude", "settings.json"),
+        detectPath: path14.join(home, ".claude"),
+        restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548"
+      }
     },
     {
       id: "codex",
@@ -8829,7 +9114,13 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       format: "dsh-cordis-yaml",
       configPath: path14.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
       detectPath: path14.join(dshHome, "profiles", "desktop"),
-      restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548"
+      restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548",
+      recallHook: {
+        format: "dsh-cordis-yaml",
+        configPath: path14.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
+        detectPath: path14.join(dshHome, "profiles", "desktop"),
+        restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548"
+      }
     },
     {
       id: "dsh-acp",
@@ -8837,17 +9128,45 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       format: "dsh-cordis-yaml",
       configPath: path14.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
       detectPath: path14.join(dshHome, "profiles", "acp"),
-      restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548"
+      restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548",
+      recallHook: {
+        format: "dsh-cordis-yaml",
+        configPath: path14.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
+        detectPath: path14.join(dshHome, "profiles", "acp"),
+        restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548"
+      }
     }
   ];
   if (configOverrides && typeof configOverrides === "object") {
     for (const spec of specs) {
-      if (configOverrides[spec.id]) spec.configPath = path14.resolve(configOverrides[spec.id]);
+      if (configOverrides[spec.id]) {
+        spec.configPath = path14.resolve(configOverrides[spec.id]);
+        if (spec.recallHook && spec.recallHook.format === "dsh-cordis-yaml") {
+          spec.recallHook.configPath = path14.resolve(configOverrides[spec.id]);
+        }
+      }
+      if (configOverrides[`${spec.id}:hook`] && spec.recallHook) {
+        spec.recallHook.configPath = path14.resolve(configOverrides[`${spec.id}:hook`]);
+      }
     }
   }
   return specs;
 }
 var OBSIDIAN_DEFAULT_CONFIG_DIR = CONFIG_DIRS[1];
+var HOOK_CODECS = {
+  "dsh-cordis-yaml": {
+    defaultRaw: "[]\n",
+    read: (raw) => readDshCordisHook(raw),
+    upsert: (raw, opts) => upsertDshCordisHook(raw, opts),
+    remove: (raw) => removeDshCordisHook(raw)
+  },
+  "claude-code-hooks": {
+    defaultRaw: "{}\n",
+    read: (raw, opts) => readClaudeCodeHooks(raw, opts),
+    upsert: (raw, opts) => upsertClaudeCodeHooks(raw, opts),
+    remove: (raw) => removeClaudeCodeHooks(raw)
+  }
+};
 function normHookCfgDir(dir) {
   const c = customConfigDirFlag(dir);
   return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
@@ -8861,35 +9180,44 @@ function listRecallHookClients({
   env = process.env,
   configOverrides = null
 } = {}) {
-  const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => Boolean(s.recallHook));
+  const home = defaultHome(homeDir);
   const wantScript = normPath2(queryScript, platform);
   const wantVault = normPath2(vaultPath, platform);
   const wantCfg = normHookCfgDir(configDir);
   return specs.map((spec) => {
-    const detected = fs13.existsSync(spec.detectPath) || fs13.existsSync(spec.configPath);
-    let parsed = { exists: false, found: false, name: "", vaultPath: "", configDir: "", error: "" };
-    if (fs13.existsSync(spec.configPath)) {
+    const hook = spec.recallHook;
+    const codec = HOOK_CODECS[hook.format];
+    const detected = fs13.existsSync(hook.detectPath) || fs13.existsSync(hook.configPath);
+    let parsed = { exists: false, found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: "" };
+    if (fs13.existsSync(hook.configPath)) {
       try {
-        parsed = { exists: true, ...readDshCordisHook(fs13.readFileSync(spec.configPath, "utf8")) };
+        parsed = { exists: true, ...codec.read(fs13.readFileSync(hook.configPath, "utf8"), { platform }) };
       } catch (e) {
-        parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
+        parsed = { exists: true, found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: e?.message || String(e) };
       }
     }
-    const matches = parsed.found && (!wantScript || normPath2(parsed.name, platform) === wantScript) && (!wantVault || normPath2(parsed.vaultPath, platform) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
+    const baseCmd = path14.basename(parsed.nodeCmd || "").toLowerCase();
+    const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
+    const validNode = hook.format !== "claude-code-hooks" || validNodeName && (!path14.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform));
+    const matches = parsed.found && !parsed.outdated && validNode && (!wantScript || normPath2(parsed.name, platform) === wantScript) && (!wantVault || normPath2(parsed.vaultPath, platform) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
+    const rawRel = hook.configPath.startsWith(home + path14.sep) || hook.configPath === home ? `~${hook.configPath.slice(home.length)}` : hook.configPath;
+    const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
       label: spec.label,
+      format: hook.format,
       experimental: true,
       detected,
       installed: parsed.found,
       matches,
       status,
-      configPath: spec.configPath,
-      displayPath: spec.configPath,
-      restartHint: spec.restartHint,
+      configPath: hook.configPath,
+      displayPath,
+      restartHint: hook.restartHint || spec.restartHint,
       error: parsed.error || ""
     };
   });
@@ -8902,18 +9230,22 @@ function installRecallHook(clientId, {
   homeDir = "",
   platform = process.platform,
   env = process.env,
+  execPath = process.execPath,
   configOverrides = null
 } = {}) {
-  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
-    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId && s.recallHook);
+  if (!spec) {
+    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\u4E0E Claude Code\uFF08claude-code\uFF09\uFF1A${clientId}`);
   }
   if (!vaultPath || !fs13.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
   if (!queryScript || !fs13.existsSync(queryScript)) throw new Error(`\u627E\u4E0D\u5230 memory-query.mjs \u811A\u672C\uFF1A${queryScript || "(\u672A\u6307\u5B9A)"}`);
-  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  const raw = fs13.existsSync(spec.configPath) ? fs13.readFileSync(spec.configPath, "utf8") : "[]\n";
-  const next = upsertDshCordisHook(raw, { queryScript, vaultPath, configDir });
-  writeAtomicWithBackup(spec.configPath, next, { backup });
-  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, restartHint: spec.restartHint };
+  const hook = spec.recallHook;
+  const codec = HOOK_CODECS[hook.format];
+  const nodeCmd = resolveNodeBinary({ homeDir, platform, env, execPath }) || "node";
+  const raw = fs13.existsSync(hook.configPath) ? fs13.readFileSync(hook.configPath, "utf8") : codec.defaultRaw;
+  const next = codec.upsert(raw, { nodeCmd, queryScript, vaultPath, configDir, configPath: hook.configPath, platform });
+  writeAtomicWithBackup(hook.configPath, next, { backup });
+  return { ok: true, id: spec.id, label: spec.label, configPath: hook.configPath, restartHint: hook.restartHint || spec.restartHint };
 }
 function uninstallRecallHook(clientId, {
   backup = true,
@@ -8922,18 +9254,20 @@ function uninstallRecallHook(clientId, {
   env = process.env,
   configOverrides = null
 } = {}) {
-  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
-    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId && s.recallHook);
+  if (!spec) {
+    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\u4E0E Claude Code\uFF08claude-code\uFF09\uFF1A${clientId}`);
   }
-  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  if (!fs13.existsSync(spec.configPath)) {
-    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  const hook = spec.recallHook;
+  const codec = HOOK_CODECS[hook.format];
+  if (!fs13.existsSync(hook.configPath)) {
+    return { ok: true, id: spec.id, removed: false, configPath: hook.configPath };
   }
-  const raw = fs13.readFileSync(spec.configPath, "utf8");
-  const next = removeDshCordisHook(raw);
-  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  writeAtomicWithBackup(spec.configPath, next, { backup });
-  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
+  const raw = fs13.readFileSync(hook.configPath, "utf8");
+  const next = codec.remove(raw);
+  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: hook.configPath };
+  writeAtomicWithBackup(hook.configPath, next, { backup });
+  return { ok: true, id: spec.id, removed: true, configPath: hook.configPath };
 }
 function readClientEntry(spec) {
   if (!fs13.existsSync(spec.configPath)) {
@@ -9046,10 +9380,14 @@ function uninstallMcpClient(clientId, {
 }
 
 // src/context-core/recall-hook.js
-import { createHash as createHash6, randomUUID as randomUUID2 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID2 } from "node:crypto";
 import fs14 from "node:fs";
 import os4 from "node:os";
 import path15 from "node:path";
+function inferProjectFromCwd2(vault, cwd = "", opts = {}) {
+  const { projectName, isCodeProject } = resolveContextScope(vault, { cwd, configDir: opts.configDir || "" });
+  return { projectName, isCodeProject };
+}
 var DSH_HOOK_SOURCE_KIND = "agent-deck-memory";
 var DSH_HOOK_INJECT = {
   agents: { required: false },
@@ -9058,28 +9396,28 @@ var DSH_HOOK_INJECT = {
 var HOOK_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 var HOOK_STATE_MAX_FILES = 50;
 var MIN_PROMPT_RECALL_CHARS = 12;
+var HOOK_STATE_VERSION = 3;
 function defaultHookStateDir({ homeDir = "", stateDir = "" } = {}) {
   if (stateDir) return path15.resolve(stateDir);
   const home = homeDir ? path15.resolve(homeDir) : os4.homedir();
   return path15.join(home, ".agent-deck", "hook-state");
 }
-function safeSessionKey(sessionId = "") {
-  const raw = String(sessionId || "").trim() || "default";
+function safeStateKey(rawKey = "") {
+  const raw = String(rawKey || "").trim() || "default";
   const clean = raw.replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^_+|_+$/g, "");
-  const hash2 = createHash6("sha256").update(raw).digest("hex").slice(0, 10);
+  const hash2 = createHash7("sha256").update(raw).digest("hex").slice(0, 10);
   if (!clean) return `s-${hash2}`;
   return clean.length > 48 ? `${clean.slice(0, 48)}-${hash2}` : `${clean}-${hash2}`;
 }
-var HOOK_STATE_VERSION = 2;
-function recallScope(vault, configDir, project) {
-  return createHash6("sha256").update(JSON.stringify([realPathSafe(vault), configDir, project])).digest("hex").slice(0, 16);
+function recallScope(vault, configDir, project, taskId = "") {
+  return createHash7("sha256").update(JSON.stringify([realPathSafe(vault), configDir, project, taskId])).digest("hex").slice(0, 16);
 }
 function emptyHookState(now = Date.now()) {
   return { version: HOOK_STATE_VERSION, injectedIds: [], profileSent: false, discoverySent: false, updatedAt: now };
 }
-function loadHookState(sessionId, opts = {}) {
+function loadHookState(stateId, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path15.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path15.join(dir, `${safeStateKey(stateId)}.json`);
   const now = opts.nowMs || Date.now();
   try {
     const raw = fs14.readFileSync(filePath, "utf8");
@@ -9119,9 +9457,9 @@ function pruneHookStateDir(dir, now) {
   } catch {
   }
 }
-function saveHookState(sessionId, state, opts = {}) {
+function saveHookState(stateId, state, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path15.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path15.join(dir, `${safeStateKey(stateId)}.json`);
   const now = opts.nowMs || Date.now();
   const payload = {
     version: HOOK_STATE_VERSION,
@@ -9134,29 +9472,6 @@ function saveHookState(sessionId, state, opts = {}) {
   writeAtomicSync(filePath, JSON.stringify(payload));
   pruneHookStateDir(dir, now);
   return filePath;
-}
-function inferProjectFromCwd2(vault, cwd = "", { configDir = "" } = {}) {
-  const cwdClean = String(cwd || "").trim();
-  if (!cwdClean) return { projectName: "", isCodeProject: null };
-  const realCwd = realPathSafe(cwdClean);
-  const realVault = vault ? realPathSafe(vault) : "";
-  const cfg = vault ? readPluginConfig(vault, { configDir }) : {};
-  const folders = cfg?.projectFolders && typeof cfg.projectFolders === "object" ? cfg.projectFolders : {};
-  const caseInsensitive = process.platform === "win32";
-  let bestName = "";
-  let bestLen = -1;
-  for (const [proj, folder] of Object.entries(folders)) {
-    if (!proj || !folder) continue;
-    const realProj = realPathSafe(String(folder));
-    if (isPathContainedIn(realProj, realCwd, { caseInsensitive }) && realProj.length > bestLen) {
-      bestName = proj;
-      bestLen = realProj.length;
-    }
-  }
-  if (bestName) return { projectName: bestName, isCodeProject: true };
-  if (!realVault) return { projectName: "", isCodeProject: null };
-  const insideVault = isPathContainedIn(realVault, realCwd, { caseInsensitive });
-  return { projectName: "", isCodeProject: !insideVault };
 }
 function compactMemoryBullet(entry, { why = [] } = {}) {
   const proj = entry.project ? ` [${entry.project}]` : "";
@@ -9189,23 +9504,30 @@ function runSessionStartRecall({
   vault = "",
   cwd = "",
   sessionId = "",
+  taskId = "",
   configDir = "",
   stateDir = "",
+  traceDir = "",
+  indexDir = "",
   homeDir = "",
+  client = "",
   nowMs = Date.now()
 } = {}) {
+  const t0 = Date.now();
   if (!vault || !fs14.existsSync(vault)) {
     return { injected: false, text: "", memoryIds: [], projectName: "", isCodeProject: null };
   }
-  const { projectName, isCodeProject } = inferProjectFromCwd2(vault, cwd, { configDir });
+  const scopeInfo = resolveContextScope(vault, { cwd, taskRef: taskId, configDir });
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const hitStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
-  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, projectName) };
-  const state = loadHookState(sessionId, stateOpts);
+  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
+  const dedupKey = scopeInfo.taskId || sessionId || "";
+  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
+  const state = loadHookState(dedupKey, stateOpts);
   const profile = buildMemoryProfile(active, {
-    projectName,
-    projectScopedDynamic: Boolean(loadProjectDomain(vault, projectName, { configDir })),
-    isCodeProject,
+    projectName: scopeInfo.projectName,
+    projectScopedDynamic: Boolean(scopeInfo.domainName),
+    isCodeProject: scopeInfo.isCodeProject,
     maxStatic: 6,
     maxDynamic: 4,
     maxChars: 900,
@@ -9218,53 +9540,77 @@ function runSessionStartRecall({
     620
   );
   const dynamicBlock = recallBlock(
-    `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08\u8FD1 14 \u5929\u6C89\u6DC0${projectName ? ` \xB7 \u9879\u76EE ${projectName}` : ""}\uFF09\uFF1A`,
+    `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08\u8FD1 14 \u5929\u6C89\u6DC0${scopeInfo.projectName ? ` \xB7 \u9879\u76EE ${scopeInfo.projectName}` : ""}\uFF09\uFF1A`,
     profile.dynamicEntries,
     420
   );
   const memoryIds = [...staticBlock.ids, ...dynamicBlock.ids];
-  if (sessionId) {
+  if (dedupKey) {
     state.profileSent = Boolean(staticBlock.text || dynamicBlock.text);
     state.injectedIds = [.../* @__PURE__ */ new Set([...state.injectedIds, ...memoryIds])];
-    saveHookState(sessionId, state, stateOpts);
+    saveHookState(dedupKey, state, stateOpts);
   }
   const text = [staticBlock.text, dynamicBlock.text].filter(Boolean).join("\n\n");
-  return { injected: Boolean(text), text, memoryIds, projectName, isCodeProject };
+  recordMcpCall({
+    source: "hook",
+    client,
+    tool: "hook_session_start",
+    mode: "session-start",
+    scope: "all",
+    project: scopeInfo.projectName,
+    taskId: scopeInfo.taskId,
+    zeroHit: !memoryIds.length,
+    resultCount: memoryIds.length,
+    hitIds: memoryIds,
+    outputChars: text.length,
+    latencyMs: Date.now() - t0
+  }, { traceDir, nowMs });
+  if (memoryIds.length) {
+    recordExternalHits(vault, memoryIds, { indexDir, source: "hook", tool: "hook_session_start", nowMs });
+  }
+  return { injected: Boolean(text), text, memoryIds, projectName: scopeInfo.projectName, isCodeProject: scopeInfo.isCodeProject };
 }
 function runPromptRecall({
   vault = "",
   cwd = "",
   sessionId = "",
+  taskId = "",
   prompt = "",
   configDir = "",
   stateDir = "",
+  traceDir = "",
+  indexDir = "",
   homeDir = "",
+  client = "",
   maxHits = 3,
   maxChars = 900,
   nowMs = Date.now()
 } = {}) {
+  const t0 = Date.now();
   const cleanPrompt = String(prompt || "").trim();
   if (!vault || !fs14.existsSync(vault) || cleanPrompt.length < MIN_PROMPT_RECALL_CHARS || /^[/!]/.test(cleanPrompt)) {
     return { injected: false, text: "", memoryIds: [], mode: "skip", projectName: "" };
   }
-  const { projectName, isCodeProject } = inferProjectFromCwd2(vault, cwd, { configDir });
-  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, projectName) };
-  const state = sessionId ? loadHookState(sessionId, stateOpts) : emptyHookState(nowMs);
+  const scopeInfo = resolveContextScope(vault, { cwd, taskRef: taskId, configDir });
+  const dedupKey = scopeInfo.taskId || sessionId || "";
+  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
+  const state = dedupKey ? loadHookState(dedupKey, stateOpts) : emptyHookState(nowMs);
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const hitStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
   let aliasMap = null;
   try {
     aliasMap = loadVaultAliasMap(vault, { configDir, disableFts: true });
   } catch {
     aliasMap = null;
   }
-  const glossary = loadProjectGlossary(vault, projectName, { configDir });
+  const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   aliasMap = withGlossaryAliases(aliasMap, glossary);
   const terms2 = formatProjectGlossary(glossary, matchGlossary(glossary, cleanPrompt), { maxChars: Math.min(420, maxChars) });
   const hits = searchMemories(active, cleanPrompt, maxHits, {
-    project: projectName,
-    domainName: loadProjectDomain(vault, projectName, { configDir }),
-    isCodeProject,
+    project: scopeInfo.projectName,
+    domainName: scopeInfo.domainName,
+    isCodeProject: scopeInfo.isCodeProject,
     automatic: true,
     aliasMap,
     excludeIds: state.injectedIds,
@@ -9279,24 +9625,51 @@ function runPromptRecall({
       { injectedIds: new Set(state.injectedIds) }
     );
     const text = [terms2, memoryText].filter(Boolean).join("\n\n");
-    if (sessionId && text) {
+    if (dedupKey && text) {
       state.injectedIds = [.../* @__PURE__ */ new Set([...state.injectedIds, ...memoryIds])];
-      saveHookState(sessionId, state, stateOpts);
+      saveHookState(dedupKey, state, stateOpts);
     }
-    return { injected: Boolean(text), text, memoryIds, mode: "recall", projectName };
+    recordMcpCall({
+      source: "hook",
+      client,
+      tool: "hook_prompt_recall",
+      mode: "recall",
+      scope: "all",
+      project: scopeInfo.projectName,
+      taskId: scopeInfo.taskId,
+      query: cleanPrompt,
+      zeroHit: !memoryIds.length && !terms2,
+      resultCount: memoryIds.length,
+      hitIds: memoryIds,
+      outputChars: text.length,
+      latencyMs: Date.now() - t0
+    }, { traceDir, nowMs });
+    if (memoryIds.length) {
+      recordExternalHits(vault, memoryIds, { indexDir, source: "hook", tool: "hook_prompt_recall", nowMs });
+    }
+    return { injected: Boolean(text), text, memoryIds, mode: "recall", projectName: scopeInfo.projectName };
   }
-  if (sessionId && !state.discoverySent && !state.profileSent) {
+  if (dedupKey && !state.discoverySent && !state.profileSent) {
     state.discoverySent = true;
-    saveHookState(sessionId, state, stateOpts);
-    return {
-      injected: true,
-      text: "\u63D0\u793A\uFF1A\u5F53\u524D\u5DE5\u4F5C\u533A\u5DF2\u8FDE\u63A5 agent-deck-memory\uFF0C\u9700\u8981\u67E5\u9605\u8DE8\u4F1A\u8BDD\u8BB0\u5FC6\u6216 Obsidian \u7B14\u8BB0\u539F\u6587\u65F6\u53EF\u76F4\u63A5\u8C03\u7528 MCP \u5DE5\u5177\u3002",
-      memoryIds: [],
+    saveHookState(dedupKey, state, stateOpts);
+    const tip = "\u63D0\u793A\uFF1A\u5F53\u524D\u5DE5\u4F5C\u533A\u5DF2\u8FDE\u63A5 agent-deck-memory\uFF0C\u5F00\u5DE5\u53EF\u8C03\u7528 context_brief \u62C9\u9F50\u4EA4\u63A5\u6001\u4E0E\u957F\u671F\u8BB0\u5FC6\uFF0C\u6216\u6309\u9700\u67E5\u7B14\u8BB0\u539F\u6587\u3002";
+    recordMcpCall({
+      source: "hook",
+      client,
+      tool: "hook_prompt_recall",
       mode: "discovery",
-      projectName
-    };
+      scope: "all",
+      project: scopeInfo.projectName,
+      taskId: scopeInfo.taskId,
+      query: cleanPrompt,
+      zeroHit: true,
+      resultCount: 0,
+      outputChars: tip.length,
+      latencyMs: Date.now() - t0
+    }, { traceDir, nowMs });
+    return { injected: true, text: tip, memoryIds: [], mode: "discovery", projectName: scopeInfo.projectName };
   }
-  return { injected: false, text: "", memoryIds: [], mode: "skip", projectName };
+  return { injected: false, text: "", memoryIds: [], mode: "skip", projectName: scopeInfo.projectName };
 }
 function deepFreeze(obj) {
   if (!obj || typeof obj !== "object" || Object.isFrozen(obj)) return obj;
@@ -9358,16 +9731,17 @@ function applyDshRecallHook(ctx, config = {}) {
       }
       if (!cwd) cwd = String(hdr?.cwd || "");
       const sessionId = String(event?.agent?.session?.id || hdr?.id || `dsh-${Date.now()}`);
+      const taskId = String(hdr?.taskId || "");
       const prompt = latestHuman.text || latestHumanPrompt(event?.messages || []).text;
       const { projectName } = inferProjectFromCwd2(vault, cwd, { configDir });
-      const state = loadHookState(sessionId, { stateDir, scope: recallScope(vault, configDir, projectName) });
+      const state = loadHookState(taskId || sessionId, { stateDir, scope: recallScope(vault, configDir, projectName, taskId) });
       const blocks = [];
       if (!state.profileSent) {
-        const prof = runSessionStartRecall({ vault, cwd, sessionId, configDir, stateDir });
+        const prof = runSessionStartRecall({ vault, cwd, sessionId, taskId, configDir, stateDir, client: "dsh" });
         if (prof.injected && prof.text) blocks.push(prof.text);
       }
       if (prompt) {
-        const rec = runPromptRecall({ vault, cwd, sessionId, prompt, configDir, stateDir });
+        const rec = runPromptRecall({ vault, cwd, sessionId, taskId, prompt, configDir, stateDir, client: "dsh" });
         if (rec.injected && rec.text) blocks.push(rec.text);
       }
       const combined = blocks.join("\n\n").trim();
@@ -9411,10 +9785,10 @@ var usage = () => [
   "  node memory-query.mjs mcp-clients [--allow-write] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs mcp-install <\u5BA2\u6237\u7AEFID|all> [--allow-write] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs mcp-uninstall <\u5BA2\u6237\u7AEFID>",
-  "  node memory-query.mjs hook <session-start|prompt-recall> [--cwd DIR] [--session SID] [--prompt TEXT] [--json] [--state-dir DIR] [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs hook <session-start|prompt-recall> [--cwd DIR] [--session SID] [--task-id ID] [--client ID] [--prompt TEXT] [--json] [--state-dir DIR] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs hook-status [--vault /\u5E93\u6839]",
-  "  node memory-query.mjs hook-install <dsh-desktop|dsh-acp|all> [--vault /\u5E93\u6839]",
-  "  node memory-query.mjs hook-uninstall <dsh-desktop|dsh-acp>"
+  "  node memory-query.mjs hook-install <dsh-desktop|dsh-acp|claude-code|all> [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs hook-uninstall <dsh-desktop|dsh-acp|claude-code>"
 ].join("\n");
 function run(argv, { start } = {}) {
   const [verb, ...rest] = argv;
@@ -9474,6 +9848,7 @@ function run(argv, { start } = {}) {
     isCodeProject: null,
     cwd: "",
     session: "",
+    client: "",
     prompt: "",
     stateDir: "",
     json: false
@@ -9533,6 +9908,8 @@ function run(argv, { start } = {}) {
     else if (a === "--code") flags.isCodeProject = true;
     else if (a === "--cwd") flags.cwd = rest[++i] || "";
     else if (a === "--session") flags.session = rest[++i] || "";
+    else if (a === "--client") flags.client = rest[++i] || "";
+    else if (a.startsWith("--client=")) flags.client = a.slice(9);
     else if (a === "--prompt") flags.prompt = rest[++i] || "";
     else if (a === "--state-dir") flags.stateDir = rest[++i] || "";
     else if (a === "--json") flags.json = true;
@@ -9614,7 +9991,7 @@ function run(argv, { start } = {}) {
     const queryScript = resolveScriptSibling(vault, "memory-query.mjs");
     const list = listRecallHookClients({ vaultPath: vault, queryScript, configDir: flags.configDir });
     const lines = list.map((c) => `- ${c.id} (${c.label}) [\u5B9E\u9A8C\u6027]\uFF1A${c.status}${c.detected ? "" : " [\u672A\u68C0\u6D4B\u5230]"} \u2014 ${c.configPath}`);
-    lines.push("\u8BF4\u660E\uFF1ADirect Recall Hook \u5F53\u524D\u4EC5\u5BF9 DeepSeek Harness \u5F00\u653E\u5B9E\u9A8C\uFF0C\u5176\u4ED6\u5916\u90E8 Agent \u5DF2\u5173\u95ED\u3002");
+    lines.push("\u8BF4\u660E\uFF1ADirect Recall Hook \u5F53\u524D\u652F\u6301 DeepSeek Harness\uFF08Desktop / ACP\uFF09\u4E0E Claude Code\u3002");
     return { code: 0, out: lines.join("\n") };
   }
   if (verb === "hook-install") {
@@ -9622,7 +9999,7 @@ function run(argv, { start } = {}) {
     if (!target) return { code: 2, out: usage() };
     const queryScript = resolveScriptSibling(vault, "memory-query.mjs");
     const ids = target === "all" ? listRecallHookClients({ vaultPath: vault, queryScript, configDir: flags.configDir }).filter((c) => c.detected).map((c) => c.id) : [target];
-    if (!ids.length) return { code: 1, out: "\u672A\u68C0\u6D4B\u5230 DeepSeek Harness \u914D\u7F6E\u76EE\u5F55" };
+    if (!ids.length) return { code: 1, out: "\u672A\u68C0\u6D4B\u5230\u652F\u6301\u81EA\u52A8\u53EC\u56DE Hook \u7684\u5BA2\u6237\u7AEF\u914D\u7F6E\u76EE\u5F55" };
     try {
       const results = [];
       for (const id of ids) {
@@ -9648,8 +10025,9 @@ function run(argv, { start } = {}) {
       }
       const cwd = flags.cwd || String(stdinPayload.cwd || "");
       const sessionId = flags.session || String(stdinPayload.session_id || stdinPayload.sessionId || "");
+      const taskId = flags.taskId || flags.task || String(stdinPayload.task_id || stdinPayload.taskId || "");
       const prompt = flags.prompt || String(stdinPayload.prompt || stdinPayload.message || "");
-      const res = sub === "session-start" ? runSessionStartRecall({ vault, cwd, sessionId, configDir: flags.configDir, stateDir: flags.stateDir }) : sub === "prompt-recall" ? runPromptRecall({ vault, cwd, sessionId, prompt, configDir: flags.configDir, stateDir: flags.stateDir }) : { injected: false, text: "", memoryIds: [], mode: "unknown" };
+      const res = sub === "session-start" ? runSessionStartRecall({ vault, cwd, sessionId, taskId, configDir: flags.configDir, stateDir: flags.stateDir, traceDir: flags.traceDir, indexDir: flags.indexDir, client: flags.client || "" }) : sub === "prompt-recall" ? runPromptRecall({ vault, cwd, sessionId, taskId, prompt, configDir: flags.configDir, stateDir: flags.stateDir, traceDir: flags.traceDir, indexDir: flags.indexDir, client: flags.client || "" }) : { injected: false, text: "", memoryIds: [], mode: "unknown" };
       if (flags.json) return { code: 0, out: JSON.stringify(res) };
       return { code: 0, out: res.injected ? res.text : "" };
     } catch {

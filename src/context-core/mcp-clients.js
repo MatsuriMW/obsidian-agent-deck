@@ -13,21 +13,21 @@ import {
   buildMcpArgs,
   customConfigDirFlag,
   parseServerArgs,
+  readClaudeCodeHooks,
   readDshCordisHook,
   readDshCordisServer,
   readTomlServer,
+  removeClaudeCodeHooks,
   removeDshCordisHook,
   removeDshCordisServer,
   removeTomlServer,
+  upsertClaudeCodeHooks,
   upsertDshCordisHook,
   upsertDshCordisServer,
   upsertTomlServer,
   writeAtomicWithBackup,
 } from "./mcp-formats.js";
 import { verifyMcpHandshake } from "./mcp-handshake.js";
-
-const RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
-const RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
 
 export {
   MCP_SERVER_NAME,
@@ -79,6 +79,12 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       configPath: path.join(home, ".claude.json"),
       detectPath: path.join(home, ".claude"),
       restartHint: "重开 Claude Code 会话生效",
+      recallHook: {
+        format: "claude-code-hooks",
+        configPath: path.join(home, ".claude", "settings.json"),
+        detectPath: path.join(home, ".claude"),
+        restartHint: "重开 Claude Code 会话生效",
+      },
     },
     {
       id: "codex",
@@ -136,6 +142,12 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       configPath: path.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
       detectPath: path.join(dshHome, "profiles", "desktop"),
       restartHint: "重启 DeepSeek Harness 生效",
+      recallHook: {
+        format: "dsh-cordis-yaml",
+        configPath: path.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
+        detectPath: path.join(dshHome, "profiles", "desktop"),
+        restartHint: "重启 DeepSeek Harness 生效",
+      },
     },
     {
       id: "dsh-acp",
@@ -144,11 +156,25 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       configPath: path.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
       detectPath: path.join(dshHome, "profiles", "acp"),
       restartHint: "重开 dsh acp 会话生效",
+      recallHook: {
+        format: "dsh-cordis-yaml",
+        configPath: path.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
+        detectPath: path.join(dshHome, "profiles", "acp"),
+        restartHint: "重开 dsh acp 会话生效",
+      },
     },
   ];
   if (configOverrides && typeof configOverrides === "object") {
     for (const spec of specs) {
-      if (configOverrides[spec.id]) spec.configPath = path.resolve(configOverrides[spec.id]);
+      if (configOverrides[spec.id]) {
+        spec.configPath = path.resolve(configOverrides[spec.id]);
+        if (spec.recallHook && spec.recallHook.format === "dsh-cordis-yaml") {
+          spec.recallHook.configPath = path.resolve(configOverrides[spec.id]);
+        }
+      }
+      if (configOverrides[`${spec.id}:hook`] && spec.recallHook) {
+        spec.recallHook.configPath = path.resolve(configOverrides[`${spec.id}:hook`]);
+      }
     }
   }
   return specs;
@@ -156,12 +182,27 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
 
 const OBSIDIAN_DEFAULT_CONFIG_DIR = CONFIG_DIRS[1];
 
+const HOOK_CODECS = {
+  "dsh-cordis-yaml": {
+    defaultRaw: "[]\n",
+    read: (raw) => readDshCordisHook(raw),
+    upsert: (raw, opts) => upsertDshCordisHook(raw, opts),
+    remove: (raw) => removeDshCordisHook(raw),
+  },
+  "claude-code-hooks": {
+    defaultRaw: "{}\n",
+    read: (raw, opts) => readClaudeCodeHooks(raw, opts),
+    upsert: (raw, opts) => upsertClaudeCodeHooks(raw, opts),
+    remove: (raw) => removeClaudeCodeHooks(raw),
+  },
+};
+
 function normHookCfgDir(dir) {
   const c = customConfigDirFlag(dir);
   return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
 }
 
-// Direct Recall Hook 目前仅对 DeepSeek Harness（Desktop / ACP）开放实验，其他外部 Agent 一律关闭。
+// Capability-driven Direct Recall Hook listing (DeepSeek Harness Desktop/ACP + Claude Code).
 export function listRecallHookClients({
   vaultPath = "",
   queryScript = "",
@@ -171,39 +212,52 @@ export function listRecallHookClients({
   env = process.env,
   configOverrides = null,
 } = {}) {
-  const specs = clientSpecs({ homeDir, platform, env, configOverrides })
-    .filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => Boolean(s.recallHook));
+  const home = defaultHome(homeDir);
   const wantScript = normPath(queryScript, platform);
   const wantVault = normPath(vaultPath, platform);
   const wantCfg = normHookCfgDir(configDir);
   return specs.map((spec) => {
-    const detected = fs.existsSync(spec.detectPath) || fs.existsSync(spec.configPath);
-    let parsed = { exists: false, found: false, name: "", vaultPath: "", configDir: "", error: "" };
-    if (fs.existsSync(spec.configPath)) {
+    const hook = spec.recallHook;
+    const codec = HOOK_CODECS[hook.format];
+    const detected = fs.existsSync(hook.detectPath) || fs.existsSync(hook.configPath);
+    let parsed = { exists: false, found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: "" };
+    if (fs.existsSync(hook.configPath)) {
       try {
-        parsed = { exists: true, ...readDshCordisHook(fs.readFileSync(spec.configPath, "utf8")) };
+        parsed = { exists: true, ...codec.read(fs.readFileSync(hook.configPath, "utf8"), { platform }) };
       } catch (e) {
-        parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
+        parsed = { exists: true, found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: e?.message || String(e) };
       }
     }
+    const baseCmd = path.basename(parsed.nodeCmd || "").toLowerCase();
+    const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
+    const validNode = hook.format !== "claude-code-hooks"
+      || (validNodeName && (!path.isAbsolute(parsed.nodeCmd) || isNodeBinaryFile(parsed.nodeCmd, platform)));
     const matches = parsed.found
+      && !parsed.outdated
+      && validNode
       && (!wantScript || normPath(parsed.name, platform) === wantScript)
       && (!wantVault || normPath(parsed.vaultPath, platform) === wantVault)
       && normHookCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
+    const rawRel = hook.configPath.startsWith(home + path.sep) || hook.configPath === home
+      ? `~${hook.configPath.slice(home.length)}`
+      : hook.configPath;
+    const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
       label: spec.label,
+      format: hook.format,
       experimental: true,
       detected,
       installed: parsed.found,
       matches,
       status,
-      configPath: spec.configPath,
-      displayPath: spec.configPath,
-      restartHint: spec.restartHint,
+      configPath: hook.configPath,
+      displayPath,
+      restartHint: hook.restartHint || spec.restartHint,
       error: parsed.error || "",
     };
   });
@@ -217,18 +271,22 @@ export function installRecallHook(clientId, {
   homeDir = "",
   platform = process.platform,
   env = process.env,
+  execPath = process.execPath,
   configOverrides = null,
 } = {}) {
-  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
-    throw new Error(`Direct Recall Hook 当前仅支持 DeepSeek Harness（dsh-desktop / dsh-acp），其他 Agent 已关闭：${clientId}`);
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId && s.recallHook);
+  if (!spec) {
+    throw new Error(`Direct Recall Hook 当前仅支持 DeepSeek Harness（dsh-desktop / dsh-acp）与 Claude Code（claude-code）：${clientId}`);
   }
   if (!vaultPath || !fs.existsSync(vaultPath)) throw new Error(`找不到 Vault 目录：${vaultPath || "(未指定)"}`);
   if (!queryScript || !fs.existsSync(queryScript)) throw new Error(`找不到 memory-query.mjs 脚本：${queryScript || "(未指定)"}`);
-  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  const raw = fs.existsSync(spec.configPath) ? fs.readFileSync(spec.configPath, "utf8") : "[]\n";
-  const next = upsertDshCordisHook(raw, { queryScript, vaultPath, configDir });
-  writeAtomicWithBackup(spec.configPath, next, { backup });
-  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, restartHint: spec.restartHint };
+  const hook = spec.recallHook;
+  const codec = HOOK_CODECS[hook.format];
+  const nodeCmd = resolveNodeBinary({ homeDir, platform, env, execPath }) || "node";
+  const raw = fs.existsSync(hook.configPath) ? fs.readFileSync(hook.configPath, "utf8") : codec.defaultRaw;
+  const next = codec.upsert(raw, { nodeCmd, queryScript, vaultPath, configDir, configPath: hook.configPath, platform });
+  writeAtomicWithBackup(hook.configPath, next, { backup });
+  return { ok: true, id: spec.id, label: spec.label, configPath: hook.configPath, restartHint: hook.restartHint || spec.restartHint };
 }
 
 export function uninstallRecallHook(clientId, {
@@ -238,18 +296,20 @@ export function uninstallRecallHook(clientId, {
   env = process.env,
   configOverrides = null,
 } = {}) {
-  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
-    throw new Error(`Direct Recall Hook 当前仅支持 DeepSeek Harness（dsh-desktop / dsh-acp），其他 Agent 已关闭：${clientId}`);
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId && s.recallHook);
+  if (!spec) {
+    throw new Error(`Direct Recall Hook 当前仅支持 DeepSeek Harness（dsh-desktop / dsh-acp）与 Claude Code（claude-code）：${clientId}`);
   }
-  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  if (!fs.existsSync(spec.configPath)) {
-    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  const hook = spec.recallHook;
+  const codec = HOOK_CODECS[hook.format];
+  if (!fs.existsSync(hook.configPath)) {
+    return { ok: true, id: spec.id, removed: false, configPath: hook.configPath };
   }
-  const raw = fs.readFileSync(spec.configPath, "utf8");
-  const next = removeDshCordisHook(raw);
-  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  writeAtomicWithBackup(spec.configPath, next, { backup });
-  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
+  const raw = fs.readFileSync(hook.configPath, "utf8");
+  const next = codec.remove(raw);
+  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: hook.configPath };
+  writeAtomicWithBackup(hook.configPath, next, { backup });
+  return { ok: true, id: spec.id, removed: true, configPath: hook.configPath };
 }
 
 function readClientEntry(spec) {

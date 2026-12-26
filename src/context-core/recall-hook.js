@@ -1,4 +1,5 @@
 // Pure Node Direct Recall Hook engine (CLI hook verbs + DeepSeek Harness Cordis pre-step plugin).
+// Reuses `context-assembler.js`, deduplicates by `task_id || session_id`, and emits redacted telemetry.
 // Zero Obsidian / Electron / i18n dependencies. Fails open so client turns are never blocked.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -6,22 +7,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { writeAtomicSync } from "../infra/platform.js";
-import {
-  isPathContainedIn,
-  normalizeRelPath,
-  readPluginConfig,
-  realPathSafe,
-  resolveVault,
-} from "./config.js";
-import {
-  activeMemories,
-  buildMemoryProfile,
-  loadMemories,
-  searchMemories,
-  sourceLink,
-} from "./memory-ops.js";
-import { formatProjectGlossary, loadProjectDomain, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./project-glossary.js";
+import { normalizeRelPath, readPluginConfig, realPathSafe, resolveVault } from "./config.js";
+import { resolveContextScope } from "./context-assembler.js";
+import { mergeHitStats, readExternalHitStats, recordExternalHits, recordMcpCall } from "./mcp-telemetry.js";
+import { activeMemories, buildMemoryProfile, loadMemories, searchMemories, sourceLink } from "./memory-ops.js";
+import { formatProjectGlossary, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./project-glossary.js";
 import { loadVaultAliasMap } from "./vault-ops.js";
+
+export function inferProjectFromCwd(vault, cwd = "", opts = {}) {
+  const { projectName, isCodeProject } = resolveContextScope(vault, { cwd, configDir: opts.configDir || "" });
+  return { projectName, isCodeProject };
+}
 
 export const DSH_RECALL_HOOK_ID = "agent-deck-memory-hook";
 export const DSH_HOOK_SOURCE_KIND = "agent-deck-memory";
@@ -33,6 +29,7 @@ export const DSH_HOOK_INJECT = {
 const HOOK_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const HOOK_STATE_MAX_FILES = 50;
 const MIN_PROMPT_RECALL_CHARS = 12;
+const HOOK_STATE_VERSION = 3;
 
 function defaultHookStateDir({ homeDir = "", stateDir = "" } = {}) {
   if (stateDir) return path.resolve(stateDir);
@@ -40,27 +37,25 @@ function defaultHookStateDir({ homeDir = "", stateDir = "" } = {}) {
   return path.join(home, ".agent-deck", "hook-state");
 }
 
-function safeSessionKey(sessionId = "") {
-  const raw = String(sessionId || "").trim() || "default";
+function safeStateKey(rawKey = "") {
+  const raw = String(rawKey || "").trim() || "default";
   const clean = raw.replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^_+|_+$/g, "");
   const hash = createHash("sha256").update(raw).digest("hex").slice(0, 10);
   if (!clean) return `s-${hash}`;
   return clean.length > 48 ? `${clean.slice(0, 48)}-${hash}` : `${clean}-${hash}`;
 }
 
-const HOOK_STATE_VERSION = 2;
-
-function recallScope(vault, configDir, project) {
-  return createHash("sha256").update(JSON.stringify([realPathSafe(vault), configDir, project])).digest("hex").slice(0, 16);
+function recallScope(vault, configDir, project, taskId = "") {
+  return createHash("sha256").update(JSON.stringify([realPathSafe(vault), configDir, project, taskId])).digest("hex").slice(0, 16);
 }
 
 function emptyHookState(now = Date.now()) {
   return { version: HOOK_STATE_VERSION, injectedIds: [], profileSent: false, discoverySent: false, updatedAt: now };
 }
 
-export function loadHookState(sessionId, opts = {}) {
+export function loadHookState(stateId, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path.join(dir, `${safeStateKey(stateId)}.json`);
   const now = opts.nowMs || Date.now();
   try {
     const raw = fs.readFileSync(filePath, "utf8");
@@ -98,9 +93,9 @@ function pruneHookStateDir(dir, now) {
   } catch { /* ignore */ }
 }
 
-function saveHookState(sessionId, state, opts = {}) {
+function saveHookState(stateId, state, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path.join(dir, `${safeStateKey(stateId)}.json`);
   const now = opts.nowMs || Date.now();
   const payload = {
     version: HOOK_STATE_VERSION,
@@ -113,30 +108,6 @@ function saveHookState(sessionId, state, opts = {}) {
   writeAtomicSync(filePath, JSON.stringify(payload));
   pruneHookStateDir(dir, now);
   return filePath;
-}
-
-export function inferProjectFromCwd(vault, cwd = "", { configDir = "" } = {}) {
-  const cwdClean = String(cwd || "").trim();
-  if (!cwdClean) return { projectName: "", isCodeProject: null };
-  const realCwd = realPathSafe(cwdClean);
-  const realVault = vault ? realPathSafe(vault) : "";
-  const cfg = vault ? readPluginConfig(vault, { configDir }) : {};
-  const folders = cfg?.projectFolders && typeof cfg.projectFolders === "object" ? cfg.projectFolders : {};
-  const caseInsensitive = process.platform === "win32";
-  let bestName = "";
-  let bestLen = -1;
-  for (const [proj, folder] of Object.entries(folders)) {
-    if (!proj || !folder) continue;
-    const realProj = realPathSafe(String(folder));
-    if (isPathContainedIn(realProj, realCwd, { caseInsensitive }) && realProj.length > bestLen) {
-      bestName = proj;
-      bestLen = realProj.length;
-    }
-  }
-  if (bestName) return { projectName: bestName, isCodeProject: true };
-  if (!realVault) return { projectName: "", isCodeProject: null };
-  const insideVault = isPathContainedIn(realVault, realCwd, { caseInsensitive });
-  return { projectName: "", isCodeProject: !insideVault };
 }
 
 function compactMemoryBullet(entry, { why = [] } = {}) {
@@ -172,23 +143,30 @@ export function runSessionStartRecall({
   vault = "",
   cwd = "",
   sessionId = "",
+  taskId = "",
   configDir = "",
   stateDir = "",
+  traceDir = "",
+  indexDir = "",
   homeDir = "",
+  client = "",
   nowMs = Date.now(),
 } = {}) {
+  const t0 = Date.now();
   if (!vault || !fs.existsSync(vault)) {
     return { injected: false, text: "", memoryIds: [], projectName: "", isCodeProject: null };
   }
-  const { projectName, isCodeProject } = inferProjectFromCwd(vault, cwd, { configDir });
+  const scopeInfo = resolveContextScope(vault, { cwd, taskRef: taskId, configDir });
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const hitStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
-  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, projectName) };
-  const state = loadHookState(sessionId, stateOpts);
+  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
+  const dedupKey = scopeInfo.taskId || sessionId || "";
+  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
+  const state = loadHookState(dedupKey, stateOpts);
   const profile = buildMemoryProfile(active, {
-    projectName,
-    projectScopedDynamic: Boolean(loadProjectDomain(vault, projectName, { configDir })),
-    isCodeProject,
+    projectName: scopeInfo.projectName,
+    projectScopedDynamic: Boolean(scopeInfo.domainName),
+    isCodeProject: scopeInfo.isCodeProject,
     maxStatic: 6,
     maxDynamic: 4,
     maxChars: 900,
@@ -201,50 +179,74 @@ export function runSessionStartRecall({
     profile.staticEntries, 620,
   );
   const dynamicBlock = recallBlock(
-    `近期活跃上下文（近 14 天沉淀${projectName ? ` · 项目 ${projectName}` : ""}）：`,
+    `近期活跃上下文（近 14 天沉淀${scopeInfo.projectName ? ` · 项目 ${scopeInfo.projectName}` : ""}）：`,
     profile.dynamicEntries, 420,
   );
   const memoryIds = [...staticBlock.ids, ...dynamicBlock.ids];
-  if (sessionId) {
+  if (dedupKey) {
     state.profileSent = Boolean(staticBlock.text || dynamicBlock.text);
     state.injectedIds = [...new Set([...state.injectedIds, ...memoryIds])];
-    saveHookState(sessionId, state, stateOpts);
+    saveHookState(dedupKey, state, stateOpts);
   }
   const text = [staticBlock.text, dynamicBlock.text].filter(Boolean).join("\n\n");
-  return { injected: Boolean(text), text, memoryIds, projectName, isCodeProject };
+  recordMcpCall({
+    source: "hook",
+    client,
+    tool: "hook_session_start",
+    mode: "session-start",
+    scope: "all",
+    project: scopeInfo.projectName,
+    taskId: scopeInfo.taskId,
+    zeroHit: !memoryIds.length,
+    resultCount: memoryIds.length,
+    hitIds: memoryIds,
+    outputChars: text.length,
+    latencyMs: Date.now() - t0,
+  }, { traceDir, nowMs });
+  if (memoryIds.length) {
+    recordExternalHits(vault, memoryIds, { indexDir, source: "hook", tool: "hook_session_start", nowMs });
+  }
+  return { injected: Boolean(text), text, memoryIds, projectName: scopeInfo.projectName, isCodeProject: scopeInfo.isCodeProject };
 }
 
 export function runPromptRecall({
   vault = "",
   cwd = "",
   sessionId = "",
+  taskId = "",
   prompt = "",
   configDir = "",
   stateDir = "",
+  traceDir = "",
+  indexDir = "",
   homeDir = "",
+  client = "",
   maxHits = 3,
   maxChars = 900,
   nowMs = Date.now(),
 } = {}) {
+  const t0 = Date.now();
   const cleanPrompt = String(prompt || "").trim();
   if (!vault || !fs.existsSync(vault) || cleanPrompt.length < MIN_PROMPT_RECALL_CHARS || /^[/!]/.test(cleanPrompt)) {
     return { injected: false, text: "", memoryIds: [], mode: "skip", projectName: "" };
   }
-  const { projectName, isCodeProject } = inferProjectFromCwd(vault, cwd, { configDir });
-  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, projectName) };
-  const state = sessionId ? loadHookState(sessionId, stateOpts) : emptyHookState(nowMs);
+  const scopeInfo = resolveContextScope(vault, { cwd, taskRef: taskId, configDir });
+  const dedupKey = scopeInfo.taskId || sessionId || "";
+  const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
+  const state = dedupKey ? loadHookState(dedupKey, stateOpts) : emptyHookState(nowMs);
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const hitStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
   let aliasMap = null;
   try { aliasMap = loadVaultAliasMap(vault, { configDir, disableFts: true }); } catch { aliasMap = null; }
 
-  const glossary = loadProjectGlossary(vault, projectName, { configDir });
+  const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   aliasMap = withGlossaryAliases(aliasMap, glossary);
   const terms = formatProjectGlossary(glossary, matchGlossary(glossary, cleanPrompt), { maxChars: Math.min(420, maxChars) });
   const hits = searchMemories(active, cleanPrompt, maxHits, {
-    project: projectName,
-    domainName: loadProjectDomain(vault, projectName, { configDir }),
-    isCodeProject,
+    project: scopeInfo.projectName,
+    domainName: scopeInfo.domainName,
+    isCodeProject: scopeInfo.isCodeProject,
     automatic: true,
     aliasMap,
     excludeIds: state.injectedIds,
@@ -260,26 +262,53 @@ export function runPromptRecall({
       { injectedIds: new Set(state.injectedIds) },
     );
     const text = [terms, memoryText].filter(Boolean).join("\n\n");
-    if (sessionId && text) {
+    if (dedupKey && text) {
       state.injectedIds = [...new Set([...state.injectedIds, ...memoryIds])];
-      saveHookState(sessionId, state, stateOpts);
+      saveHookState(dedupKey, state, stateOpts);
     }
-    return { injected: Boolean(text), text, memoryIds, mode: "recall", projectName };
+    recordMcpCall({
+      source: "hook",
+      client,
+      tool: "hook_prompt_recall",
+      mode: "recall",
+      scope: "all",
+      project: scopeInfo.projectName,
+      taskId: scopeInfo.taskId,
+      query: cleanPrompt,
+      zeroHit: !memoryIds.length && !terms,
+      resultCount: memoryIds.length,
+      hitIds: memoryIds,
+      outputChars: text.length,
+      latencyMs: Date.now() - t0,
+    }, { traceDir, nowMs });
+    if (memoryIds.length) {
+      recordExternalHits(vault, memoryIds, { indexDir, source: "hook", tool: "hook_prompt_recall", nowMs });
+    }
+    return { injected: Boolean(text), text, memoryIds, mode: "recall", projectName: scopeInfo.projectName };
   }
 
-  if (sessionId && !state.discoverySent && !state.profileSent) {
+  if (dedupKey && !state.discoverySent && !state.profileSent) {
     state.discoverySent = true;
-    saveHookState(sessionId, state, stateOpts);
-    return {
-      injected: true,
-      text: "提示：当前工作区已连接 agent-deck-memory，需要查阅跨会话记忆或 Obsidian 笔记原文时可直接调用 MCP 工具。",
-      memoryIds: [],
+    saveHookState(dedupKey, state, stateOpts);
+    const tip = "提示：当前工作区已连接 agent-deck-memory，开工可调用 context_brief 拉齐交接态与长期记忆，或按需查笔记原文。";
+    recordMcpCall({
+      source: "hook",
+      client,
+      tool: "hook_prompt_recall",
       mode: "discovery",
-      projectName,
-    };
+      scope: "all",
+      project: scopeInfo.projectName,
+      taskId: scopeInfo.taskId,
+      query: cleanPrompt,
+      zeroHit: true,
+      resultCount: 0,
+      outputChars: tip.length,
+      latencyMs: Date.now() - t0,
+    }, { traceDir, nowMs });
+    return { injected: true, text: tip, memoryIds: [], mode: "discovery", projectName: scopeInfo.projectName };
   }
 
-  return { injected: false, text: "", memoryIds: [], mode: "skip", projectName };
+  return { injected: false, text: "", memoryIds: [], mode: "skip", projectName: scopeInfo.projectName };
 }
 
 function deepFreeze(obj) {
@@ -325,7 +354,7 @@ function alreadyInjectedAfterLatestHuman(messages = [], lastHumanIdx = -1) {
   return false;
 }
 
-// DeepSeek Harness Cordis 插件入口（仅在 dsh-desktop / dsh-acp 启用，其他 Agent 关闭）。
+// DeepSeek Harness Cordis 插件入口（配合 Claude Code CLI hook 共同服务首批自动召回客户端）。
 export function applyDshRecallHook(ctx, config = {}) {
   if (!ctx || typeof ctx.on !== "function") return;
   ctx.on("agent/pre-step", async (event, next) => {
@@ -348,17 +377,18 @@ export function applyDshRecallHook(ctx, config = {}) {
       if (!cwd) cwd = String(hdr?.cwd || "");
 
       const sessionId = String(event?.agent?.session?.id || hdr?.id || `dsh-${Date.now()}`);
+      const taskId = String(hdr?.taskId || "");
       const prompt = latestHuman.text || latestHumanPrompt(event?.messages || []).text;
       const { projectName } = inferProjectFromCwd(vault, cwd, { configDir });
-      const state = loadHookState(sessionId, { stateDir, scope: recallScope(vault, configDir, projectName) });
+      const state = loadHookState(taskId || sessionId, { stateDir, scope: recallScope(vault, configDir, projectName, taskId) });
 
       const blocks = [];
       if (!state.profileSent) {
-        const prof = runSessionStartRecall({ vault, cwd, sessionId, configDir, stateDir });
+        const prof = runSessionStartRecall({ vault, cwd, sessionId, taskId, configDir, stateDir, client: "dsh" });
         if (prof.injected && prof.text) blocks.push(prof.text);
       }
       if (prompt) {
-        const rec = runPromptRecall({ vault, cwd, sessionId, prompt, configDir, stateDir });
+        const rec = runPromptRecall({ vault, cwd, sessionId, taskId, prompt, configDir, stateDir, client: "dsh" });
         if (rec.injected && rec.text) blocks.push(rec.text);
       }
       const combined = blocks.join("\n\n").trim();

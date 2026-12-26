@@ -1158,7 +1158,7 @@ test("recall-hook: applyDshRecallHook Cordis pre-step 生命周期（step===1、
   }
 });
 
-test("recall-hook: 仅向 DeepSeek Harness 开放安装与卸载（保留现有 MCP/插件并拒绝其他 Agent）", () => {
+test("recall-hook: 向 DeepSeek Harness & Claude Code 开放安装与卸载（保留现有 MCP/插件/Hook 并拒绝其他 Agent）", async () => {
   const env = setupHookVault();
   try {
     const desktopYaml = path.join(env.home, ".dsh", "profiles", "desktop", "cordis.patch.yml");
@@ -1172,8 +1172,8 @@ test("recall-hook: 仅向 DeepSeek Harness 开放安装与卸载（保留现有 
     fs.writeFileSync(acpYaml, "[]\n");
 
     const before = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home });
-    assert.deepEqual(before.map((c) => c.id), ["dsh-desktop", "dsh-acp"]);
-    assert.equal(before[0].status, "not-installed");
+    assert.deepEqual(before.map((c) => c.id), ["claude-code", "dsh-desktop", "dsh-acp"]);
+    assert.equal(before.every((c) => c.status === "not-installed"), true);
 
     // 显式安装 DSH MCP + Hook，校验共存与备份
     installMcpClient("dsh-desktop", { vaultPath: env.vault, mcpScript: env.mcpScript, homeDir: env.home });
@@ -1189,23 +1189,24 @@ test("recall-hook: 仅向 DeepSeek Harness 开放安装与卸载（保留现有 
     assert.equal(readDshCordisServer(desktopContent).found, true);
 
     const mid = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home });
-    assert.equal(mid.every((c) => c.status === "connected"), true);
+    assert.equal(mid.filter((c) => c.id.startsWith("dsh-")).every((c) => c.status === "connected"), true);
+    assert.equal(mid.find((c) => c.id === "claude-code")?.status, "not-installed");
 
     // 默认 configDir（"" 与 ".obsidian"）互认一致；非默认（".outline-journal"）仍严格区分
     const midObs = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, configDir: ".obsidian", homeDir: env.home });
-    assert.equal(midObs.every((c) => c.status === "connected"), true);
+    assert.equal(midObs.filter((c) => c.id.startsWith("dsh-")).every((c) => c.status === "connected"), true);
     const midOutline = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, configDir: ".outline-journal", homeDir: env.home });
-    assert.equal(midOutline.every((c) => c.status === "outdated"), true);
+    assert.equal(midOutline.filter((c) => c.id.startsWith("dsh-")).every((c) => c.status === "outdated"), true);
 
-    // 拒绝非 DSH 客户端（Batch 4 维持仅支持 DSH Desktop/ACP）
-    for (const blocked of ["claude-code", "cursor", "codex", "antigravity", "gemini-cli", "opencode"]) {
+    // 拒绝非 DSH / Claude Code 客户端
+    for (const blocked of ["cursor", "codex", "antigravity", "gemini-cli", "opencode"]) {
       assert.throws(
         () => installRecallHook(blocked, { vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home }),
-        /仅支持 DeepSeek Harness/,
+        /Claude Code/,
       );
       assert.throws(
         () => uninstallRecallHook(blocked, { homeDir: env.home }),
-        /仅支持 DeepSeek Harness/,
+        /Claude Code/,
       );
     }
 
@@ -1229,10 +1230,92 @@ test("recall-hook: 仅向 DeepSeek Harness 开放安装与卸载（保留现有 
     assert.equal(cliRec.code, 0);
     assert.match(cliRec.out, /红利股只在高股息低估值时分批配置/);
 
-    // CLI hook-status / hook-install 拒绝非 DSH
-    const badCli = runCli(["hook-install", "claude-code", "--vault", env.vault]);
+    // Claude Code Hook install/uninstall roundtrip + mixed group preservation + drift detection
+    const claudeSettings = path.join(env.home, ".claude", "settings.json");
+    fs.mkdirSync(path.dirname(claudeSettings), { recursive: true });
+    fs.writeFileSync(claudeSettings, JSON.stringify({
+      permissions: { allow: ["Read"] },
+      hooks: {
+        SessionStart: [{
+          hooks: [
+            { type: "command", command: "echo user-hook" },
+            { type: "command", command: "node /old/memory-query.mjs hook session-start --vault /old # agent-deck-memory-hook" },
+          ],
+        }],
+      },
+    }, null, 2));
+    const ccInst = installRecallHook("claude-code", { vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home });
+    assert.equal(ccInst.ok, true);
+    const ccRaw = JSON.parse(fs.readFileSync(claudeSettings, "utf8"));
+    assert.equal(ccRaw.hooks.SessionStart.length, 2, "must preserve existing user hook group");
+    assert.deepEqual(ccRaw.hooks.SessionStart[0].hooks, [{ type: "command", command: "echo user-hook" }], "must strip only legacy agent-deck hook inside mixed group");
+    assert.equal(ccRaw.hooks.UserPromptSubmit.length, 1);
+    const ssCmd = ccRaw.hooks.SessionStart[1].hooks[0].command;
+    assert.doesNotMatch(ssCmd, /#/, "command must not rely on POSIX shell comments");
+    assert.match(ssCmd, /--client claude-code/, "command must pass --client claude-code");
+    const ccMid = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home }).find((c) => c.id === "claude-code");
+    assert.equal(ccMid.status, "connected");
+    assert.match(ccMid.displayPath, /^~\/\.claude\/settings\.json$/);
+
+    // Drift: missing UserPromptSubmit must report outdated instead of connected/not-installed
+    const drifted = JSON.parse(JSON.stringify(ccRaw));
+    delete drifted.hooks.UserPromptSubmit;
+    fs.writeFileSync(claudeSettings, JSON.stringify(drifted, null, 2));
+    const ccDrift = listRecallHookClients({ vaultPath: env.vault, queryScript: env.queryScript, homeDir: env.home }).find((c) => c.id === "claude-code");
+    assert.equal(ccDrift.status, "outdated");
+
+    // Reinstall, verify mixed-group uninstall preserves co-located user hook
+    const mixedInstall = JSON.parse(fs.readFileSync(claudeSettings, "utf8"));
+    mixedInstall.hooks.SessionStart = [{
+      hooks: [
+        { type: "command", command: "echo co-located-user-hook" },
+        ccRaw.hooks.SessionStart[1].hooks[0],
+      ],
+    }];
+    mixedInstall.hooks.UserPromptSubmit = ccRaw.hooks.UserPromptSubmit;
+    fs.writeFileSync(claudeSettings, JSON.stringify(mixedInstall, null, 2));
+    const ccUn = uninstallRecallHook("claude-code", { homeDir: env.home });
+    assert.equal(ccUn.removed, true);
+    const ccAfter = JSON.parse(fs.readFileSync(claudeSettings, "utf8"));
+    assert.deepEqual(ccAfter.hooks.SessionStart, [{ hooks: [{ type: "command", command: "echo co-located-user-hook" }] }]);
+    assert.equal(ccAfter.hooks.UserPromptSubmit, undefined);
+
+    // Cross-platform quoting: POSIX special chars ($HOME, single quote, CJK) + Windows backslashes & spaces
+    const posixSpecialVault = path.join(env.home, "it's $HOME 马自立");
+    fs.mkdirSync(posixSpecialVault, { recursive: true });
+    installRecallHook("claude-code", { vaultPath: posixSpecialVault, queryScript: env.queryScript, homeDir: env.home, platform: "darwin" });
+    const posixRaw = JSON.parse(fs.readFileSync(claudeSettings, "utf8"));
+    assert.match(posixRaw.hooks.SessionStart[1].hooks[0].command, /'/);
+    const posixStatus = listRecallHookClients({ vaultPath: posixSpecialVault, queryScript: env.queryScript, homeDir: env.home, platform: "darwin" }).find((c) => c.id === "claude-code");
+    assert.equal(posixStatus.status, "connected");
+
+    const { readClaudeCodeHooks, upsertClaudeCodeHooks } = await import("../src/context-core/mcp-formats.js");
+    const winVault = "C:\\Users\\Alice Smith\\Obsidian\\马自立";
+    const winScript = "C:\\Users\\Alice Smith\\Obsidian\\马自立\\.obsidian\\plugins\\agent-deck\\scripts\\memory-query.mjs";
+    const winNode = "C:\\Program Files\\nodejs\\node.exe";
+    const winCfg = upsertClaudeCodeHooks("{}", { nodeCmd: winNode, queryScript: winScript, vaultPath: winVault, platform: "win32" });
+    const winCmd = JSON.parse(winCfg).hooks.SessionStart[0].hooks[0].command;
+    assert.doesNotMatch(winCmd, /#/);
+    assert.match(winCmd, /"C:\\Users\\Alice Smith\\Obsidian\\马自立"/);
+    const winParsed = readClaudeCodeHooks(winCfg, { platform: "win32" });
+    assert.equal(winParsed.found, true);
+    assert.equal(winParsed.outdated, false);
+    assert.equal(winParsed.vaultPath, winVault);
+    assert.equal(winParsed.name, winScript);
+    assert.equal(winParsed.nodeCmd, winNode);
+
+    // CLI hook --client claude-code writes telemetry client field
+    const traceDir = path.join(env.stateDir, "traces");
+    const cliClientRes = runCli(["hook", "session-start", "--cwd", env.subRepo, "--session", "cli-cc-1", "--client", "claude-code", "--trace-dir", traceDir, "--state-dir", env.stateDir, "--vault", env.vault, "--json"]);
+    assert.equal(cliClientRes.code, 0);
+    const traceFiles = fs.readdirSync(traceDir).filter((f) => f.startsWith("mcp-") && f.endsWith(".jsonl"));
+    assert.equal(traceFiles.length, 1);
+    const traceRow = JSON.parse(fs.readFileSync(path.join(traceDir, traceFiles[0]), "utf8").trim());
+    assert.equal(traceRow.client, "claude-code");
+
+    const badCli = runCli(["hook-install", "unknown-client", "--vault", env.vault]);
     assert.equal(badCli.code, 1);
-    assert.match(badCli.out, /DeepSeek Harness/);
+    assert.match(badCli.out, /Claude Code/);
   } finally {
     env.cleanup();
   }
