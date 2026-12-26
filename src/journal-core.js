@@ -7,9 +7,11 @@ import { detectEol, normalizeEol } from "./infra/platform.js";
 import { LIST_RE, TASK_KWS, width, fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, safeDecodeUri } from "./core/outline.js";
 import {
   TIME_RANGE_PREFIX_RE,
+  TIME_SPAN_PREFIX_RE,
   blockIdOf,
   stripBlockId,
   stripInlineTitleMarkup,
+  stripTaskKeyword,
   RECORD_PROVENANCE_RE,
   RECORD_PROVENANCE_TEST_RE,
   summarizeAutoTitle,
@@ -249,11 +251,35 @@ export function clockLine(indent, segs, who, tok = 0, ellipsis = false) {
   return `${line} <!-- ad-clock:${clockHash(line)} -->`;
 }
 
+function stripCrossDayAliasPrefixes(raw) {
+  let s = String(raw || "").trim();
+  for (let i = 0; i < 6; i++) {
+    const next = s
+      .replace(/^\[#[ABC]\]\s*/i, "")
+      .replace(TIME_SPAN_PREFIX_RE, "")
+      .replace(/^🤖\s*/u, "")
+      .trim();
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
+/** Single-source sanitizer for cross-day continuation wikilink aliases (no robot icon, priority tag, time span, or block ID). */
+export function formatCrossDayAlias(rawTitle = "") {
+  const pre = stripCrossDayAliasPrefixes(stripTaskKeyword(stripBlockId(String(rawTitle || "")), { allowBullet: true }));
+  const cleanAlias = stripCrossDayAliasPrefixes(stripInlineTitleMarkup(pre))
+    .replace(/\|/g, "·")
+    .replace(/[\r\n[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return Array.from(cleanAlias).slice(0, 48).join("").trim();
+}
+
 // 跨天续聊在当天日记留一条轻量引用，指向起始日条目并带署名与防手改签名。
 export function crossDayRefLine({ sid, originBase, blockId = "", title = "", segs = [], agent = "", rounds = null }) {
   const link = blockId ? `${originBase}#^${blockId}` : originBase;
-  const cleanAlias = stripInlineTitleMarkup(title || "").replace(/\|/g, "·").replace(/[\r\n[\]]/g, " ").replace(/\s+/g, " ").trim();
-  const alias = Array.from(cleanAlias).slice(0, 48).join("").trim();
+  const alias = formatCrossDayAlias(title);
   const target = alias ? `[[${link}|${alias}]]` : `[[${link}]]`;
   const { text: span } = formatClockSegs(segs, { max: 4, ellipsis: true });
   const roundTag = rounds?.from > 0

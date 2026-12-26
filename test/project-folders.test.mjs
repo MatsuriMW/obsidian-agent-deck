@@ -734,6 +734,7 @@ test("generic and Cursor git worktrees auto-attribute to main repo without mergi
   const {
     clearWorktreeRootCache,
     extractWorktreeRepoHint,
+    isScratchCwd,
     normalizeProjectRoot,
     projectName,
     resolveGitWorktreeMainRoot,
@@ -842,6 +843,85 @@ test("generic and Cursor git worktrees auto-attribute to main repo without mergi
     const appRows = rows.filter((r) => r.folder.name === "demo-project");
     assert.equal(appRows.length, 1);
     assert.equal(appRows[0].folder.sessions.length, 2);
+
+    // Live bare-mirror worktree (e.g. pr-review-daemon checking out from mirrors/<owner>__<repo>.git)
+    const bareMirror = path.join(tmpBase, "mirrors", "MatsuriMW__demo-project.git");
+    const bareWtGitDir = path.join(bareMirror, "worktrees", "MatsuriMW__demo-project-pr44-3f336c39-bfc7ed");
+    const bareWt = path.join(tmpBase, ".local", "state", "pr-review-daemon", "worktrees", "MatsuriMW__demo-project-pr44-3f336c39-bfc7ed");
+    fs.mkdirSync(bareWtGitDir, { recursive: true });
+    fs.mkdirSync(bareWt, { recursive: true });
+    fs.writeFileSync(path.join(bareMirror, "config"), '[remote "origin"]\n\turl = https://github.com/MatsuriMW/demo-project.git\n');
+    fs.writeFileSync(path.join(bareWtGitDir, "commondir"), "../..\n");
+    fs.writeFileSync(path.join(bareWt, ".git"), `gitdir: ${bareWtGitDir}\n`);
+
+    clearWorktreeRootCache();
+    assert.equal(resolveGitWorktreeMainRoot(bareWt), "", "bare .git mirror must never be returned as dispatchable main root");
+    assert.equal(extractWorktreeRepoHint(bareWt), "demo-project");
+    const bareRes = resolve({ cwd: bareWt });
+    assert.equal(bareRes.matchedBy, "worktree");
+    assert.equal(bareRes.projectName, "demo-project");
+    assert.equal(bareRes.dispatchRoot, normMain);
+    assert.equal(bareRes.sourceCwd, bareWt);
+
+    // Bare mirror whose directory name lacks __ but remote "origin" URL names the repo
+    const customMirror = path.join(tmpBase, "mirrors", "custom-mirror.git");
+    const customMirrorWtGitDir = path.join(customMirror, "worktrees", "review-slot-1");
+    const customMirrorWt = path.join(tmpBase, ".local", "state", "pr-review-daemon", "worktrees", "review-slot-1");
+    fs.mkdirSync(customMirrorWtGitDir, { recursive: true });
+    fs.mkdirSync(customMirrorWt, { recursive: true });
+    fs.writeFileSync(path.join(customMirror, "config"), '[remote "origin"]\n\turl = git@github.com:MatsuriMW/demo-project.git\n');
+    fs.writeFileSync(path.join(customMirrorWtGitDir, "commondir"), "../..\n");
+    fs.writeFileSync(path.join(customMirrorWt, ".git"), `gitdir: ${customMirrorWtGitDir}\n`);
+
+    clearWorktreeRootCache();
+    assert.equal(resolveGitWorktreeMainRoot(customMirrorWt), "");
+    assert.equal(extractWorktreeRepoHint(customMirrorWt), "demo-project");
+    assert.equal(resolve({ cwd: customMirrorWt }).projectName, "demo-project");
+
+    // Deleted ephemeral daemon worktree fallback (unique match vs unregistered vs ambiguous)
+    const deletedDaemonWt = path.join(tmpBase, ".local", "state", "pr-review-daemon", "worktrees", "MatsuriMW__demo-project-pr44-3f336c39-bfc7ed");
+    fs.rmSync(bareWt, { recursive: true, force: true });
+    clearWorktreeRootCache();
+    assert.equal(extractWorktreeRepoHint(deletedDaemonWt), "demo-project");
+    assert.equal(projectName(deletedDaemonWt), "demo-project");
+    assert.equal(isScratchCwd(deletedDaemonWt), true);
+    assert.equal(normalizeProjectRoot(deletedDaemonWt), "");
+
+    const delDaemonRes = resolve({ cwd: deletedDaemonWt });
+    assert.equal(delDaemonRes.matchedBy, "worktree");
+    assert.equal(delDaemonRes.projectName, "demo-project");
+    assert.equal(delDaemonRes.dispatchRoot, normMain);
+    assert.equal(delDaemonRes.sourceCwd, deletedDaemonWt);
+
+    const emptySettings = { projectFolders: {}, ui: { sidebarProjects: { details: {}, folders: [] } } };
+    const unregRes = sessionProjectResolver(emptySettings)({ cwd: deletedDaemonWt });
+    assert.equal(unregRes.projectName, "");
+    assert.equal(unregRes.dispatchRoot, "");
+    assert.deepEqual(unregisteredJournalFolders(emptySettings, [{ cwd: deletedDaemonWt, agent: "antigravity" }]), []);
+    const { rows: unregRows } = buildVisibleProjectRows(
+      [{ sid: "s-pr", agent: "antigravity", cwd: deletedDaemonWt, state: "quiet", lastAt: Date.now() }],
+      [],
+      { settings: emptySettings, excludeTempFolders: true },
+    );
+    assert.equal(
+      unregRows.some((r) => /MatsuriMW__|demo-project/i.test(r.folder.name)),
+      false,
+      "unregistered deleted daemon worktree must not create a ghost project row",
+    );
+
+    const ambDaemonRes = ambResolve({ cwd: deletedDaemonWt });
+    assert.equal(ambDaemonRes.projectName, "");
+    assert.equal(ambDaemonRes.dispatchRoot, "");
+
+    // False-positive protection: ordinary non-worktree directory with __ and PR suffix
+    const ordinaryDir = "/Users/x/work/owner__my-app-pr12-abcdef12";
+    assert.equal(isScratchCwd(ordinaryDir), false);
+    assert.equal(extractWorktreeRepoHint(ordinaryDir), "");
+
+    // Windows-style ephemeral daemon worktree path
+    const winDaemonWt = "C:\\Users\\alice\\.local\\state\\pr-review-daemon\\worktrees\\MatsuriMW__demo-project-pr44-3f336c39-bfc7ed";
+    assert.equal(extractWorktreeRepoHint(winDaemonWt), "demo-project");
+    assert.equal(isScratchCwd(winDaemonWt), true);
   } finally {
     clearWorktreeRootCache();
     fs.rmSync(tmpBase, { recursive: true, force: true });

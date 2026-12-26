@@ -724,6 +724,14 @@ test("entryOrderData ignores continuation aliases without -> and renderJournal h
   );
   assert.equal(withPrefix.project, "Alpha");
 
+  const withRobotPrefix = entryOrderData(
+    "- 📎 续聊 [[2026_12_14#^agy-3|🤖 Alpha -> 同步文件]] · 01:01–02:17 · Antigravity",
+    new Set(),
+    { order: "newest", groupByProject: true, cutoffMin: 0 },
+    "sid3",
+  );
+  assert.equal(withRobotPrefix.project, "Alpha");
+
   const doneBlock = [
     "- DONE 🤖 09:00-09:10 **跨天源任务** ^ad-keep01",
     "\t- 💬 第1轮：已保留锚点",

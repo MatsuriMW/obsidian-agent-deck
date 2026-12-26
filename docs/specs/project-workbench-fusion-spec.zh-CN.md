@@ -45,7 +45,7 @@ L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
 ## 3. 数据契约与持久化设计
 
 ### 3.1 设置持久化（`settings.ui.projectBoard` v3）
-`ui.sidebarProjects` 保留 `priority: "A" | "B" | "C" | ""`。可选的 `journalLinks` 按 `{source, name, path}` 记录本地目录与已登记项目的关联，旧配置缺省为空。侧栏、看板和日记共用 `sessionProjectResolver`。按目录推断时，登记、手动、固定和客户端目录中最具体的匹配优先，同一路径优先使用登记名；linked git worktree（含 Cursor / Grok Build / Codex / Claude / 通用 `git worktree`）在 `normalizeProjectRoot` / `sessionProjectResolver` 中自动归并回主仓并拒绝子模块，已删除 worktree 仅在唯一命中时兜底。任务索引在筛选候选笔记前解析归属，显式 Markdown 优先。待启动任务与已追踪会话按相同归属分组，原始工作目录和派发路径不变。日记按项目整理时，有效关联目录与主目录共用登记项目名，手写的已登记项目双链优先于会话推断。改名、重绑、隐藏目标或解绑后，旧关联失效。改名后须按新名称重新关联。回归见 `test/organize-journal.test.mjs`、`test/project-folders.test.mjs` 和 `test/project-task-index.test.mjs`。
+`ui.sidebarProjects` 保留 `priority: "A" | "B" | "C" | ""`。可选的 `journalLinks` 按 `{source, name, path}` 记录本地目录与已登记项目的关联，旧配置缺省为空。侧栏、看板和日记共用 `sessionProjectResolver`。按目录推断时，登记、手动、固定和客户端目录中最具体的匹配优先，同一路径优先使用登记名；linked git worktree（含 Cursor / Grok Build / Codex / Claude / 通用 `git worktree`）在 `normalizeProjectRoot` / `sessionProjectResolver` 中自动归并回主仓并拒绝子模块，已删除 worktree 仅在唯一命中时兜底；bare-mirror 与临时守护进程 worktree（如 `~/.local/state/*/worktrees/`、`~/.agent-deck/worktrees/`）仅提供仓库线索做唯一命中归属，未命中时不会污染 `normalizeProjectRoot` 或生成幽灵项目。任务索引在筛选候选笔记前解析归属，显式 Markdown 优先。待启动任务与已追踪会话按相同归属分组，原始工作目录和派发路径不变。日记按项目整理时，有效关联目录与主目录共用登记项目名，手写的已登记项目双链优先于会话推断。改名、重绑、隐藏目标或解绑后，旧关联失效。改名后须按新名称重新关联。回归见 `test/organize-journal.test.mjs`、`test/project-folders.test.mjs` 和 `test/project-task-index.test.mjs`。
 ```js
 ui.projectBoard = {
   version: 3,

@@ -1671,6 +1671,97 @@ for (const wiki of [false, true]) {
     && files[`日记/${today}.md`].includes(`[[${yesterday}#^cl-cr1|修订后跨天任务A]]`),
     { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
 }
+{ // Cross-day alias single-source sanitization, self-heal, and manual origin edit preservation (no ping-pong)
+  check("formatCrossDayAlias strips robot mark, bold wrapper, priority tag, time span, wikilink, and blockId",
+    typeof J.formatCrossDayAlias === "function"
+    && J.formatCrossDayAlias("🤖 **[[proj]] -> 标题**") === "proj -> 标题"
+    && J.formatCrossDayAlias("[#A] 🤖 12:08-12:11 [[proj]] -> 标题 ^cl-abc123") === "proj -> 标题"
+    && J.crossDayRefLine({
+      sid: "alias-clean-1",
+      originBase: "2026_12_25",
+      blockId: "agy-r1",
+      title: "[#A] 🤖 12:08-12:11 **[[proj]] -> 标题** ^agy-r1",
+      segs: [[10, 20]],
+      agent: "Antigravity",
+    }).includes("[[2026_12_25#^agy-r1|proj -> 标题]]"));
+
+  const cfg = deepMerge(DEFAULTS, { journalFormat: "YYYY_MM_DD", journalFolder: "日记" });
+  const today = dayKeyToday(cfg);
+  const midnight = startOfDay(Date.now(), cfg);
+  const yesterday = dayKey(midnight - 12 * 3600e3, cfg);
+  const sidClean = "cont-stay-clean-1";
+  const sidDirty = "cont-self-heal-1";
+  const sidEdited = "cont-manual-origin-1";
+  const dirtyBody = `- 📎 续聊 [[${yesterday}#^agy-r2|🤖 nautilus-spiral-app -> 把review loop加强确定性]] · 01:00–01:20 · 第 33 轮 · Antigravity`;
+  const dirtyLine = `${dirtyBody} <!-- ad-cont:${J.shortSessionId(sidDirty)}:${J.clockHash(dirtyBody)} -->`;
+
+  const files = {
+    [`日记/${yesterday}.md`]: [
+      "- PAUSED 🤖 **[[nautilus-spiral-app]] -> 保持干净不污染** ^agy-r1",
+      "\t- ⏱ 23:10–23:30 · 共 20m · Antigravity",
+      "- PAUSED 🤖 **[[nautilus-spiral-app]] -> 把review loop加强确定性** ^agy-r2",
+      "\t- ⏱ 23:35–23:50 · 共 15m · Antigravity",
+      "- PAUSED 🤖 **手改过的昨日标题** ^cl-r3",
+      "\t- ⏱ 23:50–23:55 · 共 5m · Claude",
+    ].join("\n") + "\n",
+    [`日记/${today}.md`]: [
+      J.crossDayRefLine({ sid: sidClean, originBase: yesterday, blockId: "agy-r1", title: "nautilus-spiral-app -> 保持干净不污染", segs: [[10, 20]], agent: "Antigravity", rounds: { from: 10, to: 12 } }),
+      dirtyLine,
+      J.crossDayRefLine({ sid: sidEdited, originBase: yesterday, blockId: "cl-r3", title: "手改过的昨日标题", segs: [[25, 30]], agent: "Claude", rounds: { from: 2, to: 3 } }),
+    ].join("\n") + "\n",
+  };
+  const meta = new Map([
+    [sidClean, { agent: "antigravity", state: "wait", startedAt: midnight - 3600e3, lastAt: midnight + 20 * 60000, title: "保持干净不污染", clientTitle: true, rounds: [{ n: 12, at: midnight + 20 * 60000 }] }],
+    [sidDirty, { agent: "antigravity", state: "wait", startedAt: midnight - 3600e3, lastAt: midnight + 30 * 60000, title: "把review loop加强确定性", clientTitle: true, rounds: [{ n: 33, at: midnight + 30 * 60000 }] }],
+    [sidEdited, { agent: "claude", state: "wait", startedAt: midnight - 3600e3, lastAt: midnight + 30 * 60000, title: "旧标题", clientTitle: true, rounds: [{ n: 3, at: midnight + 30 * 60000 }] }],
+  ]);
+  cfg.autoLogState = {
+    [yesterday]: {
+      [sidClean]: { key: "🤖 **[[nautilus-spiral-app]] -> 保持干净不污染**", label: "🤖 **[[nautilus-spiral-app]] -> 保持干净不污染**", blockId: "agy-r1", agent: "antigravity", status: "paused", created: true, clientTitle: "保持干净不污染" },
+      [sidDirty]: { key: "🤖 **[[nautilus-spiral-app]] -> 把review loop加强确定性**", label: "🤖 **[[nautilus-spiral-app]] -> 把review loop加强确定性**", blockId: "agy-r2", agent: "antigravity", status: "paused", created: true, clientTitle: "把review loop加强确定性" },
+      [sidEdited]: { key: "🤖 **旧标题**", label: "🤖 **旧标题**", blockId: "cl-r3", agent: "claude", status: "paused", created: true, clientTitle: "旧标题" },
+    },
+  };
+  const clientTitles = new Set([sidClean, sidDirty, sidEdited]);
+  const titles = new Map([[sidClean, "保持干净不污染"], [sidDirty, "把review loop加强确定性"], [sidEdited, "旧标题"]]);
+  const p = {
+    settings: cfg,
+    jobs: {},
+    app: {
+      vault: {
+        getAbstractFileByPath: (path) => (Object.hasOwn(files, path) ? { path, extension: "md" } : null),
+        read: async (f) => files[f.path],
+        process: async (f, fn) => { files[f.path] = fn(files[f.path]); },
+      },
+      workspace: { iterateAllLeaves() {} },
+      plugins: { plugins: {} },
+    },
+    usage: {
+      summary: () => ({ list: [] }),
+      meta,
+      titles,
+      clientTitles,
+      customTitles: new Set(),
+      hasClientTitle: (sid) => clientTitles.has(sid),
+      archived: new Set(),
+      archivedClaude: new Set(),
+    },
+    saveSettings: async () => {},
+    refreshUI() {},
+    scanNow: async () => {},
+  };
+
+  const js = new JournalSync(p);
+  await js.run({ force: true });
+  const todayOut = files[`日记/${today}.md`];
+  check("syncCrossDayClientTitles keeps clean alias clean, self-heals 🤖 alias, and preserves manually edited origin title",
+    todayOut.includes(`[[${yesterday}#^agy-r1|nautilus-spiral-app -> 保持干净不污染]]`)
+    && !todayOut.includes("🤖 nautilus-spiral-app -> 保持干净不污染")
+    && todayOut.includes(`[[${yesterday}#^agy-r2|nautilus-spiral-app -> 把review loop加强确定性]]`)
+    && !todayOut.includes("🤖 nautilus-spiral-app -> 把review loop加强确定性")
+    && todayOut.includes(`[[${yesterday}#^cl-r3|手改过的昨日标题]]`),
+    { todayOut });
+}
 { // 跨层时间追踪修复回归：sessionRecordSpan 末轮未收尾、跨午夜 originDay 时段、TOREVIEW 同步 ⏱ 及 AutoLog 假编辑 hold
   const baseDay = new Date();
   baseDay.setHours(0, 0, 0, 0);
