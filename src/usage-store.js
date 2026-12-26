@@ -56,7 +56,9 @@ function normalizeSessionRow(s) {
 }
 
 function sessionTieKey(x) {
-  return `${x?.cwd || ""}\0${x?.dir || ""}\0${x?.app || ""}\0${x?.title || ""}`;
+  const assigned = x?.assignedProject ? `${x.assignedProject.root || ""}\0${x.assignedProject.name || ""}` : "";
+  const todo = x?.todo == null ? "" : (typeof x.todo === "string" ? x.todo : JSON.stringify(x.todo));
+  return `${x?.cwd || ""}\0${x?.dir || ""}\0${x?.app || ""}\0${x?.title || ""}\0${assigned}\0${todo}`;
 }
 
 function pickPreferredSession(a, b) {
@@ -103,9 +105,12 @@ function pickPreferredSession(a, b) {
 }
 
 /**
- * Pure commutative, associative, idempotent join for per-day usage snapshots across devices.
- * Deduplicates sessions by `sid` (preferring local records over SSH remote copies) so
- * overlapping SSH tracking never double-counts tokens or active time.
+ * Pure commutative, associative, idempotent join for homogeneous list-bearing per-day usage snapshots
+ * across devices (also accepts listless-only snapshots). Deduplicates sessions by `sid` (preferring
+ * local records over SSH remote copies) so overlapping SSH tracking never double-counts tokens or
+ * active time. `UsageStore._recomputeDays` always merges the full flat bucket in one call so any
+ * legacy listless baseline is preserved without relying on nested pairwise calls; for overlapping
+ * project names, list-derived entries take precedence over listless summaries to avoid double-counting.
  */
 export function mergeUsageDayRecords(records = []) {
   const valid = (Array.isArray(records) ? records : []).filter((r) => r && typeof r === "object");

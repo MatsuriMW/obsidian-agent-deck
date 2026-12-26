@@ -109,13 +109,17 @@ test("settings stratification isolates local paths/runtime keys, writes pre-spli
       assert.equal(Object.hasOwn(sharedDisk.dream.share, "lastError"), false);
       // Reloading clean shared data.json with already-migrated SQLite does not re-trigger _needsSharedSave
       const cleanReload = { vaultPath, _stateDbPath: macDbPath, settings: normalizeLoadedSettings(sharedDisk).settings, jobs: {} };
-      initLocalStateDb(cleanReload, sharedDisk);
-      assert.equal(cleanReload._needsSharedSave, false, "already-split data.json must not request shared rewrite");
-      assert.deepEqual(cleanReload.settings.doneCleanupAt, { "local-sid": 1700000000000 });
-      assert.deepEqual(cleanReload.settings.delegate.cursor.availableModels, [{ id: "auto", label: "Auto" }]);
-      assert.equal(cleanReload.settings.dream.share.lastAttempt, 100);
-      assert.equal(cleanReload.settings.dream.share.lastSuccess, 200);
-      assert.equal(cleanReload.settings.dream.share.lastError, "boom");
+      const cleanDb = initLocalStateDb(cleanReload, sharedDisk);
+      try {
+        assert.equal(cleanReload._needsSharedSave, false, "already-split data.json must not request shared rewrite");
+        assert.deepEqual(cleanReload.settings.doneCleanupAt, { "local-sid": 1700000000000 });
+        assert.deepEqual(cleanReload.settings.delegate.cursor.availableModels, [{ id: "auto", label: "Auto" }]);
+        assert.equal(cleanReload.settings.dream.share.lastAttempt, 100);
+        assert.equal(cleanReload.settings.dream.share.lastSuccess, 200);
+        assert.equal(cleanReload.settings.dream.share.lastError, "boom");
+      } finally {
+        cleanDb?.close?.();
+      }
       for (const k of RUNTIME_STATE_KEYS) {
         assert.equal(Object.hasOwn(sharedDisk, k), false, `shared data.json must omit ${k}`);
       }
@@ -332,7 +336,7 @@ test("UsageStore writes per-device shards, merges legacy + peer shards on deskto
     "mergeUsageDayRecords must be associative",
   );
 
-  // Strict commutativity when two devices share the same sid with identical out but differing dir/cwd/title
+  // Strict commutativity when two devices share the same sid with identical out but differing dir/cwd/title/assignedProject/todo
   const eqOutA = {
     list: [{ sid: "s-tie", agent: "codex", dir: "RepoA", cwd: "/a/RepoA", app: "codex", title: "Alpha", text: "t1", out: 500, segs: [[1, 5]] }],
   };
@@ -340,6 +344,13 @@ test("UsageStore writes per-device shards, merges legacy + peer shards on deskto
     list: [{ sid: "s-tie", agent: "codex", dir: "RepoB", cwd: "/b/RepoB", app: "codex", title: "Beta", text: "t1", out: 500, segs: [[1, 5]] }],
   };
   assert.deepEqual(mergeUsageDayRecords([eqOutA, eqOutB]), mergeUsageDayRecords([eqOutB, eqOutA]), "equal-out sessions must merge commutatively");
+  const eqMetaA = {
+    list: [{ sid: "s-tie2", agent: "codex", dir: "Same", cwd: "/same", app: "codex", title: "Same", text: "t1", assignedProject: { root: "/p1", name: "P1" }, todo: "todo-a", out: 500, segs: [[1, 5]] }],
+  };
+  const eqMetaB = {
+    list: [{ sid: "s-tie2", agent: "codex", dir: "Same", cwd: "/same", app: "codex", title: "Same", text: "t1", assignedProject: { root: "/p2", name: "P2" }, todo: "todo-b", out: 500, segs: [[1, 5]] }],
+  };
+  assert.deepEqual(mergeUsageDayRecords([eqMetaA, eqMetaB]), mergeUsageDayRecords([eqMetaB, eqMetaA]), "equal-out sessions differing only in assignedProject/todo must merge commutatively");
 
   // Desktop single-writer shard I/O + Mobile adapter.list merge
   await withTempDir(async (dir) => {
@@ -451,4 +462,29 @@ test("AutoLog.processDay rolls back autoLogSeen when optimistic note write fails
   await al.processDay(day, { path: filePath, extension: "md", basename: day }, [{ sid, agent: "claude", min: 5, segs: [[10, 15]], title: "冲突会话" }], day, new Set(), { fallback: true, notify: false }, report);
   assert.equal(cfg.autoLogSeen?.[sid], undefined, "autoLogSeen must be rolled back when write fails");
   assert.equal(cfg.autoLogState?.[day]?.[sid], undefined, "autoLogState must be rolled back when write fails");
+});
+
+test("hasLegacyLocalPaths detects legacy sidebarProjects folders and path: keys without projectFolders", async () => {
+  const { initLocalStateDb } = await loadPluginBundle("export { initLocalStateDb } from './src/plugin-persistence.js';");
+  for (const [label, sp] of [
+    ["folders", { version: 3, folders: ["/Users/mac/old-dir"] }],
+    ["details path:", { version: 3, details: { "path:/Users/mac/old-dir": { priority: "A" } } }],
+    ["order path:", { version: 3, order: { default: ["path:/Users/mac/old-dir"] } }],
+  ]) {
+    await withTempDir(async (dir) => {
+      const vaultPath = path.join(dir, "vault");
+      const dbPath = path.join(dir, "state.sqlite");
+      fs.mkdirSync(vaultPath, { recursive: true });
+      const rawData = { ui: { sidebarProjects: sp } };
+      const plugin = { vaultPath, _stateDbPath: dbPath, settings: normalizeLoadedSettings(rawData).settings, jobs: {} };
+      const db = initLocalStateDb(plugin, rawData);
+      try {
+        const backupFile = path.join(dir, "backups", `data-pre-split-${vaultStateKey(vaultPath)}.json`);
+        assert.equal(fs.existsSync(backupFile), true, `${label} should trigger pre-split backup`);
+        assert.equal(plugin._needsSharedSave, true, `${label} should trigger one-time shared flush`);
+      } finally {
+        db?.close?.();
+      }
+    });
+  }
 });

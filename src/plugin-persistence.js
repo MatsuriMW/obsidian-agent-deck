@@ -317,7 +317,13 @@ function hasLegacyLocalPaths(rawData) {
   if (Array.isArray(rawData.customTrackingAgents) && rawData.customTrackingAgents.length > 0) return true;
   if (Array.isArray(rawData.customAcpAgents) && rawData.customAcpAgents.length > 0) return true;
   if (typeof rawData.dream?.share?.path === "string" && rawData.dream.share.path) return true;
-  if (Array.isArray(rawData.ui?.sidebarProjects?.journalLinks) && rawData.ui.sidebarProjects.journalLinks.length > 0) return true;
+  const sp = rawData.ui?.sidebarProjects;
+  if (isPlainObject(sp)) {
+    if (Array.isArray(sp.journalLinks) && sp.journalLinks.length > 0) return true;
+    if (Array.isArray(sp.folders) && sp.folders.length > 0) return true;
+    if (isPlainObject(sp.details) && Object.keys(sp.details).some((k) => k.startsWith("path:"))) return true;
+    if (isPlainObject(sp.order) && Object.values(sp.order).some((arr) => Array.isArray(arr) && arr.some((k) => typeof k === "string" && k.startsWith("path:")))) return true;
+  }
   return false;
 }
 
