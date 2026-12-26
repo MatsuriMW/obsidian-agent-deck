@@ -413,7 +413,10 @@ export class JournalSync {
           this._pendingBgWrites = null;
         }
       }
-      if (stateDirty) this.p.saveSettings?.().catch?.(() => {});
+      if (stateDirty) {
+        if (typeof this.p.saveRuntimeState === "function") this.p.saveRuntimeState(["autoLogState", "workLog"])?.catch?.(() => {});
+        else this.p.saveSettings?.().catch?.(() => {});
+      }
     } catch (e) {
       console.error("[agent-deck] 会话回写日记失败", e);
       return { updated, error: String(e?.message || e) };
@@ -467,7 +470,8 @@ export class JournalSync {
       const bucket = ((this.cfg.autoLogSummaries ||= {})[day] ||= {});
       if ((bucket[sid]?.through || 0) >= through) return;
       bucket[sid] = { through, text };
-      await this.p.saveSettings();
+      if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogSummaries"]);
+      else await this.p.saveSettings();
       await this.run({ force: true });
     } catch (e) { console.debug("[agent-deck] 累积总结暂未生成，原记录保留：", e.message || e); }
     finally { this._merging.delete(key); }

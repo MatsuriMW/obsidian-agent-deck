@@ -221,7 +221,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       );
       try {
         const trimmedSettings = { ...(resolveKernelContext(plugin).host.settings || {}) };
-        for (const k of RUNTIME_STATE_KEYS) delete trimmedSettings[k];
+        for (const k of RUNTIME_STATE_KEYS) {
+          if (k === "menuBarAutoTitles") continue;
+          delete trimmedSettings[k];
+        }
         const cleanSettings = JSON.parse(JSON.stringify(trimmedSettings));
         const scanWorker = resolveKernelContext(plugin).tracking.scanWorker;
         const canSeedWorkerStamps = !scanWorker.isWarm

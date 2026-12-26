@@ -271,12 +271,12 @@ export class Delegator {
       const cfg = (this.settings.delegate ||= {}).antigravity ||= {};
       const models = await fetchAgyCliModels({ binPath: cfg.path || "", cwd: this.vaultPath });
       cfg.availableModels = models;
-      this.saveJobs();
+      if (this.plugin) Promise.resolve(resolveKernelContext(this.plugin).host.saveSettings?.()).catch(() => {});
       return models;
     }
     return new Promise((resolve, reject) => {
       const d = { settings: this.settings, vaultPath: this.vaultPath,
-        saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onDone: (job) => { this.saveJobs(); resolve(job.availableModels || []); },
+        saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onDone: (job) => { if (this.plugin) Promise.resolve(resolveKernelContext(this.plugin).host.saveSettings?.()).catch(() => {}); resolve(job.availableModels || []); },
         onError: (job) => reject(new Error(job.error)) };
       const runner = new AcpRunner(d, { agent });
       runner.start({ discoverOnly: true }).catch((e) => runner.fail(e.message));
@@ -618,7 +618,14 @@ export class Delegator {
     if (this._saveT) return;
     this._saveT = setTimeout(() => { this._saveT = null; this.saveJobs(); }, 1500);
   }
-  saveJobs() { clearTimeout(this._saveT); this._saveT = null; resolveKernelContext(this.plugin).host.saveSettings(); }
+  saveJobs() {
+    clearTimeout(this._saveT);
+    this._saveT = null;
+    const ctx = resolveKernelContext(this.plugin);
+    if (typeof ctx.tracking?.saveJobs === "function") ctx.tracking.saveJobs();
+    else if (typeof ctx.tracking?.saveRuntimeState === "function") ctx.tracking.saveRuntimeState(["jobs"]);
+    else ctx.host.saveSettings();
+  }
   dispose() {
     clearTimeout(this._saveT);
     this._saveT = null;

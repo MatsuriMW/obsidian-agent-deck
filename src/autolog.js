@@ -676,9 +676,15 @@ export class AutoLog {
         await this.syncProjectNoteMirrors(day, file);
       }
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
-      if (report.seededAutoTitle) await this.p.saveSettings?.();
-      else if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogState", "autoLogSeen"]);
-      else await this.p.saveSettings();
+      if (typeof this.p.saveRuntimeState === "function") {
+        await this.p.saveRuntimeState(
+          report.seededAutoTitle
+            ? ["autoLogState", "autoLogSeen", "workLog", "menuBarAutoTitles"]
+            : ["autoLogState", "autoLogSeen", "workLog"],
+        );
+      } else {
+        await this.p.saveSettings?.();
+      }
       if (report.seededAutoTitle) {
         this.p.refreshUI?.();
         resolveKernelContext(this.p).tracking?.notifySpiral?.();
@@ -730,6 +736,13 @@ export class AutoLog {
 
   async processDay(day, file, list, todayDay, arch, { dry = false, fallback = false, manual = false, notify = true } = {}, report, shiftMin = 0) {
     let snap = null;
+    const newlySeenSids = [];
+    const rollbackSeen = () => {
+      const seen = this.cfg?.autoLogSeen;
+      if (!seen || typeof seen !== "object") return;
+      for (const sid of newlySeenSids) delete seen[sid];
+      newlySeenSids.length = 0;
+    };
     // Dispatches from ordinary notes write their result into that note; by
     // default do not duplicate the session into the daily journal.
     list = (list || []).filter((x) => canWriteSession(this.usage, x.sid) && !(this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[x.sid]));
@@ -911,7 +924,10 @@ export class AutoLog {
             .filter((r) => !rec.sinceMs || !r.at || r.at > rec.sinceMs);
           const mainRounds = rounds.filter((r) => !r.isBtw);
           const sideBtw = buildSessionBtwList(this.p, x.sid, { settledOnly: true, sinceMs: rec.sinceMs || 0 });
-          if (first) seen[x.sid] = Date.now();
+          if (first) {
+            seen[x.sid] = Date.now();
+            newlySeenSids.push(x.sid);
+          }
           const lastMain = mainRounds.at(-1);
           const effectiveLastText = (rounds.at(-1)?.isBtw ? (lastMain?.said || "") : meta.lastText) || "";
           const lastAsk = lastMain?.ask || x.text || meta.title || "";
@@ -954,12 +970,16 @@ export class AutoLog {
         const { merged, who, toks, sids, blockIds } = computeMergedDayClocks(this.usage, st, list, work);
         const keepIds = this.crossDayKeepIds(day);
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
-        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }) }));
+        const onlyOwnedIds = !manual && this.p?.localStateDb?.isOpen?.()
+          ? J.collectOwnedCleanupIds({ cfg: this.cfg, usage: this.usage, jobs: this.p.jobs })
+          : null;
+        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }), onlyOwnedIds }));
         if (text !== base) text = this.applyConfiguredOrdering(text, file.path, { keepIds, cursorText: base });
         if (day === todayDay) report.diff = J.diffLines(base, text);
-        if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }
+        if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); rollbackSeen(); return; }
         if (!(await this.write(file, base, text, { keepIds }))) {
           this.cfg.autoLogState[day] = JSON.parse(snap);
+          rollbackSeen();
           if (day === todayDay) report.error = t("日记正在被改，这一轮没写");
           return;
         }
@@ -971,6 +991,7 @@ export class AutoLog {
       return day !== todayDay || report.error !== t("日记正在被改，这一轮没写");
     } catch (e) {
       if (snap && day) this.cfg.autoLogState[day] = JSON.parse(snap);
+      rollbackSeen();
       throw e;
     }
   }
