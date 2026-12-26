@@ -337,13 +337,13 @@ export function renderMemoryMcpCard(tab, body) {
 
   if (p.vaultPath && core?.listRecallHookClients && core?.installRecallHook && core?.uninstallRecallHook) {
     const queryScript = mcpPaths.mqScript || "";
-    const hooksBody = tab.subDetails(mcpCard, "recall-hooks", t("DeepSeek Harness 自动召回 Hook（实验性）"), false, t("自动召回 Hook"), {
+    const hooksBody = tab.subDetails(mcpCard, "recall-hooks", t("自动召回 Hook（DeepSeek Harness & Claude Code）"), false, t("自动召回 Hook"), {
       cls: "ad-mcp-clients ad-recall-hooks",
       count: "",
     });
     hooksBody.createDiv({
       cls: "ad-field__desc",
-      text: t("仅对 DeepSeek Harness（Desktop / ACP）开放实验，其他外部 Agent 已关闭。开启后在每轮开始自动注入常驻画像并静默召回 Top 3 相关记忆。"),
+      text: t("支持 DeepSeek Harness（Desktop / ACP）与 Claude Code（SessionStart / UserPromptSubmit）。开启后在会话开工自动注入常驻画像并静默召回 Top 3 相关记忆。"),
     });
     const hookRowsEl = hooksBody.createDiv({ cls: "ad-mcp-clients__list" });
 

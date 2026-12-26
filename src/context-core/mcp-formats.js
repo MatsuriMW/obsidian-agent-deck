@@ -585,6 +585,205 @@ export function removeDshCordisHook(text) {
   return removeDshEntryById(text, DSH_RECALL_HOOK_ID, { requireMcpName: false });
 }
 
+const CLAUDE_CODE_HOOK_MARKER = "agent-deck-memory-hook";
+const CLAUDE_CODE_CLIENT_ID = "claude-code";
+
+function resolveHookPath(target, platform = process.platform) {
+  const s = String(target || "");
+  if (!s) return "";
+  return platform === "win32" ? path.win32.resolve(s) : path.posix.resolve(s);
+}
+
+function shellQuoteHookArg(arg, platform = process.platform) {
+  const s = String(arg || "");
+  if (!s) return '""';
+  if (platform === "win32") {
+    if (/^[A-Za-z0-9_./:\\@=-]+$/.test(s)) return s;
+    return `"${s.replace(/"/g, '\\"')}"`;
+  }
+  if (/^[A-Za-z0-9_./:@=-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, "'\\''")}'`;
+}
+
+function buildClaudeHookCommand({ nodeCmd = "node", queryScript = "", vaultPath = "", configDir = "", verb = "session-start", platform = process.platform } = {}) {
+  const parts = [
+    shellQuoteHookArg(nodeCmd || "node", platform),
+    shellQuoteHookArg(resolveHookPath(queryScript, platform), platform),
+    "hook",
+    verb,
+    "--vault",
+    shellQuoteHookArg(resolveHookPath(vaultPath, platform), platform),
+    "--client",
+    CLAUDE_CODE_CLIENT_ID,
+  ];
+  const customCfg = customConfigDirFlag(configDir);
+  if (customCfg) parts.push("--config-dir", shellQuoteHookArg(customCfg, platform));
+  return parts.join(" ");
+}
+
+function isAgentDeckClaudeHookCommand(cmd) {
+  return typeof cmd === "string" && (
+    cmd.includes(CLAUDE_CODE_HOOK_MARKER) || /memory-query\.mjs["']?\s+hook\s+(?:session-start|prompt-recall)\b/.test(cmd)
+  );
+}
+
+function findAgentDeckClaudeHookCommand(groups = []) {
+  for (const group of groups) {
+    if (!group || typeof group !== "object") continue;
+    const hooks = Array.isArray(group.hooks) ? group.hooks : [];
+    for (const h of hooks) {
+      if (isAgentDeckClaudeHookCommand(h?.command)) return h.command;
+    }
+  }
+  return "";
+}
+
+function stripAgentDeckClaudeHooks(groups = []) {
+  const out = [];
+  let changed = false;
+  for (const group of groups) {
+    if (!group || typeof group !== "object" || !Array.isArray(group.hooks)) {
+      out.push(group);
+      continue;
+    }
+    const kept = group.hooks.filter((h) => !isAgentDeckClaudeHookCommand(h?.command));
+    if (kept.length !== group.hooks.length) {
+      changed = true;
+      if (kept.length) out.push({ ...group, hooks: kept });
+    } else {
+      out.push(group);
+    }
+  }
+  return { list: out, changed };
+}
+
+function parseClaudeHookCommand(cmd = "", platform = process.platform) {
+  const str = String(cmd || "");
+  const tokens = [];
+  let i = 0;
+  while (i < str.length) {
+    while (i < str.length && /\s/.test(str[i])) i++;
+    if (i >= str.length || str[i] === "#") break;
+    let tok = "";
+    while (i < str.length && !/\s/.test(str[i])) {
+      const ch = str[i];
+      if (ch === "'") {
+        i++;
+        while (i < str.length && str[i] !== "'") tok += str[i++];
+        if (i < str.length && str[i] === "'") i++;
+      } else if (ch === '"') {
+        i++;
+        while (i < str.length && str[i] !== '"') {
+          if (str[i] === "\\" && i + 1 < str.length && (str[i + 1] === '"' || (platform !== "win32" && str[i + 1] === "\\"))) {
+            tok += str[i + 1];
+            i += 2;
+            continue;
+          }
+          tok += str[i++];
+        }
+        if (i < str.length && str[i] === '"') i++;
+      } else if (platform !== "win32" && ch === "\\" && i + 1 < str.length) {
+        tok += str[i + 1];
+        i += 2;
+      } else {
+        tok += ch;
+        i++;
+      }
+    }
+    if (tok) tokens.push(tok);
+  }
+  const hookIdx = tokens.indexOf("hook");
+  const nodeCmd = hookIdx > 1 ? tokens[0] : "";
+  const script = hookIdx > 0 ? tokens[hookIdx - 1] : "";
+  let vaultPath = "";
+  let configDir = "";
+  for (let j = Math.max(0, hookIdx); j < tokens.length; j++) {
+    if (tokens[j] === "--vault" && tokens[j + 1]) vaultPath = tokens[++j];
+    else if (tokens[j] === "--config-dir" && tokens[j + 1]) configDir = normalizeCfgDir(tokens[++j]);
+  }
+  return { nodeCmd, name: script, vaultPath, configDir };
+}
+
+function normHookComparePath(val, platform = process.platform) {
+  const s = String(val || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  return platform === "win32" ? s.toLowerCase() : s;
+}
+
+export function readClaudeCodeHooks(text, { platform = process.platform } = {}) {
+  const empty = { found: false, nodeCmd: "", name: "", vaultPath: "", configDir: "", outdated: false, error: "" };
+  if (!String(text || "").trim()) return empty;
+  try {
+    const json = JSON.parse(text);
+    if (!json || typeof json !== "object" || Array.isArray(json)) {
+      return { ...empty, error: "Claude Code settings.json 根节点不是对象" };
+    }
+    if (json.hooks !== undefined && (!json.hooks || typeof json.hooks !== "object" || Array.isArray(json.hooks))) {
+      return { ...empty, error: "Claude Code settings.json 中 hooks 字段不是对象" };
+    }
+    const ss = Array.isArray(json.hooks?.SessionStart) ? json.hooks.SessionStart : [];
+    const up = Array.isArray(json.hooks?.UserPromptSubmit) ? json.hooks.UserPromptSubmit : [];
+    const ssCmd = findAgentDeckClaudeHookCommand(ss);
+    const upCmd = findAgentDeckClaudeHookCommand(up);
+    if (!ssCmd && !upCmd) return empty;
+    if (!ssCmd || !upCmd) return { ...empty, found: true, outdated: true };
+    const ssParsed = parseClaudeHookCommand(ssCmd, platform);
+    const upParsed = parseClaudeHookCommand(upCmd, platform);
+    const aligned = normHookComparePath(ssParsed.name, platform) === normHookComparePath(upParsed.name, platform)
+      && normHookComparePath(ssParsed.vaultPath, platform) === normHookComparePath(upParsed.vaultPath, platform)
+      && normalizeCfgDir(ssParsed.configDir) === normalizeCfgDir(upParsed.configDir)
+      && normHookComparePath(ssParsed.nodeCmd, platform) === normHookComparePath(upParsed.nodeCmd, platform);
+    if (!aligned) return { ...empty, found: true, outdated: true };
+    return { found: true, ...ssParsed, outdated: false, error: "" };
+  } catch (e) {
+    return { ...empty, error: `JSON 解析失败：${e?.message || e}` };
+  }
+}
+
+export function upsertClaudeCodeHooks(text, { nodeCmd = "node", queryScript = "", vaultPath = "", configDir = "", configPath = "", platform = process.platform } = {}) {
+  const data = parseJsonObjectStrict(text, configPath);
+  if (data.hooks !== undefined && (!data.hooks || typeof data.hooks !== "object" || Array.isArray(data.hooks))) {
+    throw new Error(`配置文件 hooks 字段不是 JSON 对象：${configPath}`);
+  }
+  const prevHooks = data.hooks && typeof data.hooks === "object" ? { ...data.hooks } : {};
+  const replaceEvent = (eventName, verb) => {
+    const prevList = Array.isArray(prevHooks[eventName])
+      ? stripAgentDeckClaudeHooks(prevHooks[eventName]).list
+      : [];
+    prevList.push({
+      hooks: [{
+        type: "command",
+        command: buildClaudeHookCommand({ nodeCmd, queryScript, vaultPath, configDir, verb, platform }),
+      }],
+    });
+    prevHooks[eventName] = prevList;
+  };
+  replaceEvent("SessionStart", "session-start");
+  replaceEvent("UserPromptSubmit", "prompt-recall");
+  return JSON.stringify({ ...data, hooks: prevHooks }, null, 2) + "\n";
+}
+
+export function removeClaudeCodeHooks(text) {
+  if (!String(text || "").trim()) return text;
+  const data = JSON.parse(text);
+  if (!data?.hooks || typeof data.hooks !== "object") return text;
+  const nextHooks = { ...data.hooks };
+  let changed = false;
+  for (const eventName of ["SessionStart", "UserPromptSubmit"]) {
+    if (!Array.isArray(nextHooks[eventName])) continue;
+    const stripped = stripAgentDeckClaudeHooks(nextHooks[eventName]);
+    if (stripped.changed) {
+      changed = true;
+      if (stripped.list.length) nextHooks[eventName] = stripped.list;
+      else delete nextHooks[eventName];
+    }
+  }
+  if (!changed) return text;
+  const nextData = { ...data };
+  if (Object.keys(nextHooks).length) nextData.hooks = nextHooks;
+  else delete nextData.hooks;
+  return JSON.stringify(nextData, null, 2) + "\n";
+}
+
 function parseJsonObjectStrict(raw, configPath = "") {
   if (!String(raw || "").trim()) return {};
   const data = JSON.parse(raw);

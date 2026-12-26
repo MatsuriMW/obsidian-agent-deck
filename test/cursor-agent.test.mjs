@@ -808,7 +808,7 @@ test.after(() => {
     if (origUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = origUserProfile;
     if (origAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = origAppData;
   }
-  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 }
@@ -914,7 +914,7 @@ test("Cursor delegation uses ACP (`agent acp`) when CLI is installed", async () 
     assert.equal(canContinueSession({ agent: "cursor", sid: "cur-acp-1", transport: "acp" }), true);
     assert.equal(canContinueSession({ agent: "cursor", sid: "cur-desk-1" }), false);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -934,7 +934,7 @@ test("Cursor delegation falls back to desktop handoff when CLI is not installed"
     assert.equal(opened, "cursor");
     assert.match(copied, /Fix Windows delegation/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -1121,7 +1121,7 @@ test("Cursor & Gemini destinations/defaultDestination work and explicit desktop 
     assert.equal(opened, "cursor");
     assert.match(copied, /Fix Windows delegation/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -1245,7 +1245,7 @@ test("resolveInstalledAgentBinary falls back to bundled worker cursor-agent and 
     else process.env.USERPROFILE = prevUserProfile;
     if (prevXdgConfig === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = prevXdgConfig;
-    fs.rmSync(tmpHome, { recursive: true, force: true });
+    fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
