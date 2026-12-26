@@ -17,7 +17,9 @@ import {
   readDshCordisServer,
   upsertDshCordisServer,
   removeDshCordisServer,
+  listRecallHookClients,
 } from "../src/context-core/mcp-clients.js";
+import { readDshCordisHook } from "../src/context-core/mcp-formats.js";
 
 test("mcp-clients: TOML 无损读写、更新与移除（保留注释与其他 MCP）", () => {
   const original = [
@@ -450,6 +452,70 @@ test("mcp-clients Windows drive-letter case & backslash variants stay connected 
     });
     const cc = list.find((c) => c.id === "claude-code");
     assert.equal(cc.status, "connected");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("mcp-clients: DSH 80 列多行折行 YAML 标量（空格折叠与反斜杠续行）无损解析", () => {
+  const fullScript = "/Users/alice/Library/Mobile Documents/iCloud~md~obsidian/Documents/MyVault/.obsidian/plugins/agent-deck/scripts/memory-query.mjs";
+  const fullVault = "/Users/alice/Library/Mobile Documents/iCloud~md~obsidian/Documents/MyVault";
+  const wrappedHookYaml = [
+    "- insert:",
+    "    - id: agent-deck-memory-hook",
+    '      name: "/Users/alice/Library/Mobile',
+    '        Documents/iCloud~md~obsidian/Documents/MyVault/.obsidian/plugins/agent-deck\\',
+    '        /scripts/memory-query.mjs"',
+    "      config:",
+    '        vaultPath: "/Users/alice/Library/Mobile',
+    '          Documents/iCloud~md~obsidian/Documents/MyVault"',
+    '        configDir: ".obsidian"',
+    "",
+  ].join("\n");
+  const parsedHook = readDshCordisHook(wrappedHookYaml);
+  assert.equal(parsedHook.found, true);
+  assert.equal(parsedHook.name, fullScript);
+  assert.equal(parsedHook.vaultPath, fullVault);
+  assert.equal(parsedHook.configDir, ".obsidian");
+
+  const wrappedServerYaml = [
+    "- insert:",
+    `    - id: mcp-${MCP_SERVER_NAME}`,
+    '      name: "@deepseek-ai/dsh-mcp-client"',
+    "      config:",
+    '        command: "/usr/local/bin\\',
+    '          /node"',
+    "        args:",
+    '          - "/Users/alice/Library/Mobile',
+    '            Documents/iCloud~md~obsidian/Documents/MyVault/.obsidian/plugins/agent-deck\\',
+    '            /scripts/memory-mcp.mjs"',
+    '          - "--vault"',
+    '          - "/Users/alice/Library/Mobile',
+    '            Documents/iCloud~md~obsidian/Documents/MyVault"',
+    "",
+  ].join("\n");
+  const parsedSrv = readDshCordisServer(wrappedServerYaml, MCP_SERVER_NAME);
+  assert.equal(parsedSrv.found, true);
+  assert.equal(parsedSrv.command, "/usr/local/bin/node");
+  assert.deepEqual(parsedSrv.args, [
+    fullScript.replace("memory-query.mjs", "memory-mcp.mjs"),
+    "--vault",
+    fullVault,
+  ]);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-dsh-wrap-"));
+  try {
+    const desktopPatch = path.join(tmp, ".dsh", "profiles", "desktop", "cordis.patch.yml");
+    fs.mkdirSync(path.dirname(desktopPatch), { recursive: true });
+    fs.writeFileSync(desktopPatch, wrappedHookYaml);
+    const dsh = listRecallHookClients({
+      vaultPath: fullVault,
+      queryScript: fullScript,
+      configDir: ".obsidian",
+      homeDir: tmp,
+      platform: "darwin",
+    }).find((c) => c.id === "dsh-desktop");
+    assert.equal(dsh.status, "connected");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

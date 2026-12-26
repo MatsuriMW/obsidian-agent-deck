@@ -4367,7 +4367,10 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
-  if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
+  if (/^m-[a-z0-9-]+$/i.test(raw)) {
+    const byId = entries.find((e) => e.id === raw);
+    if (byId) return byId;
+  }
   const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
   const caseInsensitive = isCaseInsensitiveFs(dir);
@@ -4400,7 +4403,7 @@ var formatEntry = (entry, why = [], extra = {}) => {
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
     `${entry.date || "\u65E0\u65E5\u671F"}${entry.eventDate && entry.eventDate !== entry.date ? `\uFF08\u53D1\u751F ${entry.eventDate}\uFF09` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
-    `   \u6587\u4EF6\uFF1A${entry.path}`
+    `   ${entry.id ? `ID\uFF1A${entry.id}  ` : ""}\u6587\u4EF6\uFF1A${entry.path}`
   ];
   if (entry.description) rows.push(`   \u63CF\u8FF0\uFF1A${entry.description}`);
   if (entry.concepts?.length) rows.push(`   \u6982\u5FF5\uFF1A${entry.concepts.join("\u3001")}`);

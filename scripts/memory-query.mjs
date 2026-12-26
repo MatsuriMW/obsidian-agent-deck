@@ -5136,7 +5136,10 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
-  if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
+  if (/^m-[a-z0-9-]+$/i.test(raw)) {
+    const byId = entries.find((e) => e.id === raw);
+    if (byId) return byId;
+  }
   const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
   const caseInsensitive = isCaseInsensitiveFs(dir);
@@ -5169,7 +5172,7 @@ var formatEntry = (entry, why = [], extra = {}) => {
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
     `${entry.date || "\u65E0\u65E5\u671F"}${entry.eventDate && entry.eventDate !== entry.date ? `\uFF08\u53D1\u751F ${entry.eventDate}\uFF09` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
-    `   \u6587\u4EF6\uFF1A${entry.path}`
+    `   ${entry.id ? `ID\uFF1A${entry.id}  ` : ""}\u6587\u4EF6\uFF1A${entry.path}`
   ];
   if (entry.description) rows.push(`   \u63CF\u8FF0\uFF1A${entry.description}`);
   if (entry.concepts?.length) rows.push(`   \u6982\u5FF5\uFF1A${entry.concepts.join("\u3001")}`);
@@ -8267,6 +8270,63 @@ function parseYamlScalar(rawVal) {
   }
   return s.replace(/\s+#.*$/, "").trim();
 }
+function findClosingYamlQuoteIdx(str, quote) {
+  const s = String(str || "");
+  if (s.length < 2 || s[0] !== quote) return -1;
+  let i = 1;
+  while (i < s.length) {
+    if (quote === '"' && s[i] === "\\" && i + 1 < s.length) {
+      i += 2;
+      continue;
+    }
+    if (quote === "'" && s[i] === "'" && s[i + 1] === "'") {
+      i += 2;
+      continue;
+    }
+    if (s[i] === quote) {
+      const tail = s.slice(i + 1);
+      return !tail.trim() || /^\s+#/.test(tail) ? i : -1;
+    }
+    i++;
+  }
+  return -1;
+}
+function collectYamlMultilineScalar(lines, startIdx, firstRaw) {
+  const initial = String(firstRaw || "").trim();
+  const quote = initial.startsWith('"') || initial.startsWith("'") ? initial[0] : "";
+  if (!quote) return { value: parseYamlScalar(initial), nextIdx: startIdx };
+  let closeIdx = findClosingYamlQuoteIdx(initial, quote);
+  if (closeIdx >= 0) {
+    return { value: parseYamlScalar(initial.slice(0, closeIdx + 1)), nextIdx: startIdx };
+  }
+  let acc = initial;
+  let j = startIdx + 1;
+  while (j < lines.length) {
+    const nextRaw = String(lines[j] || "");
+    const nextTrimStart = nextRaw.replace(/^[ \t]+/, "");
+    if (quote === '"') {
+      const trailMatch = acc.match(/\\+$/);
+      const trailBs = trailMatch ? trailMatch[0].length : 0;
+      if (trailBs % 2 === 1) {
+        acc = acc.slice(0, -1) + nextTrimStart;
+      } else if (!nextTrimStart.trim()) {
+        acc = acc.replace(/[ \t]+$/, "") + "\\n";
+      } else {
+        acc = acc.replace(/[ \t]+$/, "") + " " + nextTrimStart;
+      }
+    } else if (!nextTrimStart.trim()) {
+      acc = acc.replace(/[ \t]+$/, "") + "\n";
+    } else {
+      acc = acc.replace(/[ \t]+$/, "") + " " + nextTrimStart;
+    }
+    closeIdx = findClosingYamlQuoteIdx(acc, quote);
+    if (closeIdx >= 0) {
+      return { value: parseYamlScalar(acc.slice(0, closeIdx + 1)), nextIdx: j };
+    }
+    j++;
+  }
+  return { value: parseYamlScalar(acc), nextIdx: Math.max(startIdx, lines.length - 1) };
+}
 function parseYamlInlineArray(rawArr) {
   const inner = String(rawArr || "").trim().slice(1, -1).trim();
   if (!inner) return [];
@@ -8507,7 +8567,9 @@ function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
     const line = blockLines[i];
     const cmdM = /^\s*command\s*:\s*(.+?)\s*$/.exec(line);
     if (cmdM) {
-      command = parseYamlScalar(cmdM[1]);
+      const res = collectYamlMultilineScalar(blockLines, i, cmdM[1]);
+      command = res.value;
+      i = res.nextIdx;
       continue;
     }
     const argsM = /^(\s*)args\s*:\s*(.*?)\s*$/.exec(line);
@@ -8526,8 +8588,13 @@ function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
           const indent = itemLine.search(/\S/);
           if (indent <= baseIndent) break;
           const li = /^\s*-\s+(.*)$/.exec(itemLine);
-          if (li) collected.push(parseYamlScalar(li[1]));
-          else break;
+          if (li) {
+            const res = collectYamlMultilineScalar(blockLines, j, li[1]);
+            collected.push(res.value);
+            j = res.nextIdx;
+          } else {
+            break;
+          }
         }
         args = collected;
       }
@@ -8567,13 +8634,28 @@ function readDshCordisHook(text) {
   if (!ranges.length) return { found: false, name: "", vaultPath: "", configDir: "", error: "" };
   const blockLines = check.lines.slice(ranges[0].start, ranges[0].end);
   let name2 = "", vaultPath = "", configDir = "";
-  for (const line of blockLines) {
+  for (let i = 0; i < blockLines.length; i++) {
+    const line = blockLines[i];
     const nm = /^\s*name\s*:\s*(.+?)\s*$/.exec(line);
-    if (nm) name2 = parseYamlScalar(nm[1]);
+    if (nm) {
+      const res = collectYamlMultilineScalar(blockLines, i, nm[1]);
+      name2 = res.value;
+      i = res.nextIdx;
+      continue;
+    }
     const vm = /^\s*vaultPath\s*:\s*(.+?)\s*$/.exec(line);
-    if (vm) vaultPath = parseYamlScalar(vm[1]);
+    if (vm) {
+      const res = collectYamlMultilineScalar(blockLines, i, vm[1]);
+      vaultPath = res.value;
+      i = res.nextIdx;
+      continue;
+    }
     const cm = /^\s*configDir\s*:\s*(.+?)\s*$/.exec(line);
-    if (cm) configDir = parseYamlScalar(cm[1]);
+    if (cm) {
+      const res = collectYamlMultilineScalar(blockLines, i, cm[1]);
+      configDir = res.value;
+      i = res.nextIdx;
+    }
   }
   return { found: true, name: name2, vaultPath, configDir, error: "" };
 }

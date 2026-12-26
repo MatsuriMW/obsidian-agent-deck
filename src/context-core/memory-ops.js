@@ -609,7 +609,10 @@ export function findMemory(entries, dir, ref, { includeProposed = false } = {}) 
   entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
-  if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
+  if (/^m-[a-z0-9-]+$/i.test(raw)) {
+    const byId = entries.find((e) => e.id === raw);
+    if (byId) return byId;
+  }
   const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
   const caseInsensitive = isCaseInsensitiveFs(dir);
@@ -643,7 +646,7 @@ export const formatEntry = (entry, why = [], extra = {}) => {
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
     `${entry.date || "无日期"}${entry.eventDate && entry.eventDate !== entry.date ? `（发生 ${entry.eventDate}）` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
-    `   文件：${entry.path}`,
+    `   ${entry.id ? `ID：${entry.id}  ` : ""}文件：${entry.path}`,
   ];
   if (entry.description) rows.push(`   描述：${entry.description}`);
   if (entry.concepts?.length) rows.push(`   概念：${entry.concepts.join("、")}`);
