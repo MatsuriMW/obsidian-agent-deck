@@ -503,6 +503,39 @@ test("mcp-clients: DSH 80 列多行折行 YAML 标量（空格折叠与反斜杠
     fullVault,
   ]);
 
+  // Multiline args continuation line starting with "command:" must not overwrite command;
+  // a sibling "command:" after args block must still be parsed.
+  const trickyOrderYaml = [
+    "- insert:",
+    `    - id: mcp-${MCP_SERVER_NAME}`,
+    '      name: "@deepseek-ai/dsh-mcp-client"',
+    "      config:",
+    "        args:",
+    '          - "note',
+    '            command: /fake/node"',
+    '        command: "/real/node"',
+    "",
+  ].join("\n");
+  const parsedTricky = readDshCordisServer(trickyOrderYaml, MCP_SERVER_NAME);
+  assert.equal(parsedTricky.found, true);
+  assert.equal(parsedTricky.command, "/real/node");
+  assert.deepEqual(parsedTricky.args, ["note command: /fake/node"]);
+
+  const trickyBeforeYaml = [
+    "- insert:",
+    `    - id: mcp-${MCP_SERVER_NAME}`,
+    '      name: "@deepseek-ai/dsh-mcp-client"',
+    "      config:",
+    '        command: "/keep/node"',
+    "        args:",
+    '          - "note',
+    '            command: /fake/node"',
+    "",
+  ].join("\n");
+  const parsedTrickyBefore = readDshCordisServer(trickyBeforeYaml, MCP_SERVER_NAME);
+  assert.equal(parsedTrickyBefore.command, "/keep/node");
+  assert.deepEqual(parsedTrickyBefore.args, ["note command: /fake/node"]);
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-dsh-wrap-"));
   try {
     const desktopPatch = path.join(tmp, ".dsh", "profiles", "desktop", "cordis.patch.yml");

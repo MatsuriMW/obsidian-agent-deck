@@ -8582,10 +8582,14 @@ function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
       } else if (!rawTail || rawTail.startsWith("#")) {
         const baseIndent = argsM[1].length;
         const collected = [];
+        let lastJ = i;
         for (let j = i + 1; j < blockLines.length; j++) {
           const itemLine = blockLines[j];
           const trimmed = itemLine.trim();
-          if (!trimmed || trimmed.startsWith("#")) continue;
+          if (!trimmed || trimmed.startsWith("#")) {
+            lastJ = j;
+            continue;
+          }
           const indent = itemLine.search(/\S/);
           if (indent <= baseIndent) break;
           const li = /^\s*-\s+(.*)$/.exec(itemLine);
@@ -8593,10 +8597,12 @@ function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
             const res = collectYamlMultilineScalar(blockLines, j, li[1]);
             collected.push(res.value);
             j = res.nextIdx;
+            lastJ = j;
           } else {
             break;
           }
         }
+        i = lastJ;
         args = collected;
       }
     }
