@@ -811,10 +811,11 @@ function entryRefKeys(entry) {
   if (entry?.name) keys.push(normKey(entry.name));
   return [...new Set(keys.filter(Boolean))];
 }
+var MEMORY_ID_RE = /^m-[a-z0-9-]+$/i;
 function resolveExtendsTarget(byRef, raw) {
   const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
   if (!targetName) return null;
-  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
+  if (MEMORY_ID_RE.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
   const full = normKey(targetName);
   if (full && byRef.has(full)) return byRef.get(full);
   const base = normKey(targetName.split("/").pop());
@@ -4138,7 +4139,7 @@ function buildIndexes(entries = []) {
   const resolveRef = (raw) => {
     const clean = stripLink(raw);
     if (!clean) return null;
-    if (/^m-[a-f0-9]+$/i.test(clean) && byId.has(clean)) return byId.get(clean);
+    if (MEMORY_ID_RE.test(clean) && byId.has(clean)) return byId.get(clean);
     const base = clean.split(/[\\/]/).pop();
     return byId.get(clean) || byName.get(base) || null;
   };
@@ -4367,7 +4368,10 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
-  if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
+  if (MEMORY_ID_RE.test(raw)) {
+    const byId = entries.find((e) => e.id === raw);
+    if (byId) return byId;
+  }
   const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
   const caseInsensitive = isCaseInsensitiveFs(dir);
@@ -4400,7 +4404,7 @@ var formatEntry = (entry, why = [], extra = {}) => {
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
     `${entry.date || "\u65E0\u65E5\u671F"}${entry.eventDate && entry.eventDate !== entry.date ? `\uFF08\u53D1\u751F ${entry.eventDate}\uFF09` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
-    `   \u6587\u4EF6\uFF1A${entry.path}`
+    `   ${entry.id ? `ID\uFF1A${entry.id}  ` : ""}\u6587\u4EF6\uFF1A${entry.path}`
   ];
   if (entry.description) rows.push(`   \u63CF\u8FF0\uFF1A${entry.description}`);
   if (entry.concepts?.length) rows.push(`   \u6982\u5FF5\uFF1A${entry.concepts.join("\u3001")}`);
@@ -4593,7 +4597,7 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
   const cleanSingleLineLink = (raw) => stripLink(String(raw || "").replace(/[\r\n]+/g, " ")).replace(/[\r\n]+/g, " ").trim();
-  const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => /^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`))].slice(0, 4);
+  const normalizeRefLinks = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => MEMORY_ID_RE.test(c) ? c : `[[${c}]]`))].slice(0, 4);
   const rawProjLink = cleanSingleLineLink(projectLink);
   const cleanProjLink = rawProjLink ? `[[${rawProjLink}]]` : "";
   const cleanConcepts = [...new Set((Array.isArray(concepts) ? concepts : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => `[[${c}]]`))].slice(0, 5);
@@ -7597,7 +7601,7 @@ ${list}`,
         meta.truncated = out2.length < rawOut2.length;
         return { res: { content: [{ type: "text", text: out2 }] }, meta };
       }
-      if (/^m-[a-z0-9-]+$/i.test(ref)) {
+      if (MEMORY_ID_RE.test(ref)) {
         meta.errorCode = "NOT_FOUND";
         return { res: mcpError("NOT_FOUND", `\u627E\u4E0D\u5230\u8BB0\u5FC6\uFF1A${ref}`, "\u786E\u8BA4\u8BB0\u5FC6 ID \u6B63\u786E\u4E14\u672A\u88AB\u8BBE\u4E3A private \u6216\u4E0D\u5728\u5F53\u524D scope\u3002"), meta };
       }

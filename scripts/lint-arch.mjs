@@ -1825,6 +1825,33 @@ export function checkNoRegexLookbehind(filesByRel) {
  * @param {string | Record<string, any>} [rootOrLock]
  * @returns {string[]}
  */
+export function checkMemoryIdSingleSource(filesByRel = {}) {
+  const errors = [];
+  const memoryIdLitRe = /^\^m-\[/;
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    const norm = rel.replace(/\\/g, "/");
+    if (!norm.endsWith(".js") || norm === "memory-graph.js") continue;
+    const ast = parseModuleAst(String(code || ""));
+    walkAst(ast, (node) => {
+      if (node.type === "Literal" && node.regex && memoryIdLitRe.test(node.regex.pattern || "")) {
+        const line = node.loc?.start?.line || 0;
+        errors.push(`Memory ID single-source violation: src/${norm}@L${line} hardcodes /${node.regex.pattern}/${node.regex.flags}; import MEMORY_ID_RE from src/memory-graph.js or src/context-core/memory-ops.js`);
+      } else if (
+        node.type === "NewExpression"
+        && node.callee?.type === "Identifier"
+        && node.callee.name === "RegExp"
+        && node.arguments?.[0]?.type === "Literal"
+        && typeof node.arguments[0].value === "string"
+        && memoryIdLitRe.test(node.arguments[0].value)
+      ) {
+        const line = node.loc?.start?.line || 0;
+        errors.push(`Memory ID single-source violation: src/${norm}@L${line} hardcodes new RegExp("${node.arguments[0].value}"); import MEMORY_ID_RE from src/memory-graph.js or src/context-core/memory-ops.js`);
+      }
+    });
+  }
+  return errors;
+}
+
 export function checkLockfileIntegrity(rootOrLock = DEFAULT_ROOT) {
   let lock = null;
   if (typeof rootOrLock === "string") {
@@ -1909,6 +1936,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkWikiHygiene(root));
   errors.push(...checkFeatureMap(root));
   errors.push(...checkLockfileIntegrity(root));
+  errors.push(...checkMemoryIdSingleSource(filesByRel));
   errors.push(...runDesignLint(root).errors);
 
   const [

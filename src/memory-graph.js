@@ -313,10 +313,12 @@ function entryRefKeys(entry) {
   return [...new Set(keys.filter(Boolean))];
 }
 
+export const MEMORY_ID_RE = /^m-[a-z0-9-]+$/i;
+
 function resolveExtendsTarget(byRef, raw) {
   const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
   if (!targetName) return null;
-  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
+  if (MEMORY_ID_RE.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
   const full = normKey(targetName);
   if (full && byRef.has(full)) return byRef.get(full);
   const base = normKey(targetName.split("/").pop());

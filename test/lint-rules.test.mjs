@@ -1099,4 +1099,22 @@ test("checkLockfileIntegrity accepts valid repo lockfile and catches missing tra
   assert.deepEqual(okNested, []);
 });
 
+test("checkMemoryIdSingleSource blocks hardcoded /^m-[...]/ regex outside src/memory-graph.js", async () => {
+  const { checkMemoryIdSingleSource } = await import("../scripts/lint-arch.mjs");
+  const badLit = checkMemoryIdSingleSource({
+    "context-core/memory-ops.js": "export const f = (s) => /^m-[a-f0-9]+$/i.test(s);\n",
+  });
+  assert.equal(badLit.length, 1);
+  assert.match(badLit[0], /MEMORY_ID_RE/);
+  const badCtor = checkMemoryIdSingleSource({
+    "context-core/mcp.js": 'export const r = new RegExp("^m-[a-z0-9-]+$", "i");\n',
+  });
+  assert.equal(badCtor.length, 1);
+  assert.match(badCtor[0], /MEMORY_ID_RE/);
+  assert.deepEqual(checkMemoryIdSingleSource({
+    "memory-graph.js": "export const MEMORY_ID_RE = /^m-[a-z0-9-]+$/i;\n",
+    "context-core/mcp.js": 'import { MEMORY_ID_RE } from "./memory-ops.js"; export const f = (s) => MEMORY_ID_RE.test(s);\n',
+  }), []);
+});
+
 }

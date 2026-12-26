@@ -7,7 +7,7 @@
     - Idempotent replay with identical `idempotency_key` never bumps revision or duplicates.
     - Every safety invariant is derived directly from modeled state transitions.
 *)
-EXTENDS Naturals
+EXTENDS Naturals, FiniteSets
 
 CONSTANTS Agents, Tasks, Keys, MaxRev
 
@@ -18,11 +18,10 @@ VARIABLES
   slotStatus,
   inDefaultMemory,
   pending,
-  overwriteCount,
-  replayRevBump
+  overwriteCount
 
 vars == <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory,
-          pending, overwriteCount, replayRevBump>>
+          pending, overwriteCount>>
 
 NoKey == "none"
 NoTask == "none"
@@ -35,7 +34,6 @@ TypeOK ==
   /\ inDefaultMemory \in [Tasks -> [1..MaxRev -> BOOLEAN]]
   /\ pending \in [Agents -> [active: BOOLEAN, task: Tasks, expectedRev: 0..MaxRev, key: Keys]]
   /\ overwriteCount \in Nat
-  /\ replayRevBump \in Nat
 
 Init ==
   /\ diskRev = [t \in Tasks |-> 0]
@@ -46,15 +44,13 @@ Init ==
   /\ pending = [a \in Agents |-> [active |-> FALSE, task |-> CHOOSE t \in Tasks : TRUE,
                                   expectedRev |-> 0, key |-> CHOOSE k \in Keys : TRUE]]
   /\ overwriteCount = 0
-  /\ replayRevBump = 0
 
 (* Agent prepares a checkpoint write after reading current revision *)
 BeginWrite(a, t, k) ==
   /\ ~pending[a].active
   /\ diskRev[t] < MaxRev
   /\ pending' = [pending EXCEPT ![a] = [active |-> TRUE, task |-> t, expectedRev |-> diskRev[t], key |-> k]]
-  /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory,
-                 overwriteCount, replayRevBump>>
+  /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory, overwriteCount>>
 
 (* Atomic `wx` CAS commit with idempotency replay check *)
 CommitWrite(a) ==
@@ -65,15 +61,12 @@ CommitWrite(a) ==
          alreadyHasKey == \E r \in 1..MaxRev : slotKey[t][r] = k
      IN IF alreadyHasKey
         THEN (* Idempotent replay returns existing checkpoint without advancing diskRev *)
-             /\ LET nextRev == diskRev[t]
-                IN /\ replayRevBump' = replayRevBump + (nextRev - diskRev[t])
-                   /\ pending' = [pending EXCEPT ![a].active = FALSE]
-                   /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory, overwriteCount>>
+             /\ pending' = [pending EXCEPT ![a].active = FALSE]
+             /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory, overwriteCount>>
         ELSE IF diskRev[t] # exp \/ exp >= MaxRev
              THEN (* Stale expectedRevision rejected by wx CAS *)
                   /\ pending' = [pending EXCEPT ![a].active = FALSE]
-                  /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory,
-                                 overwriteCount, replayRevBump>>
+                  /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, inDefaultMemory, overwriteCount>>
              ELSE /\ LET nextRev == exp + 1
                          wasOccupied == slotStatus[t][nextRev] # "empty"
                      IN /\ diskRev' = [diskRev EXCEPT ![t] = nextRev]
@@ -82,7 +75,7 @@ CommitWrite(a) ==
                         /\ slotStatus' = [slotStatus EXCEPT ![t][nextRev] = "proposed"]
                         /\ overwriteCount' = IF wasOccupied THEN overwriteCount + 1 ELSE overwriteCount
                         /\ pending' = [pending EXCEPT ![a].active = FALSE]
-                        /\ UNCHANGED <<inDefaultMemory, replayRevBump>>
+                        /\ UNCHANGED <<inDefaultMemory>>
 
 (* Default memory indexing gate: strictly excludes `status: proposed` slots *)
 IndexDefaultMemory(t, r) ==
@@ -90,7 +83,7 @@ IndexDefaultMemory(t, r) ==
   /\ slotStatus[t][r] # "empty"
   /\ ~inDefaultMemory[t][r]
   /\ inDefaultMemory' = [inDefaultMemory EXCEPT ![t][r] = TRUE]
-  /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, pending, overwriteCount, replayRevBump>>
+  /\ UNCHANGED <<diskRev, slotKey, slotTask, slotStatus, pending, overwriteCount>>
 
 Next ==
   \/ \E a \in Agents, t \in Tasks, k \in Keys : BeginWrite(a, t, k)
@@ -104,7 +97,9 @@ NoCrossTaskContamination ==
   \A t \in Tasks : \A r \in 1..MaxRev :
     slotStatus[t][r] # "empty" => slotTask[t][r] = t
 NoSilentOverwrite == overwriteCount = 0
-IdempotentReplayPreservesRevision == replayRevBump = 0
+IdempotentReplayPreservesRevision ==
+  \A t \in Tasks :
+    diskRev[t] = Cardinality({slotKey[t][r] : r \in 1..MaxRev} \ {NoKey})
 ProposedNeverEntersDefaultMemory ==
   \A t \in Tasks : \A r \in 1..MaxRev :
     slotStatus[t][r] = "proposed" => ~inDefaultMemory[t][r]

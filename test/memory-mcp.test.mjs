@@ -155,6 +155,15 @@ test("memory-mcp: newline JSON stdio 跑通 initialize / tools/list / context_br
     assert.ok(responses[1].result.tools.every((t) => t.annotations?.readOnlyHint === true));
     assert.match(responses[2].result.content[0].text, /共 2 条有效记忆（已确认 1 条）/);
     assert.match(responses[3].result.content[0].text, /A 股投资/);
+    const searchIdMatch = /ID：(m-[a-z0-9-]+)/i.exec(responses[3].result.content[0].text);
+    assert.ok(searchIdMatch, "memory_search output should expose ID：m-... for memory_inspect chaining");
+    const chain = await sendJsonlStdio(["--vault", vault], [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", clientInfo: { name: "test-client", version: "1" } } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "memory_inspect", arguments: { ref: searchIdMatch[1] } } },
+    ]);
+    assert.equal(Boolean(chain.responses[1].result.isError), false);
+    assert.match(chain.responses[1].result.content[0].text, /A 股投资/);
     assert.match(responses[4].result.content[0].text, /暂无连接到/);
     assert.ok(!responses[4].result.content[0].text.includes("sk-secret"), "private:true 记忆禁止被 memory_inspect 读出");
     assert.match(responses[5].result.contents[0].text, /agent-deck/);
