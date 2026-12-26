@@ -581,13 +581,8 @@ export function syncAutoTaskTitleLine(line, rec, sid, { usage, cfg, dayBucket = 
   return { changed: true, stateDirty: true, line: nextLine, title: formattedTitle };
 }
 
-function normalizeCrossDayAlias(rawTitle = "") {
-  const cleanAlias = J.stripInlineTitleMarkup(rawTitle).replace(/\|/g, "·").replace(/[\r\n[\]]/g, " ").replace(/\s+/g, " ").trim();
-  return Array.from(cleanAlias).slice(0, 48).join("").trim();
-}
-
 export function retitleCrossDayRef(text, sid, newTitle) {
-  const alias = normalizeCrossDayAlias(newTitle);
+  const alias = J.formatCrossDayAlias(newTitle);
   if (!alias) return { text, changed: false };
   const eol = detectEol(text);
   const lines = normalizeEol(text).split("\n");
@@ -633,6 +628,7 @@ export async function syncCrossDayClientTitles(plugin, { todayDay, todayFile, to
   if (!neededShorts.size) return { updated: false, stateDirty: false };
 
   const candidates = [];
+  const repairCandidates = [];
   const updatedOrigins = new Map();
   const seenShorts = new Set();
   for (const originDay of Object.keys(cfg.autoLogState || {}).sort()) {
@@ -650,14 +646,15 @@ export async function syncCrossDayClientTitles(plugin, { todayDay, todayFile, to
       if (needsOriginSync) {
         candidates.push({ originDay, sid, rec, dayBucket });
       } else if (untouchedAliases.has(sh)) {
-        const expectedAlias = normalizeCrossDayAlias(rec.label);
-        if (expectedAlias && untouchedAliases.get(sh) !== expectedAlias) {
-          updatedOrigins.set(sid, rec.label);
+        const curAlias = untouchedAliases.get(sh);
+        const expectedAlias = J.formatCrossDayAlias(rec.label);
+        if (J.formatCrossDayAlias(curAlias) !== curAlias || (expectedAlias && curAlias !== expectedAlias)) {
+          repairCandidates.push({ originDay, sid, rec, curAlias });
         }
       }
     }
   }
-  if (!candidates.length && !updatedOrigins.size) return { updated: false, stateDirty: false };
+  if (!candidates.length && !repairCandidates.length && !updatedOrigins.size) return { updated: false, stateDirty: false };
 
   let updated = false;
   let stateDirty = false;
@@ -679,6 +676,39 @@ export async function syncCrossDayClientTitles(plugin, { todayDay, todayFile, to
       updatedOrigins.set(sid, res.title);
       return lines.join(eol);
     });
+  }
+  if (repairCandidates.length) {
+    const originRawCache = new Map();
+    for (const { originDay, sid, rec, curAlias } of repairCandidates) {
+      let originTitle = "";
+      const originPath = journalPath(plugin.app, cfg, originDay);
+      const originFile = plugin.app?.vault?.getAbstractFileByPath?.(originPath);
+      if (originFile && originFile.extension === "md") {
+        let originRaw = originRawCache.get(originFile.path);
+        if (originRaw === undefined) {
+          try {
+            originRaw = typeof plugin.app.vault.read === "function" ? await plugin.app.vault.read(originFile) : null;
+          } catch {
+            originRaw = null;
+          }
+          originRawCache.set(originFile.path, originRaw);
+        }
+        if (typeof originRaw === "string") {
+          const found = J.findTask(originRaw, rec.key, rec.blockId || "", sid);
+          if (found) {
+            const originLines = normalizeEol(originRaw).split("\n");
+            originTitle = J.splitTask(originLines[found.line] || "")?.title || "";
+          }
+        }
+      }
+      // Preserve today's continuation alias when it already matches a manually edited origin task.
+      if (originTitle && J.formatCrossDayAlias(originTitle) === curAlias) continue;
+      const targetTitle = originTitle || rec.label;
+      const targetAlias = J.formatCrossDayAlias(targetTitle);
+      if (targetAlias && targetAlias !== curAlias) {
+        updatedOrigins.set(sid, targetTitle);
+      }
+    }
   }
   if (updatedOrigins.size > 0) {
     const applyTodayRetitle = (curToday) => {

@@ -14,10 +14,13 @@ const GEMINI_INTERNAL_RE = /\/\.gemini\/(?:antigravity(?:-cli)?|config|tmp)(?:\/
 const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pyproject.toml", "Cargo.toml", "go.mod", ".hg", ".obsidian"];
 const WORKTREE_CACHE_TTL_MS = 15_000;
 const WORKTREE_CACHE_MAX = 512;
+const EPHEMERAL_WORKTREE_RE = /\/(?:\.local\/state\/[^/]+|\.agent-deck)\/worktrees(?:\/|$)/i;
 const _worktreeRootCache = new Map();
+const _bareMirrorHintCache = new Map();
 
 export function clearWorktreeRootCache() {
   _worktreeRootCache.clear();
+  _bareMirrorHintCache.clear();
 }
 
 function isWinPathTarget(p) {
@@ -40,7 +43,141 @@ function cacheWorktreeRoot(key, value) {
   return value;
 }
 
-/** Pure lexical hint for deleted Cursor/Grok Build/Codex worktree paths. */
+function cacheBareMirrorHint(key, value) {
+  if (_bareMirrorHintCache.size >= WORKTREE_CACHE_MAX) {
+    const oldest = _bareMirrorHintCache.keys().next().value;
+    if (oldest !== undefined) _bareMirrorHintCache.delete(oldest);
+  }
+  _bareMirrorHintCache.set(key, { value, at: Date.now() });
+  return value;
+}
+
+function parseMirrorRepoSlug(rawSlug) {
+  let s = String(rawSlug || "").trim().replace(/[\\/]+$/, "").replace(/\.git$/i, "");
+  if (!s) return "";
+  const ownerRepo = /^[A-Za-z0-9._-]+__([A-Za-z0-9._-]+)$/.exec(s);
+  if (ownerRepo?.[1]) s = ownerRepo[1];
+  s = s
+    .replace(/-(?:pr|mr|issue)\d+(?:-[0-9a-f]{4,40})*$/i, "")
+    .replace(/-(?:[0-9a-f]{7,40})(?:-[0-9a-f]{6,40})?$/i, "")
+    .replace(/\.git$/i, "")
+    .trim();
+  if (!s || /^[0-9]+$/.test(s) || /^[0-9a-f]{8,}$/i.test(s)) return "";
+  return s;
+}
+
+function parseGitRemoteRepoName(configText) {
+  const lines = String(configText || "").split(/\r?\n/);
+  let inOrigin = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+    if (line.startsWith("[")) {
+      inOrigin = /^\[\s*remote\s+"origin"\s*\]$/i.test(line);
+      continue;
+    }
+    if (!inOrigin) continue;
+    const m = /^url\s*=\s*(.+)$/i.exec(line);
+    if (!m?.[1]) continue;
+    const cleaned = m[1].trim().replace(/[?#].*$/, "").replace(/[\\/]+$/, "").replace(/\.git$/i, "");
+    const seg = cleaned.split(/[/:]/).pop() || "";
+    const repo = seg.trim();
+    if (repo && repo !== "." && repo !== "..") return repo;
+  }
+  return "";
+}
+
+function resolveBareMirrorWorktreeHint(cwd, { homeDir = home() } = {}) {
+  if (/** @type {string} */ (process.platform) === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return "";
+  let raw = cleanCwdPrefix(cwd);
+  if (!raw || URI_SCHEME_RE.test(raw) || /^[a-z]:(?![\\/])/i.test(raw)) return "";
+  const isWinTarget = isWinPathTarget(raw);
+  if ((isWinTarget && process.platform !== "win32") || (!isWinTarget && process.platform === "win32")) return "";
+  if (isBareRootPath(raw)) return "";
+  if (isWinTarget) {
+    raw = (raw.includes("\\") && !raw.startsWith("//"))
+      ? path.win32.normalize(raw)
+      : normPath(path.win32.normalize(raw));
+  } else if (path.isAbsolute(raw)) {
+    raw = path.posix.normalize(raw);
+  } else {
+    return "";
+  }
+  const clean = raw.replace(/[\\/]+$/, "");
+  if (isBareRootPath(clean)) return "";
+
+  const cacheKey = `${pathKey(clean)}|${homeDir ? pathKey(homeDir) : ""}`;
+  const cached = _bareMirrorHintCache.get(cacheKey);
+  if (cached && (Date.now() - cached.at) < WORKTREE_CACHE_TTL_MS) return cached.value;
+
+  const dirnameOf = (p) => (isWinPathTarget(p) ? path.win32.dirname(p) : path.dirname(p));
+  const homeNorm = cleanCwdPrefix(homeDir).replace(/\\/g, "/").replace(/\/+$/, "");
+  const homeKey = homeNorm ? pathKey(homeNorm) : "";
+
+  let cur = clean;
+  for (let depth = 0; depth < 8 && cur && cur !== dirnameOf(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
+    const dotGit = path.join(cur, ".git");
+    let st;
+    try {
+      st = fs.statSync(dotGit, { throwIfNoEntry: false });
+    } catch {
+      st = null;
+    }
+    if (st?.isDirectory?.()) return cacheBareMirrorHint(cacheKey, "");
+    if (st?.isFile?.() && st.size <= 4096) {
+      let content = "";
+      try { content = fs.readFileSync(dotGit, "utf8"); } catch { return cacheBareMirrorHint(cacheKey, ""); }
+      const m = /^gitdir:\s*(.+)$/im.exec(content);
+      if (!m?.[1]) return cacheBareMirrorHint(cacheKey, "");
+      const rawGitDir = m[1].trim();
+      const resolvedGitDir = (path.isAbsolute(rawGitDir) || isWinPathTarget(rawGitDir))
+        ? rawGitDir
+        : path.resolve(cur, rawGitDir);
+      const gitDirPosix = resolvedGitDir.replace(/\\/g, "/");
+      if (/\/modules\//i.test(gitDirPosix)) return cacheBareMirrorHint(cacheKey, "");
+      if (!/\/worktrees(?:\/|$)/i.test(gitDirPosix)) return cacheBareMirrorHint(cacheKey, "");
+
+      let commonGitDir = "";
+      const commonFile = path.join(resolvedGitDir, "commondir");
+      try {
+        const cst = fs.statSync(commonFile, { throwIfNoEntry: false });
+        if (cst?.isFile?.() && cst.size <= 4096) {
+          const relCommon = fs.readFileSync(commonFile, "utf8").trim();
+          if (relCommon) {
+            commonGitDir = (path.isAbsolute(relCommon) || isWinPathTarget(relCommon))
+              ? relCommon
+              : path.resolve(resolvedGitDir, relCommon);
+          }
+        }
+      } catch { /* fall through */ }
+      if (!commonGitDir) {
+        const parentMatch = /^(.*)\/worktrees(?:\/[^/]+)?\/?$/i.exec(gitDirPosix);
+        if (parentMatch?.[1]) commonGitDir = parentMatch[1];
+      }
+      if (!commonGitDir) return cacheBareMirrorHint(cacheKey, "");
+      const commonPosix = commonGitDir.replace(/\\/g, "/").replace(/\/+$/, "");
+      const commonBase = path.posix.basename(commonPosix);
+      if (!commonBase.toLowerCase().endsWith(".git") || commonBase.toLowerCase() === ".git") {
+        return cacheBareMirrorHint(cacheKey, "");
+      }
+      const cfgFile = path.join(commonGitDir, "config");
+      try {
+        const cfgStat = fs.statSync(cfgFile, { throwIfNoEntry: false });
+        if (cfgStat?.isFile?.() && cfgStat.size <= 16384) {
+          const fromRemote = parseGitRemoteRepoName(fs.readFileSync(cfgFile, "utf8"));
+          if (fromRemote) return cacheBareMirrorHint(cacheKey, fromRemote);
+        }
+      } catch { /* ignore unreadable config */ }
+      return cacheBareMirrorHint(cacheKey, parseMirrorRepoSlug(commonBase));
+    }
+    const parent = dirnameOf(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  return cacheBareMirrorHint(cacheKey, "");
+}
+
+/** Repo hint for Cursor/Grok Build/Codex, bare-mirror, or ephemeral daemon worktree paths. */
 export function extractWorktreeRepoHint(cwd) {
   const p = cleanCwdPrefix(cwd).replace(/\\/g, "/");
   if (!p) return "";
@@ -48,6 +185,12 @@ export function extractWorktreeRepoHint(cwd) {
   if (cursorMatch?.[1]) return cursorMatch[1];
   const codexMatch = /\/\.codex\/worktrees\/[^/]+\/([^/]+)(?:\/|$)/i.exec(p);
   if (codexMatch?.[1]) return codexMatch[1];
+  const bareHint = resolveBareMirrorWorktreeHint(cwd);
+  if (bareHint) return bareHint;
+  const ephMatch = /\/(?:\.local\/state\/[^/]+|\.agent-deck)\/worktrees\/([^/]+)(?:\/|$)/i.exec(p);
+  if (ephMatch?.[1]) return parseMirrorRepoSlug(ephMatch[1]);
+  const mirrorSlugMatch = /\/worktrees\/([A-Za-z0-9._-]+__[A-Za-z0-9._-]+)(?:\/|$)/i.exec(p);
+  if (mirrorSlugMatch?.[1]) return parseMirrorRepoSlug(mirrorSlugMatch[1]);
   return "";
 }
 
@@ -165,6 +308,7 @@ export function isScratchCwd(cwd) {
   if (isHome) return true;
   if (/\/Codex\/\d{4}-\d{2}-\d{2}(?:\/|$)/i.test(p)) return true;
   if (CINDY_DIALOGUE_RE.test(p)) return true;
+  if (EPHEMERAL_WORKTREE_RE.test(p)) return true;
   return false;
 }
 
