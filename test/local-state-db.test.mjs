@@ -49,7 +49,7 @@ function withTempDir(fn) {
 
 test("LocalStateDb opens WAL DB, persists runtime state, recovers corrupt files, and degrades when SQLite is absent", async () => {
   assert.equal(openLocalStateDb("/tmp/unused.sqlite", { loadSqlite: () => null }), null);
-  assert.equal(LOCAL_STATE_DB_VERSION, 1);
+  assert.equal(LOCAL_STATE_DB_VERSION, 2);
 
   await withTempDir(async (dir) => {
     const dbPath = path.join(dir, "state.sqlite");
@@ -81,6 +81,42 @@ test("LocalStateDb opens WAL DB, persists runtime state, recovers corrupt files,
     recovered.setRuntimeState(vk, { lastScan: 42 });
     assert.equal(recovered.getRuntimeState(vk).values.lastScan, 42);
     recovered.close();
+  });
+});
+
+test("LocalStateDb v1 -> v2 upgrade preserves runtime_state and usage cache tables while adding local_config and device_id", async () => {
+  await withTempDir(async (dir) => {
+    const dbPath = path.join(dir, "v1-state.sqlite");
+    const sqlite = loadNodeSqlite();
+    assert.ok(sqlite?.DatabaseSync);
+    const vk = vaultStateKey(path.join(dir, "vault"));
+    const legacyDb = new sqlite.DatabaseSync(dbPath);
+    legacyDb.exec(`
+      CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE runtime_state (vault_key TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (vault_key, key));
+      CREATE TABLE usage_files (cache_key TEXT NOT NULL, path TEXT NOT NULL, agent TEXT NOT NULL, mtime REAL NOT NULL, size INTEGER NOT NULL, offset INTEGER NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY (cache_key, path));
+      CREATE TABLE usage_meta (cache_key TEXT NOT NULL, sid TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY (cache_key, sid));
+      CREATE TABLE usage_kv (cache_key TEXT NOT NULL, k TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY (cache_key, k));
+      INSERT INTO meta (k, v) VALUES ('schema_version', '1');
+      INSERT INTO runtime_state (vault_key, key, value_json, updated_at) VALUES ('${vk}', 'lastScan', '123456', 1);
+      INSERT INTO usage_kv (cache_key, k, value_json) VALUES ('cutoff:0', 'v', '48');
+    `);
+    legacyDb.close();
+
+    const upgraded = openLocalStateDb(dbPath);
+    assert.ok(upgraded && upgraded.isOpen());
+    try {
+      assert.equal(upgraded.getRuntimeState(vk, ["lastScan"]).values.lastScan, 123456);
+      assert.equal(upgraded.loadUsageCache("cutoff:0")?.kv?.v, 48);
+      upgraded.setLocalConfig(vk, { projectFolders: { Demo: "/work/demo" } });
+      assert.deepEqual(upgraded.getLocalConfig(vk, ["projectFolders"]).values.projectFolders, { Demo: "/work/demo" });
+      const devId1 = upgraded.getOrCreateDeviceId();
+      const devId2 = upgraded.getOrCreateDeviceId();
+      assert.match(devId1, /^[0-9a-f]{8}$/);
+      assert.equal(devId1, devId2);
+    } finally {
+      upgraded.close();
+    }
   });
 });
 

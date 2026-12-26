@@ -4,30 +4,53 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
-import { posixCwd, renameWithRetrySync, rmWithRetrySync, stripWinPrefix } from "./infra/platform.js";
+import { randomBytes } from "node:crypto";
+import { renameWithRetrySync, rmWithRetrySync, vaultStateKey } from "./infra/platform.js";
 import { loadNodeSqlite } from "./infra/sqlite.js";
 
-export const LOCAL_STATE_DB_VERSION = 1;
+export { vaultStateKey };
+export const LOCAL_STATE_DB_VERSION = 2;
 export const RUNTIME_STATE_KEYS = Object.freeze([
   "jobs",
   "autoLogState",
   "autoLogSeen",
   "workbenchWaves",
   "lastScan",
+  "workLog",
+  "menuBarAutoTitles",
+  "menuBarPinnedSids",
+  "ambientSids",
+  "autoLogSummaries",
+  "autoLogDetailHistory",
+  "noteDispatchSessions",
+  "journalOrganizePrompt",
+  "harnessesDetected",
+  "cursorHooksPrompted",
+  "traeHooksPrompted",
+  "menuBarMigrated",
+  "viewOpened",
+  "welcomeShowcaseVersion",
+  "updateCheckLastAt",
+  "updateLatestVersion",
+  "updateLatestUrl",
+  "scheduleEnabledAt",
+  "doneCleanupAt",
 ]);
 
-/** Derive a deterministic 16-hex vault partition key (case-insensitive on Windows). */
-export function vaultStateKey(vaultPath = "", platform = process.platform) {
-  const raw = String(vaultPath || "").trim();
-  if (!raw) return "default";
-  const clean = stripWinPrefix(raw).trim();
-  if (!clean) return "default";
-  const resolved = platform === "win32"
-    ? path.win32.resolve(clean).toLowerCase()
-    : path.posix.resolve(posixCwd(), clean);
-  return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
-}
+export const LOCAL_CONFIG_KEYS = Object.freeze([
+  "projectFolders",
+  "delegateLocalPaths",
+  "cliTerminal",
+  "cliOpen",
+  "showMenuBar",
+  "menuBarHotkey",
+  "menuBarHideNautilus",
+  "customTrackingAgents",
+  "customAcpAgents",
+  "lastTaskExportDir",
+  "dreamLocal",
+  "sidebarProjectsLocal",
+]);
 
 function createSchema(db) {
   db.exec(`
@@ -36,6 +59,13 @@ function createSchema(db) {
       v TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS runtime_state (
+      vault_key TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (vault_key, key)
+    );
+    CREATE TABLE IF NOT EXISTS local_config (
       vault_key TEXT NOT NULL,
       key TEXT NOT NULL,
       value_json TEXT NOT NULL,
@@ -86,7 +116,10 @@ function initDatabase(DatabaseSync, dbPath) {
     createSchema(db);
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     const curVer = getMeta.get("schema_version")?.v || "";
-    if (curVer !== String(LOCAL_STATE_DB_VERSION)) {
+    if (curVer === "1") {
+      // Lossless v1 -> v2 upgrade: add local_config without dropping existing runtime_state or usage cache tables.
+      db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run("schema_version", String(LOCAL_STATE_DB_VERSION));
+    } else if (curVer !== String(LOCAL_STATE_DB_VERSION)) {
       db.exec("DROP TABLE IF EXISTS usage_files; DROP TABLE IF EXISTS usage_meta; DROP TABLE IF EXISTS usage_kv;");
       createSchema(db);
       db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run("schema_version", String(LOCAL_STATE_DB_VERSION));
@@ -219,6 +252,56 @@ export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite, maxLockR
       try { db.exec("ROLLBACK"); } catch { /* ignore */ }
       throw err;
     }
+  };
+
+  const getLocalConfig = (vaultKey, keys = LOCAL_CONFIG_KEYS) => {
+    const values = {};
+    const presentKeys = new Set();
+    if (!isOpen()) return { values, presentKeys };
+    const vk = String(vaultKey || "default");
+    const want = new Set(Array.isArray(keys) ? keys : LOCAL_CONFIG_KEYS);
+    const rows = db.prepare("SELECT key, value_json FROM local_config WHERE vault_key = ?").all(vk);
+    for (const row of rows) {
+      if (!want.has(row.key)) continue;
+      try {
+        values[row.key] = JSON.parse(row.value_json);
+        presentKeys.add(row.key);
+      } catch { /* ignore corrupt entry */ }
+    }
+    return { values, presentKeys };
+  };
+
+  const setLocalConfig = (vaultKey, entries = {}) => {
+    if (!isOpen() || !entries || typeof entries !== "object") return false;
+    const pairs = Object.entries(entries).filter(([k, v]) => k && v !== undefined);
+    if (!pairs.length) return true;
+    const vk = String(vaultKey || "default");
+    const now = Date.now();
+    const upsert = db.prepare(
+      "INSERT OR REPLACE INTO local_config (vault_key, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
+    );
+    const del = db.prepare("DELETE FROM local_config WHERE vault_key = ? AND key = ?");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [k, v] of pairs) {
+        if (v === null) del.run(vk, k);
+        else upsert.run(vk, k, JSON.stringify(v), now);
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+  };
+
+  const getOrCreateDeviceId = () => {
+    if (!isOpen()) return "";
+    const existing = String(db.prepare("SELECT v FROM meta WHERE k = ?").get("device_id")?.v || "").trim();
+    if (/^[0-9a-f]{8,}$/i.test(existing)) return existing.toLowerCase();
+    const created = randomBytes(4).toString("hex");
+    db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run("device_id", created);
+    return created;
   };
 
   const loadUsageCache = (cacheKey) => {
@@ -417,6 +500,9 @@ export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite, maxLockR
     isOpen,
     getRuntimeState,
     setRuntimeState,
+    getLocalConfig,
+    setLocalConfig,
+    getOrCreateDeviceId,
     loadUsageCache,
     syncUsageCache,
     clearUsageCache,

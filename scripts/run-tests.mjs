@@ -45,6 +45,7 @@ export const nodeTestBatches = [
     "memory-mcp.test.mjs",
     "memory-query.test.mjs",
     "memory-store.test.mjs",
+    "multi-device-sync.test.mjs",
     "organize-journal.test.mjs",
     "usage-cache.test.mjs",
   ],

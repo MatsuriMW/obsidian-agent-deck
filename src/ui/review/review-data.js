@@ -12,6 +12,7 @@ export class DashboardData {
 
   async load() {
     const p = this.plugin, vault = p.app.vault, metadata = p.app.metadataCache;
+    await Promise.resolve(p.store?.refreshPeerShards?.()).catch(() => {});
     const data = resolveDataPaths(p.settings);
     const paths = new Set(), pathDay = new Map();
     for (const day of Object.keys(p.store.days)) {

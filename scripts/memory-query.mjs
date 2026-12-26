@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 function normalizeVaultPath(value) {
   return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, "").trim();
 }
@@ -368,6 +368,14 @@ function resolveNodeBinary({
   }
   return "";
 }
+function vaultStateKey(vaultPath = "", platform = process.platform) {
+  const raw = String(vaultPath || "").trim();
+  if (!raw) return "default";
+  const clean = stripWinPrefix(raw).trim();
+  if (!clean) return "default";
+  const resolved = platform === "win32" ? path.win32.resolve(clean).toLowerCase() : path.posix.resolve(posixCwd(), clean);
+  return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
+}
 
 // src/data-paths.js
 var directories = {
@@ -480,7 +488,7 @@ function isDemoFile(name2) {
 }
 
 // src/memory-store.js
-import { createHash } from "crypto";
+import { createHash as createHash2 } from "crypto";
 
 // src/core/outline.js
 var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
@@ -1782,7 +1790,7 @@ ${heading}
 ${block}
 `;
 }
-var hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 24);
+var hash = (text) => createHash2("sha256").update(text).digest("hex").slice(0, 24);
 var memoryIdOf = (text) => "m-" + hash(String(text || "").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, ""));
 function oneLine(value) {
   return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
@@ -2032,7 +2040,7 @@ function parseTagsValue(raw) {
   return s.replace(/^\[|\]$/g, "").split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
 }
 function memoryRevision(entry, { evidence = false } = {}) {
-  return `${entry.id}:${createHash("sha256").update(JSON.stringify([
+  return `${entry.id}:${createHash2("sha256").update(JSON.stringify([
     entry.text,
     entry.kind,
     entry.project,
@@ -2240,7 +2248,7 @@ function classifyAnchorStatus(entry = {}, { existsInVault = null } = {}) {
 
 // src/context-core/project-glossary.js
 import fs3 from "node:fs";
-import path3 from "node:path";
+import path4 from "node:path";
 
 // src/context-core/note-hygiene.js
 function normalizeRelPath(p) {
@@ -2522,8 +2530,50 @@ function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false
 
 // src/context-core/config.js
 import fs2 from "node:fs";
-import path2 from "node:path";
+import path3 from "node:path";
 import { fileURLToPath } from "node:url";
+
+// src/infra/sqlite.js
+import { createRequire } from "node:module";
+import path2 from "node:path";
+import { pathToFileURL } from "node:url";
+var cachedNodeSqlite = void 0;
+function withoutSqliteWarning(fn) {
+  const orig = process.emitWarning;
+  process.emitWarning = function filteredWarning(warning, ...rest) {
+    const msg = typeof warning === "string" ? warning : warning?.message || "";
+    if (msg.includes("SQLite is an experimental feature")) return;
+    return orig.call(this, warning, ...rest);
+  };
+  try {
+    return fn();
+  } finally {
+    process.emitWarning = orig;
+  }
+}
+function loadNodeSqlite() {
+  if (cachedNodeSqlite !== void 0) return cachedNodeSqlite;
+  const modId = "node:sqlite";
+  const loaders = [];
+  if (typeof module !== "undefined" && typeof module.require === "function") {
+    loaders.push(() => module.require.bind(module));
+  }
+  loaders.push(() => createRequire(pathToFileURL(path2.join(process.cwd(), "_")).href));
+  for (const makeReq of loaders) {
+    try {
+      const mod = withoutSqliteWarning(() => makeReq()(modId));
+      if (mod && typeof mod.DatabaseSync === "function") {
+        cachedNodeSqlite = mod;
+        return cachedNodeSqlite;
+      }
+    } catch {
+    }
+  }
+  cachedNodeSqlite = null;
+  return cachedNodeSqlite;
+}
+
+// src/context-core/config.js
 var CONFIG_DIRS = [".outline-journal", ".obsidian"];
 var PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
 var VALID_UNC_POSIX_RE2 = /^\/\/(?!\.{1,2}(?:\/|$))[^/]+\/(?!\.{1,2}(?:\/|$))[^/]+/;
@@ -2533,7 +2583,7 @@ function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.pla
     if (!raw || /^[a-z]:(?![\\/])/i.test(raw)) return null;
     if (raw.startsWith("//") && !VALID_UNC_POSIX_RE2.test(raw)) return null;
     const isWin = /^[a-z]:(?:\/|$)/i.test(raw) || raw.startsWith("//");
-    const clean = (isWin ? path2.win32.normalize(raw) : path2.posix.normalize(raw)).replace(/\\/g, "/").replace(/\/+$/, "");
+    const clean = (isWin ? path3.win32.normalize(raw) : path3.posix.normalize(raw)).replace(/\\/g, "/").replace(/\/+$/, "");
     if (!clean && raw === "/") return { key: "/", isWin: false };
     const key = caseInsensitive || process.platform === "win32" || isWin ? clean.toLowerCase() : clean;
     return key ? { key, isWin } : null;
@@ -2553,15 +2603,15 @@ function isCaseInsensitiveFs(dirPath) {
   let insensitive = process.platform === "win32" || process.platform === "darwin";
   try {
     let probePath = key;
-    const base = path2.basename(key);
+    const base = path3.basename(key);
     let swappedBase = /[a-z]/.test(base) ? base.replace(/[a-z]/, (c) => c.toUpperCase()) : /[A-Z]/.test(base) ? base.replace(/[A-Z]/, (c) => c.toLowerCase()) : "";
-    let probeCandidate = swappedBase ? path2.join(path2.dirname(key), swappedBase) : "";
+    let probeCandidate = swappedBase ? path3.join(path3.dirname(key), swappedBase) : "";
     if (!swappedBase) {
       const firstAscii = fs2.readdirSync(key).find((n) => /[A-Za-z]/.test(n));
       if (firstAscii) {
-        probePath = path2.join(key, firstAscii);
+        probePath = path3.join(key, firstAscii);
         swappedBase = /[a-z]/.test(firstAscii) ? firstAscii.replace(/[a-z]/, (c) => c.toUpperCase()) : firstAscii.replace(/[A-Z]/, (c) => c.toLowerCase());
-        probeCandidate = path2.join(key, swappedBase);
+        probeCandidate = path3.join(key, swappedBase);
       }
     }
     if (probeCandidate && probeCandidate !== probePath) {
@@ -2584,7 +2634,7 @@ function readVaultFileStrict(vaultRoot, relPath, { realVault = "" } = {}) {
   let cur = rootReal;
   for (const seg of parts) {
     if (seg === "." || seg === "..") throw new Error(`\u975E\u6CD5\u8DEF\u5F84\u6BB5\uFF1A${relPath}`);
-    cur = path2.join(cur, seg);
+    cur = path3.join(cur, seg);
     const lst = fs2.lstatSync(cur);
     if (lst.isSymbolicLink()) throw new Error(`\u62D2\u7EDD\u8BFB\u53D6\u7B26\u53F7\u94FE\u63A5\u8DEF\u5F84\uFF1A${relPath}`);
   }
@@ -2603,7 +2653,7 @@ function readVaultFileStrict(vaultRoot, relPath, { realVault = "" } = {}) {
   }
 }
 function hasHostConfigDir(dir) {
-  return CONFIG_DIRS.some((cfg) => fs2.existsSync(path2.join(dir, cfg)));
+  return CONFIG_DIRS.some((cfg) => fs2.existsSync(path3.join(dir, cfg)));
 }
 function resolveVault(start) {
   const candidates = [];
@@ -2612,11 +2662,11 @@ function resolveVault(start) {
     if (root) candidates.push(root, realPathSafe(root));
   } else {
     if (process.argv[1]) {
-      const argDir = path2.dirname(path2.resolve(process.argv[1]));
+      const argDir = path3.dirname(path3.resolve(process.argv[1]));
       candidates.push(argDir, realPathSafe(argDir));
     }
     try {
-      const selfDir = path2.dirname(fileURLToPath(import.meta.url));
+      const selfDir = path3.dirname(fileURLToPath(import.meta.url));
       candidates.push(selfDir, realPathSafe(selfDir));
     } catch {
     }
@@ -2628,7 +2678,7 @@ function resolveVault(start) {
     let cur = root;
     for (; ; ) {
       if (hasHostConfigDir(cur)) return cur;
-      const up = path2.dirname(cur);
+      const up = path3.dirname(cur);
       if (up === cur) break;
       cur = up;
     }
@@ -2647,37 +2697,72 @@ function parsePluginConfigFile(filePath) {
     return null;
   }
 }
-function readPluginConfig(vault, { configDir = "" } = {}) {
-  const cleanVault = String(vault || "").trim();
-  if (!cleanVault) return {};
-  if (configDir) {
-    const cleanDir = normalizeRelPath(configDir);
-    if (cleanDir) {
-      const target = path2.join(cleanVault, cleanDir, ...PLUGIN_REL_PARTS, "data.json");
-      return parsePluginConfigFile(target) || {};
-    }
-  }
-  const found = [];
-  for (const dirName of CONFIG_DIRS) {
-    const target = path2.join(cleanVault, dirName, ...PLUGIN_REL_PARTS, "data.json");
+function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
+  const dbPath = String(stateDbPath || "").trim() || path3.join(agentDeckHomeDir(), "state.sqlite");
+  if (!dbPath || !fs2.existsSync(dbPath)) return null;
+  const sqlite = loadNodeSqlite();
+  if (!sqlite?.DatabaseSync) return null;
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 1000;");
+    const row = db.prepare("SELECT value_json FROM local_config WHERE vault_key = ? AND key = 'projectFolders'").get(vaultStateKey(vault));
+    if (!row?.value_json) return null;
+    const parsed = JSON.parse(row.value_json);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  } finally {
     try {
-      const st = fs2.statSync(target);
-      if (st.isFile()) found.push({ target, mtimeMs: st.mtimeMs || 0 });
+      db?.close();
     } catch {
     }
   }
-  if (!found.length) return {};
-  found.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const item of found) {
-    const cfg = parsePluginConfigFile(item.target);
-    if (cfg) return cfg;
+}
+function readPluginConfig(vault, { configDir = "", stateDbPath = "", skipLocalOverlay = false } = {}) {
+  const cleanVault = String(vault || "").trim();
+  if (!cleanVault) return {};
+  let cfg = {};
+  if (configDir) {
+    const cleanDir = normalizeRelPath(configDir);
+    if (cleanDir) {
+      const target = path3.join(cleanVault, cleanDir, ...PLUGIN_REL_PARTS, "data.json");
+      cfg = parsePluginConfigFile(target) || {};
+    }
+  } else {
+    const found = [];
+    for (const dirName of CONFIG_DIRS) {
+      const target = path3.join(cleanVault, dirName, ...PLUGIN_REL_PARTS, "data.json");
+      try {
+        const st = fs2.statSync(target);
+        if (st.isFile()) found.push({ target, mtimeMs: st.mtimeMs || 0 });
+      } catch {
+      }
+    }
+    if (found.length) {
+      found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const item of found) {
+        const parsed = parsePluginConfigFile(item.target);
+        if (parsed) {
+          cfg = parsed;
+          break;
+        }
+      }
+    }
   }
-  return {};
+  if (!skipLocalOverlay) {
+    const localFolders = readLocalProjectFolders(cleanVault, { stateDbPath });
+    if (localFolders) {
+      const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders) ? cfg.projectFolders : {};
+      cfg = { ...cfg, projectFolders: { ...sharedFolders, ...localFolders } };
+    }
+  }
+  return cfg;
 }
 function memoryDirOf(vault, opts = {}) {
   const cfg = readPluginConfig(vault, opts);
   const dir = normalizeRelPath(resolveDataPaths(cfg).memoryDir);
-  const candidate = path2.join(vault, ...dir.split("/"));
+  const candidate = path3.join(vault, ...dir.split("/"));
   const realVault = realPathSafe(vault);
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
@@ -2688,7 +2773,7 @@ function memoryDirOf(vault, opts = {}) {
 function sharedMemoryDirOf(vault, opts = {}) {
   const cfg = readPluginConfig(vault, opts);
   const dir = normalizeRelPath(resolveDataPaths(cfg).sharedDir);
-  const candidate = path2.join(vault, ...dir.split("/"));
+  const candidate = path3.join(vault, ...dir.split("/"));
   const realVault = realPathSafe(vault);
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
@@ -2710,16 +2795,16 @@ function mcpSettingsOf(vault, opts = {}) {
 }
 function hasAnyRuntimeScript(dir) {
   if (!dir) return false;
-  return fs2.existsSync(path2.join(dir, "memory-query.mjs")) || fs2.existsSync(path2.join(dir, "memory-mcp.mjs"));
+  return fs2.existsSync(path3.join(dir, "memory-query.mjs")) || fs2.existsSync(path3.join(dir, "memory-mcp.mjs"));
 }
 function resolvePluginScriptsDir(vault, { configDir = "", fallbackDir = "" } = {}) {
   const cleanVault = String(vault || "").trim();
   const cleanCfg = normalizeRelPath(configDir);
   const candidates = [];
-  if (cleanVault && cleanCfg) candidates.push(path2.join(cleanVault, cleanCfg, ...PLUGIN_REL_PARTS, "scripts"));
+  if (cleanVault && cleanCfg) candidates.push(path3.join(cleanVault, cleanCfg, ...PLUGIN_REL_PARTS, "scripts"));
   if (cleanVault) {
     for (const dirName of [".obsidian", ".outline-journal"]) {
-      const cand = path2.join(cleanVault, dirName, ...PLUGIN_REL_PARTS, "scripts");
+      const cand = path3.join(cleanVault, dirName, ...PLUGIN_REL_PARTS, "scripts");
       if (!candidates.includes(cand)) candidates.push(cand);
     }
   }
@@ -2728,7 +2813,7 @@ function resolvePluginScriptsDir(vault, { configDir = "", fallbackDir = "" } = {
     if (hasAnyRuntimeScript(dir)) return dir;
   }
   if (cleanVault) {
-    return path2.join(cleanVault, cleanCfg || ".obsidian", ...PLUGIN_REL_PARTS, "scripts");
+    return path3.join(cleanVault, cleanCfg || ".obsidian", ...PLUGIN_REL_PARTS, "scripts");
   }
   return fallbackDir || "";
 }
@@ -2740,7 +2825,7 @@ function isMainModule(metaUrl) {
       try {
         s = (fs2.realpathSync.native || fs2.realpathSync)(p);
       } catch {
-        s = path2.resolve(p);
+        s = path3.resolve(p);
       }
       s = stripWinPrefix(s).replace(/\\/g, "/");
       return process.platform === "win32" ? s.toLowerCase() : s;
@@ -2813,7 +2898,7 @@ function projectProperty(vault, project, read, extract) {
     if (raw == null) {
       let matches = [];
       try {
-        const dir = path3.join(vault, folder);
+        const dir = path4.join(vault, folder);
         if (!fs3.lstatSync(dir).isSymbolicLink() || !folder) {
           matches = fs3.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && /\.md$/i.test(entry.name) && normalizeProjectKey(entry.name.slice(0, -3)) === normalizeProjectKey(project));
         }
@@ -2941,60 +3026,18 @@ import path16 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/context-core/shared-memory.js
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import fs6 from "node:fs";
 import path7 from "node:path";
 
 // src/context-core/vault-index.js
 import fs5 from "node:fs";
 import path6 from "node:path";
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 
 // src/context-core/fts-index.js
 import fs4 from "node:fs";
 import path5 from "node:path";
-
-// src/infra/sqlite.js
-import { createRequire } from "node:module";
-import path4 from "node:path";
-import { pathToFileURL } from "node:url";
-var cachedNodeSqlite = void 0;
-function withoutSqliteWarning(fn) {
-  const orig = process.emitWarning;
-  process.emitWarning = function filteredWarning(warning, ...rest) {
-    const msg = typeof warning === "string" ? warning : warning?.message || "";
-    if (msg.includes("SQLite is an experimental feature")) return;
-    return orig.call(this, warning, ...rest);
-  };
-  try {
-    return fn();
-  } finally {
-    process.emitWarning = orig;
-  }
-}
-function loadNodeSqlite() {
-  if (cachedNodeSqlite !== void 0) return cachedNodeSqlite;
-  const modId = "node:sqlite";
-  const loaders = [];
-  if (typeof module !== "undefined" && typeof module.require === "function") {
-    loaders.push(() => module.require.bind(module));
-  }
-  loaders.push(() => createRequire(pathToFileURL(path4.join(process.cwd(), "_")).href));
-  for (const makeReq of loaders) {
-    try {
-      const mod = withoutSqliteWarning(() => makeReq()(modId));
-      if (mod && typeof mod.DatabaseSync === "function") {
-        cachedNodeSqlite = mod;
-        return cachedNodeSqlite;
-      }
-    } catch {
-    }
-  }
-  cachedNodeSqlite = null;
-  return cachedNodeSqlite;
-}
-
-// src/context-core/fts-index.js
 var FTS_SCHEMA_VERSION = 5;
 var MAX_BODY_CHARS = 48e3;
 function extractCjkBigrams(text) {
@@ -3450,11 +3493,11 @@ var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE = /* @__PURE__ */ new Map();
 function computeAnchorHash(text) {
   const norm = String(text || "").replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
-  return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
+  return createHash3("sha256").update(norm).digest("hex").slice(0, 8);
 }
 function vaultIndexKey(realVault) {
   const raw = String(realVault || "");
-  return createHash2("sha256").update(process.platform === "win32" ? raw.toLowerCase() : raw).digest("hex").slice(0, 16);
+  return createHash3("sha256").update(process.platform === "win32" ? raw.toLowerCase() : raw).digest("hex").slice(0, 16);
 }
 function vaultHitsFilePath(cacheFile) {
   const s = String(cacheFile || "");
@@ -4131,7 +4174,7 @@ function appendPublishFrontmatter(mdText, { publishedFrom = "", contentHash = ""
   return out.join("\n").replace(/\n*$/, "\n");
 }
 function hashDeterministic(text) {
-  return createHash3("sha256").update(String(text || ""), "utf8").digest("hex").slice(0, 12);
+  return createHash4("sha256").update(String(text || ""), "utf8").digest("hex").slice(0, 12);
 }
 function matchesPublishedCopy(raw, id, record) {
   if (record.file_hash) return hashDeterministic(raw) === record.file_hash;
@@ -5441,7 +5484,7 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
 
 // src/context-core/vault-ops.js
 import path9 from "node:path";
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 var OKF_VAULT_KEYS = ["type", "def", "domain", "category", "father", "status", "verified"];
 function blockedGeneratedError(ref, resolved) {
   if (resolved?.blockedMemoryStore) {
@@ -5581,7 +5624,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
     }
     const cleaned = cleanUserNoteLines(picked).join("\n").trim();
     if (!cleaned) continue;
-    const dedupHash = createHash4("sha256").update(cleaned.replace(/\s+/g, " ").toLowerCase()).digest("hex").slice(0, 12);
+    const dedupHash = createHash5("sha256").update(cleaned.replace(/\s+/g, " ").toLowerCase()).digest("hex").slice(0, 12);
     if (seenHashes.has(dedupHash)) continue;
     seenHashes.add(dedupHash);
     let text = cleaned;
@@ -6383,7 +6426,7 @@ function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420
 
 // src/context-core/task-handoff.js
 import { execFileSync } from "node:child_process";
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import fs8 from "node:fs";
 import os2 from "node:os";
 import path10 from "node:path";
@@ -6867,7 +6910,7 @@ function normalizeCanonicalTaskId(rawRef = "") {
   const notePart = anchorMatch ? unwrapped.slice(0, anchorMatch.index).trim() : unwrapped;
   const noteStem = notePart ? normalizeRelPath(notePart).replace(/\.md$/i, "") : "";
   const canonicalTaskId = blockId ? noteStem ? `${noteStem}#^${blockId}` : `#^${blockId}` : noteStem;
-  const taskIdHash8 = createHash5("sha256").update(canonicalTaskId.toLowerCase()).digest("hex").slice(0, 8);
+  const taskIdHash8 = createHash6("sha256").update(canonicalTaskId.toLowerCase()).digest("hex").slice(0, 8);
   const taskSlug = sanitizeSlug(blockId || noteStem || canonicalTaskId, 24);
   return { canonicalTaskId, taskSlug, taskIdHash8, blockId, noteStem };
 }
@@ -6998,7 +7041,7 @@ function writeTaskCheckpoint(vault, {
   const verified = verifyDeliverables(parsedDeliverables, { cwd, vaultPath: vault });
   const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
   const { dir, realVault } = ensureSafeProposalDir(vault, proposalDir);
-  const payloadHash = createHash5("sha256").update(JSON.stringify({
+  const payloadHash = createHash6("sha256").update(JSON.stringify({
     taskId: identity.canonicalTaskId,
     agent: String(agent || "").trim(),
     cwd: String(cwd || "").trim(),
@@ -7198,7 +7241,7 @@ function listHandoffProposals(vault, { taskRef = "", taskId = "", includeApplied
 import fs10 from "node:fs";
 
 // src/context-core/mcp-telemetry.js
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 import fs9 from "node:fs";
 import path11 from "node:path";
 var TELEMETRY_SCHEMA_VERSION = 1;
@@ -7244,7 +7287,7 @@ function dayStamp(ts = Date.now()) {
 function hashQuery8(query) {
   const raw = String(query || "").trim();
   if (!raw) return "";
-  return createHash6("sha256").update(raw).digest("hex").slice(0, 8);
+  return createHash7("sha256").update(raw).digest("hex").slice(0, 8);
 }
 function sanitizeLabel(value, maxLen = 64) {
   return String(value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, maxLen);
@@ -9470,7 +9513,7 @@ function uninstallMcpClient(clientId, {
 }
 
 // src/context-core/recall-hook.js
-import { createHash as createHash7, randomUUID as randomUUID2 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID2 } from "node:crypto";
 import fs14 from "node:fs";
 import os4 from "node:os";
 import path15 from "node:path";
@@ -9495,12 +9538,12 @@ function defaultHookStateDir({ homeDir = "", stateDir = "" } = {}) {
 function safeStateKey(rawKey = "") {
   const raw = String(rawKey || "").trim() || "default";
   const clean = raw.replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^_+|_+$/g, "");
-  const hash2 = createHash7("sha256").update(raw).digest("hex").slice(0, 10);
+  const hash2 = createHash8("sha256").update(raw).digest("hex").slice(0, 10);
   if (!clean) return `s-${hash2}`;
   return clean.length > 48 ? `${clean.slice(0, 48)}-${hash2}` : `${clean}-${hash2}`;
 }
 function recallScope(vault, configDir, project, taskId = "") {
-  return createHash7("sha256").update(JSON.stringify([realPathSafe(vault), configDir, project, taskId])).digest("hex").slice(0, 16);
+  return createHash8("sha256").update(JSON.stringify([realPathSafe(vault), configDir, project, taskId])).digest("hex").slice(0, 16);
 }
 function emptyHookState(now = Date.now()) {
   return { version: HOOK_STATE_VERSION, injectedIds: [], profileSent: false, discoverySent: false, updatedAt: now };

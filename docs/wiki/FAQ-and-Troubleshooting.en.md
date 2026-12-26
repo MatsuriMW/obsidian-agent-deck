@@ -105,3 +105,10 @@ Before creating `AGENTS.local.md` or touching `AGENTS.md`, Agent Deck runs stric
 
 1. Open the Obsidian command palette and run **Export redacted diagnostics** (automatically redacts paths, keys, and sensitive text).
 2. Submit an issue using the [Bug Report form](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=bug_report.yml) with your OS, Obsidian version, affected agent client, and diagnostic summary.
+
+## 15. How does multi-device usage work with Obsidian Sync?
+
+Agent Deck separates machine-local state from Vault-shared configuration so multiple computers (work, home desktop, laptop) and mobile devices sync cleanly:
+- **Machine-local isolation**: `projectFolders`, `delegate.<agent>.path/cwd`, terminal preferences, custom tracking sources, and runtime state (`autoLogState`, `workLog`, `jobs`, etc.) live exclusively in `~/.agent-deck/state.sqlite` (creating a one-time read-only backup in `~/.agent-deck/backups/` on first split). Only shared settings and path-independent project metadata (`ui.sidebarProjects.sharedByName`) stay in `data.json`, hot-reloaded in place on external sync updates without redundant writes.
+- **Conflict-free usage shards**: Each desktop writes only its own `usage-devices/<deviceId>.json` shard (while reading legacy `usage.json` read-only). Dashboard and mobile views merge shards deterministically and deduplicate identical session IDs across local logs and SSH remote tracking copies to prevent double-counting.
+- **Journal & transcript boundaries**: Raw AI client transcripts remain local to each machine (use built-in SSH remote tracking to aggregate across hosts). Automatic `DONE` marker cleanup only touches locally owned sessions so another device's grace window is preserved, and write-conflict rollbacks restore `autoLogSeen`.

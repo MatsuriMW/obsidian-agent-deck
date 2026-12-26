@@ -160,22 +160,62 @@ export function collectDeferredCleanupIds({ cfg, now = Date.now(), graceMs = DON
   return out;
 }
 
+/**
+ * Collect block/session IDs known to this machine so background cleanup never strips
+ * another device's newly-completed DONE markers before its grace window expires.
+ */
+export function collectOwnedCleanupIds({ cfg = null, usage = null, jobs = null } = {}) {
+  const out = new Set();
+  if (cfg && typeof cfg === "object") {
+    for (const daySt of Object.values(cfg.autoLogState || {})) {
+      if (!daySt || typeof daySt !== "object") continue;
+      for (const [sid, rec] of Object.entries(daySt)) {
+        if (sid) out.add(sid);
+        if (rec?.blockId) out.add(rec.blockId);
+      }
+    }
+    for (const id of Object.keys(cfg.doneCleanupAt || {})) if (id) out.add(id);
+    for (const bid of Object.keys(cfg.taskBindings || {})) if (bid) out.add(bid);
+  }
+  if (usage?.meta && typeof usage.meta.keys === "function") {
+    for (const sid of usage.meta.keys()) if (sid) out.add(sid);
+  }
+  if (jobs && typeof jobs === "object") {
+    for (const job of Object.values(jobs)) {
+      if (job?.sessionId) out.add(job.sessionId);
+      if (job?.blockId) out.add(job.blockId);
+    }
+  }
+  return out;
+}
+
 // Only generated identifiers in completed AI tasks are removed. Links and user
 // blocks remain usable; active nested tasks and fenced examples keep their IDs.
-export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses, { deferIds = null } = {}) {
+export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses, { deferIds = null, onlyOwnedIds = null } = {}) {
   const eol = detectEol(text);
   const lines = normalizeEol(text).split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
   const deferredParents = deferIds?.size ? new Set() : null;
+  const checkOwned = onlyOwnedIds instanceof Set;
+  const ownedParents = checkOwned ? new Set() : null;
+  const ownedShorts = checkOwned ? new Set([...onlyOwnedIds].map((id) => shortSessionId(id)).filter(Boolean)) : null;
+  const matchesOwnedBlockId = (id) => {
+    if (!id || !checkOwned) return false;
+    if (onlyOwnedIds.has(id)) return true;
+    const tail = String(id).split("-").pop();
+    return Boolean(tail && ownedShorts?.has(tail));
+  };
   const record = raw => RECORD_LINE_RE.test(raw) || /^\s*[-*+]\s+⏳\s/.test(raw);
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i)) continue;
     const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
     if (k && (k.body.startsWith("🤖") || isDeckBlockId(k.blockId) || trackedIds.has(k.blockId))) ai.add(i);
     if (deferredParents && k && deferIds.has(k.blockId)) deferredParents.add(i);
+    if (ownedParents && k && matchesOwnedBlockId(k.blockId)) ownedParents.add(i);
     const link = parseLink(lines[i]);
     if ((link || (record(lines[i]) && RECORD_PROVENANCE_TEST_RE.test(lines[i]))) && owners[i] >= 0) {
       ai.add(owners[i]);
       if (deferredParents && link && deferIds.has(link.sid)) deferredParents.add(owners[i]);
+      if (ownedParents && link && onlyOwnedIds.has(link.sid)) ownedParents.add(owners[i]);
     }
   }
   const stack = [];
@@ -186,6 +226,7 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds 
     if (k && (k.kw || ai.has(i)) && !record(lines[i])) stack.push(i);
     const parent = stack.at(-1);
     if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent], taskStatuses) || deferredParents?.has(parent)) continue;
+    if (ownedParents && !ownedParents.has(parent)) continue;
     if (i !== parent && !record(lines[i])) continue;
     const id = blockIdOf(lines[i]);
     if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) lines[i] = stripBlockId(lines[i]);
