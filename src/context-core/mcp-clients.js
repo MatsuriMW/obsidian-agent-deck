@@ -338,7 +338,6 @@ export function listMcpClients({
   configOverrides = null,
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
-  const p = platform === "win32" ? path.win32 : path.posix;
   const home = defaultHome(homeDir);
   const wantScript = mcpScript ? normPath(mcpScript, platform) : "";
   const wantVault = vaultPath ? normPath(vaultPath, platform) : "";
@@ -347,7 +346,7 @@ export function listMcpClients({
   return specs.map((spec) => {
     const detected = fs.existsSync(spec.configPath)
       || fs.existsSync(spec.detectPath)
-      || (Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p2) => fs.existsSync(p2)));
+      || (Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs.existsSync(p)));
     const cur = readClientEntry(spec);
     const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
     let status = "not-installed";
@@ -357,12 +356,12 @@ export function listMcpClients({
       const sameVault = !wantVault || normPath(parsed.vault, platform) === wantVault;
       const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = p.basename(cur.command || "").toLowerCase();
+      const baseCmd = path.basename(cur.command || "").toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!p.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!path.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + p.sep) || spec.configPath === home
+    const rawRel = spec.configPath.startsWith(home + path.sep) || spec.configPath === home
       ? `~${spec.configPath.slice(home.length)}`
       : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");

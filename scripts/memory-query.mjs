@@ -9383,13 +9383,12 @@ function listMcpClients({
   configOverrides = null
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
-  const p = platform === "win32" ? path14.win32 : path14.posix;
   const home = defaultHome(homeDir);
   const wantScript = mcpScript ? normPath2(mcpScript, platform) : "";
   const wantVault = vaultPath ? normPath2(vaultPath, platform) : "";
   const wantCfgDir = normClientCfgDir(configDir);
   return specs.map((spec) => {
-    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p2) => fs13.existsSync(p2));
+    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs13.existsSync(p));
     const cur = readClientEntry(spec);
     const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
     let status = "not-installed";
@@ -9399,12 +9398,12 @@ function listMcpClients({
       const sameVault = !wantVault || normPath2(parsed.vault, platform) === wantVault;
       const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = p.basename(cur.command || "").toLowerCase();
+      const baseCmd = path14.basename(cur.command || "").toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!p.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!path14.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + p.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const rawRel = spec.configPath.startsWith(home + path14.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
