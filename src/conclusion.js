@@ -5,8 +5,46 @@
 // 依赖严格单向：只引用 ./journal.js、./prompt-text.js、./llm.js，禁止反向引入。
 
 import * as J from "./journal.js";
+import { currentLanguage } from "./i18n.js";
 import { condenseUserPrompt } from "./core/prompt-text.js";
 import { runJournalModel } from "./llm.js";
+
+const CONCLUSION_STYLES_EN = {
+  balanced: {
+    codeRule: "state clearly what changed or was done (naming key objects, modules, or files) and its current verification status (passed / unverified / failed or blocked); avoid vague filler",
+    qaRule: "give the core answer or judgment directly, followed by 1–2 concise reasons; avoid meta-descriptions like 'analyzed the issue' or 'answered the question'",
+    mergeRule: "lead with the concrete outcome and target, then the current verification status or remaining blockers",
+  },
+  concise: {
+    codeRule: "use a dense phrase stating 'action & target; current status' with no filler or subject",
+    qaRule: "state the core conclusion and key reason in one dense sentence without preamble or examples",
+    mergeRule: "ultra-concise merge keeping only core outcome, final status, and blockers",
+  },
+  structured: {
+    codeRule: "strictly use semicolon-separated 'Change: …; Result: …; Remaining: … (omit third segment if none)' without hiding unverified or failed items",
+    qaRule: "strictly use semicolon-separated 'Conclusion: …; Basis: …'",
+    mergeRule: "summarize as 'Outcome: …; Status: …; Next: … (omit if none)'",
+  },
+  custom: {
+    codeRule: "extract code changes and verification status according to the user's custom template",
+    qaRule: "extract core judgment and rationale according to the user's custom template",
+    mergeRule: "condense the multi-round summary according to the user's custom instructions",
+  },
+};
+
+const DEFAULT_CUSTOM_CONCLUSION_PROMPT_EN = [
+  "Distill the following human-AI collaboration round into a high-density task conclusion ready for a work journal:",
+  '- Coding/action round (kind="code", max {{codeMax}} chars): name what object or module changed and its real status (passed / unverified / failed). Avoid vague filler like "made changes".',
+  '- Q&A/analysis round (kind="qa", max {{qaMax}} chars): state the core conclusion and key basis directly. Avoid meta-descriptions like "answered a question about...".',
+  "- Never fabricate unverified results; drop greetings and sign-offs.",
+  '- Output JSON only: {"task":"short task label (max 25 chars)","result":"conclusion","kind":"code|qa"}',
+  "",
+  "[Task]",
+  "{{task}}",
+  "",
+  "[AI Reply]",
+  "{{reply}}",
+].join("\n");
 
 export const CONCLUSION_STYLES = {
   balanced: {
@@ -118,50 +156,69 @@ function stripCustomPlaceholders(tpl) {
 
 /** 生成嵌入 AutoLog 批量 JSON 数组提示词里的 summary 字段规则。 */
 export function conclusionGuidanceForAutoLog(cfg = {}) {
+  const isEn = currentLanguage() === "en";
   const { style, codeMax, qaMax, extraPrompt, customTemplate } = resolveConclusionConfig(cfg);
-  const spec = CONCLUSION_STYLES[style];
-  const lines = [
-    `- summary：这一轮最后落在哪。kind=code 时不超过 ${codeMax} 个字，${spec.codeRule}；kind=qa 时不超过 ${qaMax} 个字，${spec.qaRule}。去掉口语铺垫，不编造未验证通过的结果；没有回复则填空字符串。`,
-  ];
+  const spec = isEn ? CONCLUSION_STYLES_EN[style] : CONCLUSION_STYLES[style];
+  const lines = isEn
+    ? [`- summary: where this round landed. For kind=code keep it <= ${codeMax} chars, ${spec.codeRule}; for kind=qa keep it <= ${qaMax} chars, ${spec.qaRule}. Drop filler and never fabricate unverified results; use "" if there is no reply.`]
+    : [`- summary：这一轮最后落在哪。kind=code 时不超过 ${codeMax} 个字，${spec.codeRule}；kind=qa 时不超过 ${qaMax} 个字，${spec.qaRule}。去掉口语铺垫，不编造未验证通过的结果；没有回复则填空字符串。`];
   if (style === "custom" && customTemplate) {
     const customInstr = stripCustomPlaceholders(customTemplate);
-    if (customInstr) lines.push(`- 补充要求（用户自定义）：${customInstr.slice(0, 600)}`);
+    if (customInstr) lines.push(isEn ? `- Extra user requirement: ${customInstr.slice(0, 600)}` : `- 补充要求（用户自定义）：${customInstr.slice(0, 600)}`);
   }
-  if (extraPrompt) lines.push(`- 补充要求（用户自定义）：${extraPrompt}`);
+  if (extraPrompt) lines.push(isEn ? `- Extra user requirement: ${extraPrompt}` : `- 补充要求（用户自定义）：${extraPrompt}`);
   return lines.join("\n");
 }
 
 /** 构建单轮结论润色提示词（支持预设风格与用户自定义完整模板）。 */
 export function buildTurnConclusionPrompt({ ask = "", reply = "", mode = "brief", cfg = {} } = {}) {
+  const isEn = currentLanguage() === "en";
   const conf = resolveConclusionConfig(cfg);
   const { style, codeMax, qaMax, extraPrompt, customTemplate } = conf;
   const taskSample = prepareTaskForSummary(ask, { head: 500, tail: 300 });
   const replySample = prepareReplyForSummary(reply, { head: 900, tail: 1300 });
 
   if (style === "custom") {
-    const template = customTemplate || DEFAULT_CUSTOM_CONCLUSION_PROMPT;
+    const template = customTemplate || (isEn ? DEFAULT_CUSTOM_CONCLUSION_PROMPT_EN : DEFAULT_CUSTOM_CONCLUSION_PROMPT);
     const hasReplySlot = /\{\{\s*reply\s*\}\}/.test(template);
     const hasTaskSlot = /\{\{\s*task\s*\}\}/.test(template);
     let rendered = template
-      .replace(/\{\{\s*task\s*\}\}/g, taskSample || "（无）")
-      .replace(/\{\{\s*reply\s*\}\}/g, replySample || "（无）")
+      .replace(/\{\{\s*task\s*\}\}/g, taskSample || (isEn ? "(none)" : "（无）"))
+      .replace(/\{\{\s*reply\s*\}\}/g, replySample || (isEn ? "(none)" : "（无）"))
       .replace(/\{\{\s*codeMax\s*\}\}/g, String(codeMax))
       .replace(/\{\{\s*qaMax\s*\}\}/g, String(qaMax))
       .replace(/\{\{\s*mode\s*\}\}/g, mode === "standard" ? "standard" : "brief");
-    if (extraPrompt) rendered += `\n\n补充要求：${extraPrompt}`;
+    if (extraPrompt) rendered += isEn ? `\n\nExtra requirement: ${extraPrompt}` : `\n\n补充要求：${extraPrompt}`;
     if (!hasReplySlot) {
       const blocks = [];
-      if (!hasTaskSlot && taskSample) blocks.push(`【任务】\n${taskSample}`);
-      blocks.push(`【AI 回复】\n${replySample}`);
+      if (!hasTaskSlot && taskSample) blocks.push(isEn ? `[Task]\n${taskSample}` : `【任务】\n${taskSample}`);
+      blocks.push(isEn ? `[AI Reply]\n${replySample}` : `【AI 回复】\n${replySample}`);
       rendered += `\n\n${blocks.join("\n\n")}`;
     }
     return rendered.trim();
   }
 
-  const spec = CONCLUSION_STYLES[style];
+  const spec = isEn ? CONCLUSION_STYLES_EN[style] : CONCLUSION_STYLES[style];
   const brief = mode !== "standard";
   const codeTarget = style === "concise" ? Math.min(codeMax, Math.max(20, Math.round(codeMax * 0.72))) : Math.max(20, Math.round(codeMax * 0.82));
   const qaTarget = style === "concise" ? Math.min(qaMax, Math.max(40, Math.round(qaMax * 0.55))) : Math.max(40, Math.round(qaMax * 0.8));
+  if (isEn) {
+    const commonBan = "Use only the text below. Do not call tools, read files, or mention workspace paths. Do not output vague meta-descriptions like 'analyzed...', 'answered...', 'made changes', or 'handled'. Name concrete targets, conclusions, and real status; never fabricate unverified results; drop greetings, sign-offs, and code blocks. Finish cleanly within the target length.";
+    const header = brief
+      ? `Distill this round's task and reply into JSON only: {"task":"short task label, max 30 chars","result":"conclusion","kind":"code|qa"}. `
+        + `Set kind="code" for code/command/file changes (result <= ${codeMax} chars, aim <= ${codeTarget}): ${spec.codeRule}. `
+        + `Set kind="qa" for explanations/Q&A/comparisons (result <= ${qaMax} chars, aim <= ${qaTarget}): ${spec.qaRule}. ${commonBan}`
+      : `Distill this AI reply into a single concise conclusion as JSON only: {"result":"conclusion","kind":"code|qa"}. `
+        + `kind="code" (result <= ${codeMax} chars, aim <= ${codeTarget}): ${spec.codeRule}. `
+        + `kind="qa" (result <= ${qaMax} chars, aim <= ${qaTarget}): ${spec.qaRule}. ${commonBan} No prefix, quotes, or code fences.`;
+    return [
+      header,
+      extraPrompt ? `Extra requirement: ${extraPrompt}` : "",
+      brief && taskSample ? `Task: ${taskSample}` : "",
+      "",
+      replySample,
+    ].join("\n");
+  }
   const commonBan = "仅根据下面提供的文本原文提炼，不要调用工具、不要尝试读取文件或提及工作区目录。严禁输出「分析了…」「解答了…」「完成了修改」「已处理」等空洞元描述，必须写出具体对象、结论与真实状态；不编造未验证的结论，去掉开场寒暄和结尾客套，不要代码块。务必在目标字数内完整收尾，绝不超字数被截断。";
   const header = brief
     ? `把本轮任务和回复分别浓缩成高信息密度的结果，只输出 JSON：{"task":"任务要点，最多 30 字","result":"结论要点","kind":"code|qa"}。`
@@ -183,13 +240,25 @@ export function buildTurnConclusionPrompt({ ask = "", reply = "", mode = "brief"
 
 /** 构建多轮累积合并总结提示词。 */
 export function buildMergeConclusionPrompt({ previous = "", rounds = [], cfg = {} } = {}) {
+  const isEn = currentLanguage() === "en";
   const { style, mergeMax, extraPrompt } = resolveConclusionConfig(cfg);
-  const spec = CONCLUSION_STYLES[style];
+  const spec = isEn ? CONCLUSION_STYLES_EN[style] : CONCLUSION_STYLES[style];
   const items = (Array.isArray(rounds) ? rounds : []).map((r) => {
     const content = prepareReplyForSummary(r.summary || r.said || "", { head: 300, tail: 500 });
-    return content ? `第 ${r.n} 轮：${content}` : "";
+    return content ? (isEn ? `Round ${r.n}: ${content}` : `第 ${r.n} 轮：${content}`) : "";
   }).filter(Boolean);
 
+  if (isEn) {
+    return [
+      "Merge the following work records for the same task into 1–2 complete English sentences suitable as a journal conclusion.",
+      "Every sentence must have a clear subject and predicate; avoid fragments like 'Done' or 'Fixed'.",
+      `${spec.mergeRule}; do not repeat user requests round by round, and never report unfinished or failed work as done.`,
+      `No prefix, quotes, or code blocks; max ${mergeMax} chars total. Output only the summary.`,
+      extraPrompt ? `Extra requirement: ${extraPrompt}` : "",
+      previous ? `Previous summary: ${previous}` : "",
+      ...items,
+    ].filter(Boolean).join("\n");
+  }
   return [
     "把同一任务以下工作记录合并成 1 到 2 句完整的中文句子，写进日记直接当结论用。",
     "每句都要有主语和谓语，读起来是一句完整的话；不要「已完成」「搞定了」这种没有主语的碎片。",

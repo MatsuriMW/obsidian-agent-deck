@@ -56,7 +56,7 @@ class CardTextPromptModal extends Modal {
  */
 export function triggerCardAiPrompt(plugin, task, mode = "grill-me") {
   if (!task) return false;
-  const suffix = mode === "articulate" ? ARTICULATE_SUFFIX : GRILL_ME_SUFFIX;
+  const suffix = t(mode === "articulate" ? ARTICULATE_SUFFIX : GRILL_ME_SUFFIX);
   const del = resolveKernelContext(plugin).delegation;
   if (task.session && typeof del?.canContinueSession === "function" && del.canContinueSession(task.session) && typeof del?.openFollowUp === "function") {
     del.openFollowUp(task.session, {

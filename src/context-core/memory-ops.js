@@ -2,6 +2,7 @@
 // Reuses memory-query-core, memory-store, and memory-graph as the single source of truth.
 
 import { loadPublishedEntries } from "./shared-memory.js";
+import { cx } from "./lang.js";
 import fs from "node:fs";
 import path from "node:path";
 import { writeAtomicSync } from "../infra/platform.js";
@@ -242,26 +243,32 @@ export function buildMemoryProfile(entries = [], {
   });
 }
 
-export function formatProfile(profile = {}, { projectName = "" } = {}) {
+export function formatProfile(profile = {}, { projectName = "", lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const statics = Array.isArray(profile.staticEntries) ? profile.staticEntries : [];
   const dynamics = Array.isArray(profile.dynamicEntries) ? profile.dynamicEntries : [];
-  const head = projectName ? `用户记忆画像（项目作用域：${projectName}）` : "用户记忆画像";
+  const head = projectName
+    ? t(`用户记忆画像（项目作用域：${projectName}）`, `User Memory Profile (project scope: ${projectName})`)
+    : t("用户记忆画像", "User Memory Profile");
   if (!statics.length && !dynamics.length) {
-    return `${head}\n（暂无已标记 always_inject 且已确认的常驻条目，且近 14 天暂无活跃记忆；可在记忆审阅或 frontmatter 添加 always_inject: true）`;
+    return `${head}\n${t("（暂无已标记 always_inject 且已确认的常驻条目，且近 14 天暂无活跃记忆；可在记忆审阅或 frontmatter 添加 always_inject: true）", "(No confirmed always_inject static entries and no active memories in the last 14 days; add always_inject: true in memory review or frontmatter.)")}`;
   }
   const rows = [head];
   if (statics.length) {
-    rows.push("", `常驻偏好与原则（Static · ${statics.length} 条）：`);
+    rows.push("", t(`常驻偏好与原则（Static · ${statics.length} 条）：`, `Static Preferences & Principles (${statics.length}):`));
     for (const e of statics) {
       const proj = e.project ? ` [${e.project}]` : "";
-      rows.push(`- [${e.type || e.kind}]${proj} ${e.text} (${e.id})`);
+      const kindLbl = isEn ? (e.kind || e.type) : (e.type || e.kind);
+      rows.push(`- [${kindLbl}]${proj} ${e.text} (${e.id})`);
     }
   }
   if (dynamics.length) {
-    rows.push("", `近期活跃上下文（Dynamic · 近 14 天 · ${dynamics.length} 条）：`);
+    rows.push("", t(`近期活跃上下文（Dynamic · 近 14 天 · ${dynamics.length} 条）：`, `Recent Active Context (last 14 days · ${dynamics.length}):`));
     for (const e of dynamics) {
       const proj = e.project ? ` [${e.project}]` : "";
-      rows.push(`- ${e.date || ""} [${e.type || e.kind}]${e.verified ? " ✓" : ""}${proj} ${e.text} (${e.id})`);
+      const kindLbl = isEn ? (e.kind || e.type) : (e.type || e.kind);
+      rows.push(`- ${e.date || ""} [${kindLbl}]${e.verified ? " ✓" : ""}${proj} ${e.text} (${e.id})`);
     }
   }
   return rows.join("\n");
@@ -714,7 +721,9 @@ export function withBudget(blocks, maxOutput = MAX_OUTPUT) {
   return out.join("\n");
 }
 
-export function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {}) {
+export function formatIndex(entries = [], { kind = "", project = "", limit = 30, lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const filtered = activeMemories(entries).filter((e) => {
@@ -740,27 +749,41 @@ export function formatIndex(entries = [], { kind = "", project = "", limit = 30 
     }
   }
   const head = [
-    `共 ${filtered.length} 条有效记忆（已确认 ${verified} 条）`,
-    `分布：项目经验 ${byKind.lesson} · 偏好 ${byKind.preference} · 事实 ${byKind.fact} · 待验证规律 ${byKind.pattern}`,
+    t(`共 ${filtered.length} 条有效记忆（已确认 ${verified} 条）`, `${filtered.length} active memories (${verified} verified)`),
+    t(
+      `分布：项目经验 ${byKind.lesson} · 偏好 ${byKind.preference} · 事实 ${byKind.fact} · 待验证规律 ${byKind.pattern}`,
+      `By kind: lesson ${byKind.lesson} · preference ${byKind.preference} · fact ${byKind.fact} · pattern ${byKind.pattern}`,
+    ),
   ];
   if (projects.size) {
-    head.push(`项目：${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join("、")}`);
+    head.push(t(
+      `项目：${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join("、")}`,
+      `Projects: ${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join(", ")}`,
+    ));
   }
   if (conceptCounts.size) {
-    head.push(`高频概念：${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`);
+    head.push(t(
+      `高频概念：${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`,
+      `Top concepts: ${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`,
+    ));
   }
   const sorted = [...filtered].sort((a, b) => (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || String(b.date).localeCompare(String(a.date)));
   const rows = sorted.slice(0, Math.max(1, limit)).map((e) => {
     const tLevel = e.trust || deriveTrustLevel(e);
-    const mark = isMemoryStale(e) ? "⚠ " : tLevel === "human-reviewed" ? "✓ " : tLevel === "machine-confirmed" ? "[机] " : tLevel === "ai-derived" ? "[AI] " : "";
+    const mark = isMemoryStale(e) ? "⚠ " : tLevel === "human-reviewed" ? "✓ " : tLevel === "machine-confirmed" ? (isEn ? "[M] " : "[机] ") : tLevel === "ai-derived" ? "[AI] " : "";
     const proj = e.project ? `[${e.project}] ` : "";
-    return `- ${e.date || "—"} [${e.type || e.kind}] ${mark}${proj}${e.text} (${e.name})`;
+    const kindLbl = isEn ? (e.kind || e.type) : (e.type || e.kind);
+    return `- ${e.date || "—"} [${kindLbl}] ${mark}${proj}${e.text} (${e.name})`;
   });
-  if (sorted.length > rows.length) rows.push(`（已省略 ${sorted.length - rows.length} 条，用 search 关键词或 --project/--kind 缩小范围）`);
+  if (sorted.length > rows.length) {
+    const more = sorted.length - rows.length;
+    rows.push(t(`（已省略 ${more} 条，用 search 关键词或 --project/--kind 缩小范围）`, `(${more} omitted; narrow with search query or --project/--kind)`));
+  }
   return withBudget([...head, "", ...rows]);
 }
 
-export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
+export function formatStats(entries = [], { vault = "", archivedCount = 0, lang = "zh" } = {}) {
+  const t = (zh, en) => cx(lang, zh, en);
   const byState = { 有效: 0, 已拒绝: 0, 已被替代: 0 };
   const byKind = { lesson: 0, preference: 0, fact: 0, pattern: 0 };
   const byProv = { user: 0, ai: 0, mixed: 0, other: 0 };
@@ -789,14 +812,26 @@ export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}
       else byProv.other++;
     }
   }
-  const archPart = archivedCount ? ` · 已归档 ${archivedCount} 条` : "";
-  const propPart = proposedCount ? `（含待审提案 ${proposedCount}）` : "";
+  const archPart = archivedCount ? t(` · 已归档 ${archivedCount} 条`, ` · archived ${archivedCount}`) : "";
+  const propPart = proposedCount ? t(`（含待审提案 ${proposedCount}）`, ` (${proposedCount} proposed)`) : "";
   return [
-    `记忆库统计：共 ${entries.length} 条`,
-    `状态：有效 ${byState.有效}${propPart} · 已拒绝 ${byState.已拒绝} · 已被替代 ${byState.已被替代}`,
-    `有效分类：项目经验 ${byKind.lesson} · 偏好 ${byKind.preference} · 事实 ${byKind.fact} · 待验证规律 ${byKind.pattern}`,
-    `来源分布：用户日志 ${byProv.user} · AI 提炼 ${byProv.ai} · 混合 ${byProv.mixed} · 导入/手动 ${byProv.other}`,
-    `质量：已确认 ${verified}/${byState.有效} · 过复核期 ${staleCount} 条 · 库内可补锚 ${unanchoredVault} 条 · 外部导入免补锚 ${externalImport} 条${archPart}`,
+    t(`记忆库统计：共 ${entries.length} 条`, `Memory stats: ${entries.length} total`),
+    t(
+      `状态：有效 ${byState.有效}${propPart} · 已拒绝 ${byState.已拒绝} · 已被替代 ${byState.已被替代}`,
+      `Status: active ${byState.有效}${propPart} · rejected ${byState.已拒绝} · superseded ${byState.已被替代}`,
+    ),
+    t(
+      `有效分类：项目经验 ${byKind.lesson} · 偏好 ${byKind.preference} · 事实 ${byKind.fact} · 待验证规律 ${byKind.pattern}`,
+      `Active kinds: lesson ${byKind.lesson} · preference ${byKind.preference} · fact ${byKind.fact} · pattern ${byKind.pattern}`,
+    ),
+    t(
+      `来源分布：用户日志 ${byProv.user} · AI 提炼 ${byProv.ai} · 混合 ${byProv.mixed} · 导入/手动 ${byProv.other}`,
+      `Provenance: user ${byProv.user} · ai ${byProv.ai} · mixed ${byProv.mixed} · import/manual ${byProv.other}`,
+    ),
+    t(
+      `质量：已确认 ${verified}/${byState.有效} · 过复核期 ${staleCount} 条 · 库内可补锚 ${unanchoredVault} 条 · 外部导入免补锚 ${externalImport} 条${archPart}`,
+      `Quality: verified ${verified}/${byState.有效} · stale ${staleCount} · unanchored ${unanchoredVault} · external ${externalImport}${archPart}`,
+    ),
   ].join("\n");
 }
 

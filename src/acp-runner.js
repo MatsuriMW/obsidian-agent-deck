@@ -11,7 +11,7 @@ import {
   resolveExecutableWithFallback,
 } from "./agent-binaries.js";
 import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function resolveDshModel(id) {
@@ -431,7 +431,12 @@ export class AcpRunner extends BaseRunner {
     const customEnv = cap.acpEnvRaw ? parseCustomAcpEnv(cap.acpEnvRaw) : {};
     this.job.command = redactSecrets([bin, ...spawnArgs].join(" "));
     this.trace?.recordFrame("acp.spawn", `${path.basename(bin)} ${spawnArgs.join(" ")}`);
-    const child = spawnCli(bin, spawnArgs, { cwd, env: cleanEnv(customEnv), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const acpEnv = cleanEnv(customEnv);
+    if (!acpEnv.AGENT_DECK_LANG) {
+      const lang = currentLanguage();
+      if (lang) acpEnv.AGENT_DECK_LANG = lang;
+    }
+    const child = spawnCli(bin, spawnArgs, { cwd, env: acpEnv, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     child.stdin?.on?.("error", () => {});
     this.child = child;
     this.job.state = "running";

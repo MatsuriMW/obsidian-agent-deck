@@ -16,6 +16,7 @@ import * as J from "./journal.js";
 import { MEMORY_BOARD_TYPE } from "./ui/memory/memory-board.js";
 import { PROJECT_TASK_BOARD_TYPE } from "./ui/project-board/project-task-board.js";
 import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate, preloadActiveLocale } from "./i18n.js";
+import { syncResolvedUiLanguage } from "./plugin-persistence.js";
 import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./core/update-check.js";
 import { REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, starterPath, applyShowcaseDefaults, applyStarterDefaults, buildShowcaseMarkdown, buildStarterGuideMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
@@ -212,6 +213,7 @@ export function reloadLocales(plugin) {
   }
   const list = registerCustomLocales([...byId.values()]);
   setLanguage(resolveKernelContext(plugin).host.settings?.uiLanguage || "auto");
+  syncResolvedUiLanguage(plugin, currentLanguage());
   return list;
 }
 

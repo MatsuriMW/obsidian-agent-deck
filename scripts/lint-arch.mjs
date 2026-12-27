@@ -2054,6 +2054,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkFeatureMap(root));
   errors.push(...checkLockfileIntegrity(root));
   errors.push(...checkMemoryIdSingleSource(filesByRel));
+  errors.push(...checkNoModuleLevelI18n(filesByRel));
   errors.push(...runDesignLint(root).errors);
 
   const [
@@ -2127,6 +2128,48 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     errors,
     warnings,
   };
+}
+
+export function checkNoModuleLevelI18n(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    const norm = rel.replace(/\\/g, "/");
+    if (norm === "i18n.js" || norm.startsWith("locales/") || norm.startsWith("context-core/")) continue;
+    if (!/\b(?:t|tr)\s*\(/.test(code)) continue;
+    const ast = parseModuleAst(code);
+    const hasI18nImport = ast.body.some((stmt) =>
+      stmt.type === "ImportDeclaration"
+      && typeof stmt.source?.value === "string"
+      && /(?:^|\/)i18n\.js$/.test(stmt.source.value)
+      && (stmt.specifiers || []).some((sp) => sp.type === "ImportSpecifier" && sp.imported?.name === "t")
+    );
+    if (!hasI18nImport) continue;
+    const localNames = new Set();
+    for (const stmt of ast.body) {
+      if (stmt.type !== "ImportDeclaration" || !/(?:^|\/)i18n\.js$/.test(String(stmt.source?.value || ""))) continue;
+      for (const sp of stmt.specifiers || []) {
+        if (sp.type === "ImportSpecifier" && sp.imported?.name === "t" && sp.local?.name) localNames.add(sp.local.name);
+      }
+    }
+    const walkTop = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const item of node) walkTop(item);
+        return;
+      }
+      if (typeof node.type !== "string") return;
+      if (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") return;
+      if (node.type === "CallExpression" && node.callee?.type === "Identifier" && localNames.has(node.callee.name)) {
+        errors.push(`Module-level i18n call in src/${norm}:L${node.loc?.start?.line || 0}: ${node.callee.name}() runs before setLanguage(); store raw key and translate lazily inside a function`);
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (k === "type" || k === "start" || k === "end" || k === "loc" || k === "range") continue;
+        if (v && typeof v === "object") walkTop(v);
+      }
+    };
+    walkTop(ast);
+  }
+  return errors;
 }
 
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));

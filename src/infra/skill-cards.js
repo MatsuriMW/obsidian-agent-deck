@@ -76,18 +76,31 @@ export function splitCard(raw) {
   return m ? { fm: m[2].replace(/\r?\n$/, ""), body: m[3], head: m[1] } : { fm: "", body: text, head: "" };
 }
 
-export function skillCardMarkdown(skill, at = new Date().toISOString().slice(0, 10)) {
-  const body = [
-    `# ${skill.name}`,
-    "",
-    skill.description || "（SKILL.md 里没有描述）",
-    "",
-    "## 怎么用",
-    "",
-    "- 委派时：在派发草稿 frontmatter 写 `skill: \"[[技能/" + skill.name + "]]\"`，或直接在任务行里写这个双链。",
-    "- 卡片正文随委派发送。支持本机文件的 Agent 可继续读取上面的 SKILL.md。",
-    "",
-  ].join("\n");
+export function skillCardMarkdown(skill, at = new Date().toISOString().slice(0, 10), { lang = "zh" } = {}) {
+  const isEn = String(lang || "").trim().toLowerCase().startsWith("en");
+  const body = isEn
+    ? [
+      `# ${skill.name}`,
+      "",
+      skill.description || "(No description in SKILL.md)",
+      "",
+      "## How to use",
+      "",
+      "- During delegation: add `skill: \"[[技能/" + skill.name + "]]\"` to the dispatch draft frontmatter, or reference the wikilink directly on the task line.",
+      "- The card body is sent with the delegation. Agents with local file access can also read the SKILL.md file above.",
+      "",
+    ].join("\n")
+    : [
+      `# ${skill.name}`,
+      "",
+      skill.description || "（SKILL.md 里没有描述）",
+      "",
+      "## 怎么用",
+      "",
+      "- 委派时：在派发草稿 frontmatter 写 `skill: \"[[技能/" + skill.name + "]]\"`，或直接在任务行里写这个双链。",
+      "- 卡片正文随委派发送。支持本机文件的 Agent 可继续读取上面的 SKILL.md。",
+      "",
+    ].join("\n");
   return [
     "---",
     "type: 技能",

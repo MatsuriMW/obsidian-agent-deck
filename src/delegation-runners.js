@@ -5,7 +5,17 @@ import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } 
 import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { redactSecrets, spawnCli, execCli } from "./security.js";
 import { scrubConflictingAuthEnv } from "./cli-env.js";
+import { currentLanguage } from "./i18n.js";
 import { sameFolder } from "./project-folders.js";
+
+function runnerEnv() {
+  const env = cleanEnv();
+  if (!env.AGENT_DECK_LANG) {
+    const lang = currentLanguage();
+    if (lang) env.AGENT_DECK_LANG = lang;
+  }
+  return env;
+}
 import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
 import {
   expandedPathEntries,
@@ -150,7 +160,7 @@ export class ClaudeRunner extends BaseRunner {
       const args = ["--bg", ...common, "--", prompt];
       this.job.command = redactSecrets(`${bin} ${args.slice(0, -2).join(" ")} …`);
       this.trace?.recordFrame("claude.bg_spawn", `${path.basename(bin)} --bg`);
-      const res = await captureCliProcess(bin, args, { cwd, env: scrubConflictingAuthEnv("claude", cleanEnv()), timeout: 30000, maxStdout: 20000, maxStderr: 10000 });
+      const res = await captureCliProcess(bin, args, { cwd, env: scrubConflictingAuthEnv("claude", runnerEnv()), timeout: 30000, maxStdout: 20000, maxStderr: 10000 });
       if (res.ok) {
         const m = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(res.out || "");
         if (m) {
@@ -180,7 +190,7 @@ export class ClaudeRunner extends BaseRunner {
       : ["-p", ...sessionArgs, ...common, "--", rawPrompt];
     this.job.command = redactSecrets(`${bin} ${(useStdin ? args2 : args2.slice(0, -2)).join(" ")} …`);
     this.trace?.recordFrame("claude.headless_spawn", `${path.basename(bin)} -p${isFollowUp ? " --resume" : ""}`);
-    const child = spawnCli(bin, args2, { cwd, env: scrubConflictingAuthEnv("claude", cleanEnv()), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
+    const child = spawnCli(bin, args2, { cwd, env: scrubConflictingAuthEnv("claude", runnerEnv()), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
     if (useStdin && child.stdin) {
       child.stdin.on("error", () => {});
       try { child.stdin.write(rawPrompt); child.stdin.end(); } catch { /* closed */ }
@@ -223,7 +233,7 @@ export class ClaudeRunner extends BaseRunner {
   async watchAgents() {
     if (this.finished) return;
     const bin = findClaudeBinary(this.d.settings.delegate.claude.path || "");
-    const res = await captureCliProcess(bin, ["agents", "--json"], { cwd: this.d.vaultPath, env: scrubConflictingAuthEnv("claude", cleanEnv()), timeout: 10000 });
+    const res = await captureCliProcess(bin, ["agents", "--json"], { cwd: this.d.vaultPath, env: scrubConflictingAuthEnv("claude", runnerEnv()), timeout: 10000 });
     let found = false;
     if (res.ok) {
       try {
@@ -263,7 +273,7 @@ export class ClaudeRunner extends BaseRunner {
     if (reason !== "cancel") return;
     if (this.short) {
       const bin = findClaudeBinary(this.d.settings.delegate.claude.path || "");
-      execCli(bin, ["stop", this.short], { env: scrubConflictingAuthEnv("claude", cleanEnv()), timeout: 5000 }).catch(() => {});
+      execCli(bin, ["stop", this.short], { env: scrubConflictingAuthEnv("claude", runnerEnv()), timeout: 5000 }).catch(() => {});
     }
     this._killChild();
   }
@@ -300,7 +310,7 @@ export class QoderRunner extends CliProcessRunner {
     args.push("--", opts.prompt);
     this.job.command = redactSecrets([bin, ...args.slice(0, -1), "<prompt>"].join(" "));
     this.trace?.recordFrame("qoder.spawn", path.basename(bin));
-    const child = spawnCli(bin, args, { cwd, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnCli(bin, args, { cwd, env: runnerEnv(), stdio: ["ignore", "pipe", "pipe"] });
     this.child = child;
     this.job.state = "running";
     this.job.startedAt = Date.now();
@@ -376,7 +386,7 @@ export class T3CodeRunner extends CliProcessRunner {
 
   _runOnce(bin, args, cwd, prompt) {
     return new Promise((resolve) => {
-      const child = spawnCli(bin, args, { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawnCli(bin, args, { cwd, env: runnerEnv(), stdio: ["pipe", "pipe", "pipe"] });
       this.child = child;
       let out = "";
       const getErr = this._attachStderr(child);
@@ -431,7 +441,7 @@ export class T3CodeRunner extends CliProcessRunner {
     const combinedFirst = `${res.err}\n${res.out}`.trim();
     if (!isFollowUp && !res.spawnError && res.code !== 0 && /no project|project.*not found|not a project/i.test(combinedFirst)) {
       this.trace?.recordFrame("t3code.project_add", cwd);
-      const addRes = await captureCliProcess(bin, ["project", "add", cwd], { cwd, env: cleanEnv(), timeout: 10000 });
+      const addRes = await captureCliProcess(bin, ["project", "add", cwd], { cwd, env: runnerEnv(), timeout: 10000 });
       if (addRes.ok && !this.finished) {
         res = await this._runOnce(bin, args, cwd, opts.prompt);
         if (this.finished) return true;
@@ -556,7 +566,7 @@ export class AntigravityRunner extends CliProcessRunner {
         : [bin, ...args.slice(0, -1), "--print=<prompt>"].join(" "),
     );
     this.trace?.recordFrame("agy.spawn", path.basename(bin));
-    const child = spawnCli(bin, args, { cwd, env: cleanEnv(), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
+    const child = spawnCli(bin, args, { cwd, env: runnerEnv(), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
     if (useStdin && child.stdin) {
       child.stdin.on("error", () => {});
       try {

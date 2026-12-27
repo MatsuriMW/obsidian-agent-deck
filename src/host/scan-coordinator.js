@@ -616,7 +616,12 @@ export function notifySpiral(plugin) {
 
 export function allModels(plugin, custom) {
   const dynamic = Object.values(resolveKernelContext(plugin).host.settings.delegate || {}).flatMap((cfg) => (Array.isArray(cfg?.availableModels) ? cfg.availableModels : []));
-  const list = [...MODEL_CATALOG, ...dynamic, ...(custom || resolveKernelContext(plugin).host.settings.models.custom || [])];
+  const catalog = MODEL_CATALOG.map((m) => ({
+    ...m,
+    name: m.name ? t(m.name) : m.name,
+    note: m.note ? t(m.note) : m.note,
+  }));
+  const list = [...catalog, ...dynamic, ...(custom || resolveKernelContext(plugin).host.settings.models.custom || [])];
   const seen = new Set();
   const out = [];
   for (const m of list) if (m && m.id && !seen.has(m.id)) { seen.add(m.id); out.push(m); }

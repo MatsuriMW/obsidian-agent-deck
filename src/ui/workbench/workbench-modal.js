@@ -3,7 +3,7 @@
 import fs from "fs";
 import { Modal, Notice } from "obsidian";
 import { AGENTS, journalPath, truncate } from "../../constants.js";
-import { t } from "../../i18n.js";
+import { currentLanguage, t } from "../../i18n.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { blockAt, blockTitle } from "../../delegation-payload.js";
 import { ancestorLines } from "../../core/outline.js";
@@ -601,7 +601,12 @@ export class ProjectWorkbenchModal extends Modal {
         const gPath = resolveKernelContext(this.plugin).memory.dreaming?.projectGlossary?.(this.projectName)?.path || defaultProjectGlossaryPath(this.projectName);
         if (!gPath) return;
         try {
-          if (!this.app.vault.getAbstractFileByPath(gPath)) await p.writeVaultFile(gPath, "# 项目术语表\n\n<!-- 每个二级标题是一条术语，可写「别名」「定义」「来源」三个列表项。 -->\n");
+          if (!this.app.vault.getAbstractFileByPath(gPath)) {
+            const tpl = currentLanguage() === "en"
+              ? "# Project Glossary\n\n<!-- Each H2 heading is one term; optional bullets: Aliases, Definition, Source. -->\n"
+              : "# 项目术语表\n\n<!-- 每个二级标题是一条术语，可写「别名」「定义」「来源」三个列表项。 -->\n";
+            await p.writeVaultFile(gPath, tpl);
+          }
           await this.app.workspace.openLinkText(gPath.replace(/\.md$/i, ""), "", false);
         } catch (error) {
           new Notice(t("无法打开项目术语表：{error}", { error: error.message }));

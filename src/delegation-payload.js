@@ -278,7 +278,7 @@ export async function buildMemoryToolHint(delegator, { projectName = "", repoRul
     if (!delegator.vaultPath || !fs.existsSync(script)) return "";
     const { dir, entries } = loadMemories(delegator.vaultPath, { configDir });
     if (!fs.existsSync(dir) && !hasEntryMap) return "";
-    const head = `${t("需要更多背景时：")}node "${script}" search "关键词"`;
+    const head = `${t("需要更多背景时：")}node "${script}" search "${t("关键词")}"`;
     const { visible, topConcepts } = summarizeMemoryIndex(entries);
     const count = visible.length;
     const topics = topConcepts.slice(0, 6).map(([name]) => name);
@@ -401,7 +401,7 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
     const pre = [memoryHint, notePathsBlock]
       .filter((s) => s && !resolved.prompt.includes(s === notePathsBlock ? notesHead : s));
     if (pre.length) resolved.prompt = `${pre.join("\n\n")}\n\n${resolved.prompt}`;
-    if (handoffSection && !resolved.prompt.includes("任务交接上下文")) {
+    if (handoffSection && !resolved.prompt.includes("任务交接上下文") && !resolved.prompt.includes("Task Handoff Context")) {
       resolved.prompt = `${resolved.prompt}\n\n${handoffSection}`;
     }
     if (replyText && !resolved.prompt.includes(replyText)) resolved.prompt = `${resolved.prompt}\n\n${replyText}`;

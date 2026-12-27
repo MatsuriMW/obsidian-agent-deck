@@ -2,6 +2,7 @@
 // Pure Node module: zero Obsidian / Electron / i18n / `vault-ops.js` coupling (uses callback injection).
 // Single source of truth for scope resolution, L2+L3 context packing, budget enforcement, and zero-hit recovery.
 
+import { cx, resolveContextLang } from "./lang.js";
 import fs from "node:fs";
 import { normalizeLinkName } from "../memory-graph.js";
 import { isPathContainedIn, readPluginConfig, realPathSafe } from "./config.js";
@@ -147,6 +148,7 @@ function collectTopConcepts(entries = [], limit = 10) {
  *   hitStats?: any,
  *   findVaultNotes?: ((query: string, k: number) => any) | null,
  *   toolsMode?: string,
+ *   lang?: string,
  *   nowMs?: number,
  * }} opts
  */
@@ -159,6 +161,7 @@ export function buildZeroHitRecovery({
   hitStats = null,
   findVaultNotes = null,
   toolsMode = "all",
+  lang = "zh",
   nowMs = Date.now(),
 }) {
   const relaxedCounts = {};
@@ -208,50 +211,70 @@ export function buildZeroHitRecovery({
     } catch { /* vault fallback is best-effort */ }
   }
 
-  const lines = [`没有匹配「${query}」的记忆（当前筛选池 ${pool.length} 条）。`];
+  const t = (zh, en) => cx(lang, zh, en);
+  const lines = [t(
+    `没有匹配「${query}」的记忆（当前筛选池 ${pool.length} 条）。`,
+    `No memories matched "${query}" (${pool.length} in current filter pool).`,
+  )];
   const relaxLabels = {
-    dropProject: "去掉 project 过滤",
-    dropKind: "去掉 kind 过滤",
-    dropDomain: "去掉 domain 过滤",
-    dropTrust: "放宽 trust/verified_only",
-    includeStale: "包含过复核期 (include_stale: true)",
-    includeInactive: "包含历史已替代/归档 (include_inactive: true)",
-    includeProposed: "包含待审提案 (include_proposed: true)",
+    dropProject: t("去掉 project 过滤", "drop project filter"),
+    dropKind: t("去掉 kind 过滤", "drop kind filter"),
+    dropDomain: t("去掉 domain 过滤", "drop domain filter"),
+    dropTrust: t("放宽 trust/verified_only", "relax trust/verified_only"),
+    includeStale: t("包含过复核期 (include_stale: true)", "include stale entries (include_stale: true)"),
+    includeInactive: t("包含历史已替代/归档 (include_inactive: true)", "include superseded/archived entries (include_inactive: true)"),
+    includeProposed: t("包含待审提案 (include_proposed: true)", "include proposed entries (include_proposed: true)"),
   };
   const helpfulRelax = Object.entries(relaxedCounts).filter(([, n]) => n > 0);
   if (helpfulRelax.length) {
-    lines.push("可放宽条件召回：");
-    for (const [key, n] of helpfulRelax) lines.push(`- ${relaxLabels[key] || key} → ${n} 条`);
+    lines.push(t("可放宽条件召回：", "Relax filters to recover:"));
+    for (const [key, n] of helpfulRelax) lines.push(t(`- ${relaxLabels[key] || key} → ${n} 条`, `- ${relaxLabels[key] || key} → ${n}`));
   }
   if (topConcepts.length) {
-    lines.push(`高频概念：${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`);
+    lines.push(t(
+      `高频概念：${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`,
+      `Top concepts: ${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`,
+    ));
   }
   if (vaultHints.length) {
-    lines.push(`全库笔记线索（可改用 vault_read）：${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("、")}`);
+    lines.push(t(
+      `全库笔记线索（可改用 vault_read）：${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("、")}`,
+      `Related vault notes (try vault_read): ${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join(", ")}`,
+    ));
   } else if (toolsMode !== "memory-only") {
-    lines.push("提示：可尝试改写关键词、查 `context_brief(mode=\"index\")`，或用 `vault_find` 搜手写笔记原文。");
+    lines.push(t(
+      "提示：可尝试改写关键词、查 `context_brief(mode=\"index\")`，或用 `vault_find` 搜手写笔记原文。",
+      "Tip: try different keywords, call `context_brief(mode=\"index\")`, or search user notes with `vault_find`.",
+    ));
   } else {
-    lines.push("提示：可尝试改写关键词或调用 `context_brief(mode=\"index\")` 查看全部主题。");
+    lines.push(t(
+      "提示：可尝试改写关键词或调用 `context_brief(mode=\"index\")` 查看全部主题。",
+      "Tip: try different keywords or call `context_brief(mode=\"index\")` to browse all topics.",
+    ));
   }
 
   return { text: lines.join("\n"), relaxedCounts, topConcepts, vaultHints };
 }
 
-function compactBullet(entry, { why = [] } = {}) {
+function compactBullet(entry, { why = [], lang = "zh" } = {}) {
+  const isEn = lang === "en";
   const proj = entry.project ? ` [${entry.project}]` : "";
-  const badge = entry.verified ? "（已确认）" : "";
+  const badge = entry.verified ? (isEn ? " (verified)" : "（已确认）") : "";
   const src = (entry.sources || []).map(sourceLink).find(Boolean);
-  const srcHint = src ? ` · 来源：${src}` : "";
-  const whyHint = why.length ? `（命中：${why.slice(0, 3).join("、")}）` : "";
-  return `- ${entry.type || entry.kind}${badge}${proj}：${entry.text}${whyHint}${srcHint} (${entry.id})`;
+  const srcHint = src ? (isEn ? ` · source: ${src}` : ` · 来源：${src}`) : "";
+  const whyHint = why.length ? (isEn ? ` (matched: ${why.slice(0, 3).join(", ")})` : `（命中：${why.slice(0, 3).join("、")}）`) : "";
+  const kindLbl = isEn ? (entry.kind || entry.type) : (entry.type || entry.kind);
+  return isEn
+    ? `- ${kindLbl}${badge}${proj}: ${entry.text}${whyHint}${srcHint} (${entry.id})`
+    : `- ${kindLbl}${badge}${proj}：${entry.text}${whyHint}${srcHint} (${entry.id})`;
 }
 
 /**
  * Resolve L2 task checkpoint state (exact task_id match or matching cwd).
  * @param {string} vault
- * @param {{ taskRef?: string, cwd?: string, configDir?: string }} [opts]
+ * @param {{ taskRef?: string, cwd?: string, configDir?: string, lang?: string }} [opts]
  */
-function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } = {}) {
+function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "", lang = "zh" } = {}) {
   let proposals = [];
   if (taskRef) {
     proposals = listHandoffProposals(vault, { taskRef, configDir });
@@ -277,17 +300,22 @@ function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } =
   const gitState = effectiveCwd && !isPathContainedIn(realVault, realPathSafe(effectiveCwd), { caseInsensitive: process.platform === "win32" })
     ? inspectGitWorktree(effectiveCwd)
     : null;
-  const header = `当前任务检查点：\`${latest.taskId || latest.taskRef}\`（revision=${latest.revision} · status=${latest.status} · ${latest.relPath}）`;
+  const header = cx(
+    lang,
+    `当前任务检查点：\`${latest.taskId || latest.taskRef}\`（revision=${latest.revision} · status=${latest.status} · ${latest.relPath}）`,
+    `Current task checkpoint: \`${latest.taskId || latest.taskRef}\` (revision=${latest.revision} · status=${latest.status} · ${latest.relPath})`,
+  );
   const body = formatHandoffSection(parsed, {
     verified,
     prevAgent: latest.agent || "",
     prevCwd: effectiveCwd,
     gitState,
+    lang,
   });
   return { text: [header, body].filter(Boolean).join("\n"), checkpoint: latest, gitState };
 }
 
-function packSectionsWithBudget(sections, budgetChars) {
+function packSectionsWithBudget(sections, budgetChars, lang = "zh") {
   const out = [];
   let used = 0;
   let truncated = false;
@@ -304,7 +332,7 @@ function packSectionsWithBudget(sections, budgetChars) {
     truncated = true;
     const remaining = budgetChars - used - (out.length ? 2 : 0) - 42;
     if (remaining >= 120) {
-      out.push(sec.slice(0, remaining).trimEnd() + "\n…（已按 budget_chars 截断）");
+      out.push(sec.slice(0, remaining).trimEnd() + cx(lang, "\n…（已按 budget_chars 截断）", "\n…(truncated by budget_chars)"));
       used = budgetChars;
       omittedCount += sections.length - i - 1;
     } else {
@@ -348,6 +376,7 @@ function packSectionsWithBudget(sections, budgetChars) {
  *   aliasMapLoader?: (() => any) | null,
  *   findVaultNotes?: ((query: string, k: number) => any) | null,
  *   toolsMode?: string,
+ *   lang?: string,
  *   hitStats?: Record<string, any> | null,
  *   nowMs?: number,
  * }} [opts]
@@ -358,6 +387,9 @@ export function assembleContextBrief(vault, opts = {}) {
   const budgetChars = clampBudgetChars(opts.budgetChars, DEFAULT_BRIEF_BUDGET);
   const nowMs = opts.nowMs || Date.now();
   const configDir = opts.configDir || "";
+  const cfgForLang = vault && fs.existsSync(vault) ? readPluginConfig(vault, { configDir }) : null;
+  const lang = resolveContextLang({ lang: opts.lang || "", config: cfgForLang, env: process.env });
+  const t = (zh, en) => cx(lang, zh, en);
   const scopeInfo = resolveContextScope(vault, {
     cwd: opts.cwd || "",
     project: opts.project || "",
@@ -438,9 +470,9 @@ export function assembleContextBrief(vault, opts = {}) {
     const glossary = loadProjectGlossary(vault, project, { configDir });
     const rawText = opts.history
       ? formatGlossaryHistory(glossary, entries, opts.query || "")
-      : formatProjectGlossary(glossary, matchGlossary(glossary, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30 });
-    const text = rawText || "这个项目没有匹配的可读术语。";
-    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + "\n…（已按 budget_chars 截断）" : text;
+      : formatProjectGlossary(glossary, matchGlossary(glossary, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30, lang });
+    const text = rawText || t("这个项目没有匹配的可读术语。", "No matching readable glossary terms for this project.");
+    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + t("\n…（已按 budget_chars 截断）", "\n…(truncated by budget_chars)") : text;
     return {
       ok: true,
       scope: scopeInfo,
@@ -460,8 +492,9 @@ export function assembleContextBrief(vault, opts = {}) {
       kind: opts.kind || "",
       project: scopeInfo.projectName,
       limit: Number(opts.limit) || 30,
+      lang,
     });
-    const statText = formatStats(entries, { vault, archivedCount });
+    const statText = formatStats(entries, { vault, archivedCount, lang });
     const combined = withBudget([idxText, "", statText], budgetChars);
     return {
       ok: true,
@@ -490,7 +523,7 @@ export function assembleContextBrief(vault, opts = {}) {
       return {
         ok: true,
         scope: scopeInfo,
-        text: "记忆库当前没有符合条件的条目。",
+        text: t("记忆库当前没有符合条件的条目。", "No matching entries in memory."),
         truncated: false,
         omittedCount: 0,
         hitIds: [],
@@ -526,7 +559,7 @@ export function assembleContextBrief(vault, opts = {}) {
   const orderedBlocks = [];
 
   if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
-    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
+    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir, lang });
     if (taskState.text) {
       sections.handoff = taskState.text;
       orderedBlocks.push(taskState.text);
@@ -544,7 +577,7 @@ export function assembleContextBrief(vault, opts = {}) {
     nowMs,
   });
   if (profile.staticEntries.length || profile.dynamicEntries.length) {
-    const profText = formatProfile(profile, { projectName: scopeInfo.projectName });
+    const profText = formatProfile(profile, { projectName: scopeInfo.projectName, lang });
     sections.profile = profText;
     orderedBlocks.push(profText);
     for (const id of [...profile.staticIds, ...profile.dynamicIds]) {
@@ -555,7 +588,7 @@ export function assembleContextBrief(vault, opts = {}) {
   const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   if (glossary?.entries?.length) {
     const matched = matchGlossary(glossary, opts.query || "");
-    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6 });
+    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6, lang });
     if (gText) {
       sections.glossary = gText;
       orderedBlocks.push(gText);
@@ -587,7 +620,10 @@ export function assembleContextBrief(vault, opts = {}) {
     });
     if (hits.length) {
       queryResultCount = hits.length;
-      const mLines = [`相关长期记忆（${hits.length} 条）：`, ...hits.map((h) => compactBullet(h.entry, { why: h.why }))];
+      const mLines = [
+        t(`相关长期记忆（${hits.length} 条）：`, `Relevant memories (${hits.length}):`),
+        ...hits.map((h) => compactBullet(h.entry, { why: h.why, lang })),
+      ];
       sections.memories = mLines.join("\n");
       orderedBlocks.push(sections.memories);
       for (const h of hits) {
@@ -616,6 +652,7 @@ export function assembleContextBrief(vault, opts = {}) {
         hitStats: mergedHitStats,
         findVaultNotes: opts.findVaultNotes || null,
         toolsMode: opts.toolsMode || "all",
+        lang,
         nowMs,
       });
       sections.memories = recovery.text;
@@ -627,15 +664,21 @@ export function assembleContextBrief(vault, opts = {}) {
   const staleCount = active.filter((e) => isMemoryStale(e, nowMs)).length;
   const topConcepts = collectTopConcepts(active, 10);
   const mapLines = [
-    `记忆地图：共 ${active.length} 条有效记忆（已人工确认 ${verifiedCount} 条${staleCount ? `，过复核期 ${staleCount} 条` : ""}）${scopeInfo.projectName ? ` · 当前项目：${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` · 领域：${scopeInfo.domainName}` : ""}`,
+    t(
+      `记忆地图：共 ${active.length} 条有效记忆（已人工确认 ${verifiedCount} 条${staleCount ? `，过复核期 ${staleCount} 条` : ""}）${scopeInfo.projectName ? ` · 当前项目：${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` · 领域：${scopeInfo.domainName}` : ""}`,
+      `Memory map: ${active.length} active (${verifiedCount} verified${staleCount ? `, ${staleCount} stale` : ""})${scopeInfo.projectName ? ` · project: ${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` · domain: ${scopeInfo.domainName}` : ""}`,
+    ),
   ];
   if (topConcepts.length) {
-    mapLines.push(`可查主题：${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`);
+    mapLines.push(t(
+      `可查主题：${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`,
+      `Topics: ${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" · ")}`,
+    ));
   }
   sections.topicMap = mapLines.join("\n");
   orderedBlocks.push(sections.topicMap);
 
-  const packed = packSectionsWithBudget(orderedBlocks, budgetChars);
+  const packed = packSectionsWithBudget(orderedBlocks, budgetChars, lang);
   return {
     ok: true,
     scope: scopeInfo,

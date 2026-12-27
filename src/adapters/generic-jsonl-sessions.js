@@ -8,7 +8,7 @@ import { decompress } from "fzstd";
 import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../infra/platform.js";
 import { querySqliteRows } from "../infra/sqlite.js";
 import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
-import { t } from "../i18n.js";
+import { currentLanguage, t } from "../i18n.js";
 import {
   defaultCustomTrackingDir,
   normalizeCustomTrackingId,
@@ -534,6 +534,7 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
 }
 
 export function buildCustomTrackingPrompt(entry = {}, { homeDir = "" } = {}) {
+  const isEn = currentLanguage() === "en";
   const id = String(entry.id || "corp-agent").trim() || "corp-agent";
   const name = String(entry.name || id).trim() || id;
   const format = String(entry.format || "generic-jsonl").trim() || "generic-jsonl";
@@ -541,6 +542,22 @@ export function buildCustomTrackingPrompt(entry = {}, { homeDir = "" } = {}) {
     || defaultCustomTrackingDir(id, { homeDir });
 
   if (format === "generic-jsonl") {
+    if (isEn) {
+      return [
+        `Please help connect "${name}" (Agent ID: ${id}) conversation logs to Obsidian Agent Deck tracking. Only sync local sessions and auto-log journals; do not modify Agent Deck plugin files.`,
+        "",
+        `1. Output directory: \`${targetPath}\``,
+        `2. File naming: one \`<session_id>.jsonl\` per session (UTF-8, one JSON object per line, trailing newline recommended).`,
+        "3. Minimal standard format (append one line per message):",
+        "```json",
+        `{"sid":"sess-001","role":"user","text":"user question","at":1770000000000,"cwd":"/path/to/repo","title":"optional session title"}`,
+        `{"sid":"sess-001","role":"assistant","text":"assistant reply","at":1770000015000,"model":"model-name","inTok":1200,"outTok":350}`,
+        "```",
+        "4. If the client supports Hooks (SessionStart / UserPromptSubmit / PreToolUse / Stop), append Hook stdin JSON directly to `<session_id>.jsonl` (`session_id`, `prompt`, `last_assistant_message`, `tool_name`, `hook_event_name`, `timestamp` are supported natively).",
+        "5. Rules: omit `inTok`/`outTok` if real token counts are unavailable (never estimate or fabricate); do not decrypt encrypted local databases.",
+        "6. Test with one sample session, then click Settings → Record → Scan now in Agent Deck to confirm the session card appears.",
+      ].join("\n");
+    }
     return [
       `请帮我把「${name}」（Agent ID: ${id}）的对话记录接入 Obsidian Agent Deck 追踪，只做本地会话同步与自动记日记，不要修改 Agent Deck 插件自身文件。`,
       "",
@@ -554,6 +571,26 @@ export function buildCustomTrackingPrompt(entry = {}, { homeDir = "" } = {}) {
       "4. 若客户端支持 Hook（如 SessionStart / UserPromptSubmit / PreToolUse / Stop），可直接把 Hook 的 stdin JSON 追加写入 `<session_id>.jsonl`（已原生兼容 `session_id`、`prompt`、`last_assistant_message`、`tool_name`、`hook_event_name`、`timestamp`）。",
       "5. 约束：如无真实 token 数据请省略 `inTok`/`outTok`（不要估算或伪造）；禁止破解或解密加密本地数据库。",
       "6. 写完后先用一条测试会话验证写入，再在 Agent Deck「设置 → 记录 → 立即扫描」确认卡片识别到会话。",
+    ].join("\n");
+  }
+
+  if (isEn) {
+    const formatHintsEn = {
+      "claude-jsonl": "Claude Code compatible JSONL directory (typically `<configDir>/projects/<project>/*.jsonl` with `type: \"user\"/\"assistant\"` and `message.content`)",
+      "opencode-sqlite": "OpenCode / QwenWork compatible SQLite (single `.db`/`.sqlite` or directory containing `session`/`message`/`part` tables)",
+      "workbuddy-jsonl": "WorkBuddy compatible JSONL directory (`<configDir>/projects/<project>/*.jsonl` with `type: \"message\"` and `role`)",
+      "codex-jsonl": "Codex compatible JSONL directory (`sessions/**/rollout-*.jsonl` with `session_meta` / `event_msg` / `response_item`)",
+    };
+    return [
+      `Please check whether "${name}" (Agent ID: ${id}) local session storage can connect directly to Agent Deck (read-only tracking and auto-logging; do not modify Agent Deck plugin files):`,
+      "",
+      `- Configured preset format: \`${format}\` — ${formatHintsEn[format] || format}`,
+      `- Configured path: \`${targetPath || "<to be set>"}\``,
+      "",
+      "Please check:",
+      "1. What is the client's actual local conversation log directory or SQLite path? Does the path above need adjustment?",
+      "2. If it uses SQLite, are the tables named `session` / `message` / `part` (or `session_v2` / `session_message` / `session_part`)?",
+      `3. If the client uses a custom schema or encryption, switch the format in Agent Deck to \`generic-jsonl\` and write a lightweight hook or sync script outputting plaintext lines to \`${path.join(defaultCustomTrackingDir(id, { homeDir }), "<session_id>.jsonl")}\`.`,
     ].join("\n");
   }
 

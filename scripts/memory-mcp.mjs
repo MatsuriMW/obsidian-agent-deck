@@ -2578,7 +2578,7 @@ function parsePluginConfigFile(filePath) {
     return null;
   }
 }
-function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
+function readLocalConfigOverlay(vault, { stateDbPath = "" } = {}) {
   const dbPath = String(stateDbPath || "").trim() || path3.join(agentDeckHomeDir(), "state.sqlite");
   if (!dbPath || !fs2.existsSync(dbPath)) return null;
   const sqlite = loadNodeSqlite();
@@ -2587,10 +2587,19 @@ function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
   try {
     db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
     db.exec("PRAGMA busy_timeout = 1000;");
-    const row = db.prepare("SELECT value_json FROM local_config WHERE vault_key = ? AND key = 'projectFolders'").get(vaultStateKey(vault));
-    if (!row?.value_json) return null;
-    const parsed = JSON.parse(row.value_json);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    const rows = db.prepare("SELECT key, value_json FROM local_config WHERE vault_key = ? AND key IN ('projectFolders', 'resolvedUiLanguage')").all(vaultStateKey(vault));
+    if (!rows?.length) return null;
+    const out = {};
+    for (const row of rows) {
+      if (!row?.value_json) continue;
+      const parsed = JSON.parse(row.value_json);
+      if (row.key === "projectFolders" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        out.projectFolders = parsed;
+      } else if (row.key === "resolvedUiLanguage" && typeof parsed === "string" && parsed.trim()) {
+        out.resolvedUiLanguage = parsed.trim();
+      }
+    }
+    return Object.keys(out).length ? out : null;
   } catch {
     return null;
   } finally {
@@ -2632,10 +2641,17 @@ function readPluginConfig(vault, { configDir = "", stateDbPath = "", skipLocalOv
     }
   }
   if (!skipLocalOverlay) {
-    const localFolders = readLocalProjectFolders(cleanVault, { stateDbPath });
-    if (localFolders) {
-      const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders) ? cfg.projectFolders : {};
-      cfg = { ...cfg, projectFolders: { ...sharedFolders, ...localFolders } };
+    const overlay = readLocalConfigOverlay(cleanVault, { stateDbPath });
+    if (overlay) {
+      const next = { ...cfg };
+      if (overlay.projectFolders) {
+        const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders) ? cfg.projectFolders : {};
+        next.projectFolders = { ...sharedFolders, ...overlay.projectFolders };
+      }
+      if (overlay.resolvedUiLanguage) {
+        next.resolvedUiLanguage = overlay.resolvedUiLanguage;
+      }
+      cfg = next;
     }
   }
   return cfg;
@@ -2691,6 +2707,288 @@ function isMainModule(metaUrl) {
   } catch {
     return false;
   }
+}
+
+// src/context-core/lang.js
+function normalizeContextLang(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+  if (!s || s === "auto") return "";
+  return s.startsWith("zh") ? "zh" : "en";
+}
+function resolveContextLang({ lang = "", config = null, env = process.env } = {}) {
+  return normalizeContextLang(lang) || normalizeContextLang(env?.AGENT_DECK_LANG) || normalizeContextLang(config?.uiLanguage) || normalizeContextLang(config?.resolvedUiLanguage) || "zh";
+}
+function cx(lang, zh, en) {
+  return lang === "en" ? en : zh;
+}
+
+// src/context-core/mcp-catalog.js
+var READ_ONLY_ANNOTATIONS = Object.freeze({
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false
+});
+var WRITE_IDEMPOTENT_ANNOTATIONS = Object.freeze({
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false
+});
+var CHECKPOINT_ANNOTATIONS = Object.freeze({
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false
+});
+function buildMcpInstructions(lang = "zh") {
+  return cx(
+    lang,
+    "\u5F00\u5DE5\u6216\u63A5\u529B\u5148\u8C03 1 \u6B21 context_brief\uFF08\u4F20 cwd/task_ref\uFF09\u62C9\u9F50\u4EA4\u63A5\u6001\u3001\u753B\u50CF\u3001\u672F\u8BED\u4E0E\u76F8\u5173\u8BB0\u5FC6\u3002\u7EC6\u67E5\u8BB0\u5FC6\u7528 memory_search\uFF0C\u7CBE\u8BFB/\u6838\u9A8C/\u56FE\u8C31\u7528 memory_inspect\uFF0C\u624B\u5199\u7B14\u8BB0\u7528 vault_find / vault_read(outline|read) / vault_related\u3002\u6C89\u6DC0\u6216\u7EA0\u9519\u7528 memory_propose\uFF08\u652F\u6301 supersedes\uFF09\uFF0C\u9636\u6BB5\u6536\u5C3E\u6216\u6362 Agent \u524D\u7528 task_checkpoint\u3002\u6240\u6709\u5199\u5165\u4EC5\u751F\u6210 status: proposed\u3002",
+    "Start or resume work by calling context_brief once (with cwd/task_ref) to load handoff state, profile, glossary, and relevant memories. Use memory_search for focused lookups, memory_inspect for full reads/citations/graph, and vault_find / vault_read(outline|read) / vault_related for user notes. Use memory_propose (with supersedes) to propose or correct memories, and task_checkpoint before wrapping up or handing off. All writes create status: proposed entries only."
+  );
+}
+function buildMemoryTools(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return [
+    {
+      name: "context_brief",
+      description: t(
+        "\u5F00\u5DE5\u6216\u6062\u590D\u4EFB\u52A1\u7684\u4E00\u7AD9\u5F0F\u4E0A\u4E0B\u6587\u5165\u53E3\uFF1A\u9ED8\u8BA4 bootstrap 1 \u8F6E\u8FD4\u56DE\u5F53\u524D task_id \u5B9E\u76D8\u4EA4\u63A5\u6001 + \u5E38\u9A7B\u753B\u50CF + \u547D\u4E2D\u672F\u8BED + \u76F8\u5173\u8BB0\u5FC6 + \u4E3B\u9898\u5730\u56FE\uFF1B\u4E5F\u652F\u6301 mode=index/recent/glossary\u3002",
+        "One-shot context entry for starting or resuming work: default mode=bootstrap returns the current task_id handoff state, static profile, matched glossary terms, relevant memories, and topic map; also supports mode=index/recent/glossary."
+      ),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          cwd: { type: "string", description: t("\u5F53\u524D\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u7528\u4E8E\u81EA\u52A8\u63A8\u5BFC\u9879\u76EE\u3001\u9886\u57DF\u4E0E\u4EA4\u63A5\u6001\uFF09", "Current working directory (used to infer project, domain, and handoff state)") },
+          project: { type: "string", description: t("\u9650\u5B9A\u6216\u52A0\u6743\u7684\u9879\u76EE\u540D\uFF08\u53EF\u9009\uFF09", "Optional project name to filter or boost") },
+          task_ref: { type: "string", description: t("\u5173\u8054\u4EFB\u52A1\u5F15\u7528\uFF08\u5982 [[\u7B14\u8BB0\u540D#^\u5757\u53F7]] \u6216 task_id\uFF09", "Task reference (e.g. [[Note#^blockId]] or task_id)") },
+          query: { type: "string", description: t("\u5F53\u524D\u4EFB\u52A1\u610F\u56FE\u6216\u5173\u952E\u8BCD\uFF08\u53EF\u9009\uFF09", "Optional intent or keywords for the current task") },
+          mode: { type: "string", enum: ["bootstrap", "index", "recent", "glossary"], description: t("\u9ED8\u8BA4 bootstrap\uFF1Bindex=\u76EE\u5F55\u7EDF\u8BA1\uFF0Crecent=\u8FD1\u671F\u8BB0\u5FC6\uFF0Cglossary=\u9879\u76EE\u672F\u8BED", "Default bootstrap; index=summary stats, recent=latest memories, glossary=project terms") },
+          scope: { type: "string", enum: ["all", "shared"], description: t("all=\u5168\u90E8\u975E\u79C1\u5BC6\u8BB0\u5FC6\uFF08\u9ED8\u8BA4\uFF09\uFF1Bshared=\u4EC5\u5DF2\u53D1\u5E03\u7684\u5171\u4EAB\u8BB0\u5FC6\u5C42", "all=all non-private memories (default); shared=published shared memories only") },
+          kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"], description: t("\u6309\u8BB0\u5FC6\u7C7B\u578B\u8FC7\u6EE4", "Filter by memory kind") },
+          trust: { type: "string", enum: ["human", "machine", "user", "ai"], description: t("\u6309\u53EF\u4FE1\u5EA6\u8FC7\u6EE4", "Filter by trust level") },
+          verified_only: { type: "boolean", description: t("\u53EA\u770B\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u8BB0\u5FC6", "Return human-verified memories only") },
+          since: { type: "string", description: t("\u8D77\u59CB\u65E5\u671F YYYY-MM-DD", "Start date YYYY-MM-DD") },
+          until: { type: "string", description: t("\u7ED3\u675F\u65E5\u671F YYYY-MM-DD", "End date YYYY-MM-DD") },
+          limit: { type: "integer", minimum: 1, maximum: 60, description: t("\u8FD4\u56DE\u6761\u6570\u4E0A\u9650", "Max number of items") },
+          include_stale: { type: "boolean", description: t("\u5305\u542B\u8FC7\u590D\u6838\u671F\u7684\u8BB0\u5FC6", "Include memories past review date") },
+          include_proposed: { type: "boolean", description: t("\u5305\u542B\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848", "Include unreviewed status: proposed entries") },
+          include_inactive: { type: "boolean", description: t("\u5305\u542B\u5DF2\u88AB\u66FF\u4EE3/\u5DF2\u5F52\u6863\u7684\u5386\u53F2\u6761\u76EE", "Include superseded or archived entries") },
+          history: { type: "boolean", description: t("glossary \u6A21\u5F0F\u4E0B\u67E5\u770B\u5DF2\u6279\u51C6\u53D8\u66F4\u5386\u53F2", "In glossary mode, show approved change history") },
+          budget_chars: { type: "integer", minimum: 400, maximum: 12e3, description: t("\u8F93\u51FA\u5B57\u7B26\u9884\u7B97\u4E0A\u9650\uFF0C\u9ED8\u8BA4 4800", "Max output characters (default 4800)") }
+        }
+      }
+    },
+    {
+      name: "memory_search",
+      description: t(
+        "\u6309\u5173\u952E\u8BCD\u68C0\u7D22 Agent Deck \u957F\u671F\u8BB0\u5FC6\uFF08\u652F\u6301\u4E2D\u82F1\u6587\u6DF7\u5408\u8BCD\u3001\u522B\u540D\u5C55\u5F00\u3001\u81EA\u52A8\u9879\u76EE\u2192\u9886\u57DF\u63A8\u5BFC\u3001\u5F3A\u5236\u9884\u7B97\u88C1\u526A\u4E0E Zero-Hit \u81EA\u6108\u6062\u590D\u63D0\u793A\uFF09\u3002",
+        "Search Agent Deck long-term memories by keyword (bilingual queries, alias expansion, project-to-domain inference, strict character budget, and zero-hit recovery hints)."
+      ),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: t("\u68C0\u7D22\u5173\u952E\u8BCD\u6216\u77ED\u8BED", "Search keywords or phrase") },
+          k: { type: "integer", minimum: 1, maximum: 20, description: t("\u8FD4\u56DE\u6761\u6570\u4E0A\u9650\uFF0C\u9ED8\u8BA4 5", "Max results (default 5)") },
+          kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
+          project: { type: "string", description: t("\u9650\u5B9A\u9879\u76EE\u540D", "Restrict to project name") },
+          domain: { type: "string", description: t("\u6309\u9886\u57DF\u7CBE\u786E\u7B5B\u9009\uFF0C\u53EF\u7528\u9886\u57DF\u540D\u6216\u53CC\u94FE", "Filter strictly by domain name or wikilink") },
+          cwd: { type: "string", description: t("\u5F53\u524D\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u7528\u4E8E\u81EA\u52A8\u63A8\u5BFC\u9879\u76EE\u4E0E\u9886\u57DF\uFF09", "Current working directory (used to infer project and domain)") },
+          scope: { type: "string", enum: ["all", "shared"], description: t("all=\u5168\u90E8\u975E\u79C1\u5BC6\u8BB0\u5FC6\uFF08\u9ED8\u8BA4\uFF09\uFF1Bshared=\u4EC5\u5DF2\u53D1\u5E03\u7684\u5171\u4EAB\u8BB0\u5FC6\u5C42", "all=all non-private memories (default); shared=published shared memories only") },
+          since: { type: "string", description: t("\u8D77\u59CB\u65E5\u671F YYYY-MM-DD", "Start date YYYY-MM-DD") },
+          until: { type: "string", description: t("\u7ED3\u675F\u65E5\u671F YYYY-MM-DD", "End date YYYY-MM-DD") },
+          verified_only: { type: "boolean", description: t("\u53EA\u770B\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u8BB0\u5FC6", "Return human-verified memories only") },
+          trust: { type: "string", enum: ["human", "machine", "user", "ai"], description: t("\u6309\u53EF\u4FE1\u5EA6\u8FC7\u6EE4", "Filter by trust level") },
+          with_source: { type: "boolean", description: t("\u547D\u4E2D\u540E\u9644\u5E26\u539F\u7B14\u8BB0\u5BF9\u5E94\u5757\u6458\u5F55", "Attach matching excerpts from source notes") },
+          include_stale: { type: "boolean", description: t("\u5305\u542B\u5DF2\u8FC7\u590D\u6838\u622A\u6B62\u671F\u7684\u8BB0\u5FC6", "Include memories past review date") },
+          include_proposed: { type: "boolean", description: t("\u5305\u542B\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848\uFF08\u9ED8\u8BA4\u4E0D\u6DF7\u5165\uFF09", "Include unreviewed proposed entries (excluded by default)") },
+          include_inactive: { type: "boolean", description: t("\u5305\u542B\u5DF2\u88AB\u66FF\u4EE3/\u5DF2\u5F52\u6863\u7684\u5386\u53F2\u6761\u76EE", "Include superseded or archived entries") },
+          budget_chars: { type: "integer", minimum: 400, maximum: 12e3, description: t("\u8F93\u51FA\u5B57\u7B26\u9884\u7B97\u4E0A\u9650\uFF0C\u9ED8\u8BA4 6000", "Max output characters (default 6000)") }
+        },
+        required: ["query"]
+      }
+    },
+    {
+      name: "memory_inspect",
+      description: t(
+        "\u7CBE\u8BFB\u5355\u6761\u8BB0\u5FC6\u6216\u6F2B\u6E38\u6982\u5FF5\u56FE\u8C31\uFF1A\u4F20 m-* ID \u6216\u8BB0\u5FC6\u6587\u4EF6\u540D\u8FD4\u56DE\u5B8C\u6574\u6B63\u6587 + L0\u2013L2 \u5F15\u6587\u6838\u9A8C + \u53D6\u4EE3/\u5EF6\u4F38\u94FE + \u90BB\u57DF\uFF1B\u4F20\u6982\u5FF5\u540D\u8FD4\u56DE 1\u20132 \u8DF3\u6982\u5FF5\u56FE\u8C31\u3002",
+        "Inspect a single memory or explore the concept graph: pass an m-* ID or filename for full body, L0\u2013L2 citation check, supersedes/extends chain, and neighbors; pass a concept name for a 1\u20132 hop graph."
+      ),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          ref: { type: "string", description: t("\u8BB0\u5FC6 ID\uFF08m-...\uFF09\u3001\u8BB0\u5FC6\u6587\u4EF6\u540D\uFF0C\u6216\u6982\u5FF5/\u9879\u76EE\u540D", "Memory ID (m-...), filename, or concept/project name") },
+          depth: { type: "integer", minimum: 1, maximum: 2, description: t("\u6982\u5FF5\u56FE\u8C31\u904D\u5386\u6DF1\u5EA6\uFF0C\u9ED8\u8BA4 2", "Graph traversal depth (default 2)") },
+          scope: { type: "string", enum: ["all", "shared"], description: t("all=\u5168\u90E8\u975E\u79C1\u5BC6\u8BB0\u5FC6\uFF08\u9ED8\u8BA4\uFF09\uFF1Bshared=\u4EC5\u5DF2\u53D1\u5E03\u7684\u5171\u4EAB\u8BB0\u5FC6\u5C42", "all=all non-private memories (default); shared=published shared memories only") },
+          include_proposed: { type: "boolean", description: t("\u663E\u5F0F\u5305\u542B\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848", "Include unreviewed proposed entries") },
+          budget_chars: { type: "integer", minimum: 400, maximum: 12e3, description: t("\u8F93\u51FA\u5B57\u7B26\u9884\u7B97\u4E0A\u9650\uFF0C\u9ED8\u8BA4 6000", "Max output characters (default 6000)") }
+        },
+        required: ["ref"]
+      }
+    }
+  ];
+}
+function buildVaultTools(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return [
+    {
+      name: "vault_find",
+      description: t(
+        "\u6309\u6807\u9898\u3001aliases\u3001def\u3001domain\u3001tags\u3001\u7AE0\u8282\u4E0E SQLite FTS5 \u6B63\u6587\u5168\u6587\u5728\u5168\u5E93\u7528\u6237\u7B14\u8BB0\u4E2D\u5B9A\u4F4D\u5165\u53E3\uFF08\u81EA\u52A8\u6392\u9664\u79C1\u5BC6\u7B14\u8BB0\u3001AI \u81EA\u52A8\u8BB0\u5F55\u4E0E\u63D2\u4EF6\u751F\u6210\u76EE\u5F55\uFF09\u3002",
+        "Locate user notes across the vault by title, aliases, def, domain, tags, headings, and SQLite FTS5 full text (excludes private notes, AI auto-logs, and generated folders)."
+      ),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: t("\u68C0\u7D22\u5173\u952E\u8BCD\u3001\u77ED\u8BED\u6216\u7B14\u8BB0\u540D", "Search keywords, phrase, or note title") },
+          k: { type: "integer", minimum: 1, maximum: 30, description: t("\u8FD4\u56DE\u6761\u6570\u4E0A\u9650\uFF0C\u9ED8\u8BA4 8", "Max results (default 8)") },
+          domain: { type: "string", description: t("\u6309 domain/category \u8FC7\u6EE4", "Filter by domain/category") },
+          type: { type: "string", description: t("\u6309 frontmatter type \u8FC7\u6EE4", "Filter by frontmatter type") },
+          tag: { type: "string", description: t("\u6309\u6807\u7B7E\u8FC7\u6EE4\uFF08\u4E0D\u542B #\uFF09", "Filter by tag (without #)") },
+          fulltext: { type: "boolean", description: t("\u662F\u5426\u542F\u7528 SQLite FTS5 \u6B63\u6587\u5168\u6587\u68C0\u7D22\uFF08\u9ED8\u8BA4 true\uFF09", "Enable SQLite FTS5 body search (default true)") }
+        },
+        required: ["query"]
+      }
+    },
+    {
+      name: "vault_read",
+      description: t(
+        "\u8BFB\u53D6\u5168\u5E93\u975E\u79C1\u5BC6\u7528\u6237\u7B14\u8BB0\u5927\u7EB2\uFF08mode=outline\uFF09\u6216\u6B63\u6587/\u7AE0\u8282/\u5757\u53F7\u5B50\u6811\uFF08mode=read\uFF0C\u9ED8\u8BA4\uFF09\uFF0C\u652F\u6301\u5206\u6BB5\u3001expected_hash \u951A\u70B9\u6F02\u79FB\u6821\u9A8C\u4E0E include_handoff\u3002",
+        "Read the outline (mode=outline) or body/section/block subtree (mode=read, default) of non-private vault notes, supporting pagination, expected_hash drift detection, and include_handoff."
+      ),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          ref: { type: "string", description: t("\u7B14\u8BB0\u540D\u3001\u8DEF\u5F84\u3001[[\u7B14\u8BB0#\u7AE0\u8282]] \u6216 [[\u7B14\u8BB0#^\u5757\u53F7]]", "Note name, path, [[Note#Heading]], or [[Note#^blockId]]") },
+          mode: { type: "string", enum: ["read", "outline"], description: t("read=\u8BFB\u53D6\u6B63\u6587\uFF08\u9ED8\u8BA4\uFF09\uFF1Boutline=\u4EC5\u8FD4\u56DE\u6807\u9898\u6811\u3001\u5C5E\u6027\u6458\u8981\u4E0E\u951A\u70B9", "read=body (default); outline=headings, frontmatter summary, and anchors only") },
+          start_line: { type: "integer", minimum: 1, description: t("\u4ECE\u7B2C\u51E0\u884C\u8D77\u5206\u6BB5\u8BFB\u53D6\uFF081-based\uFF09", "Start line for pagination (1-based)") },
+          start_char: { type: "integer", minimum: 0, description: t("\u957F\u884C\u5B57\u7B26\u7EED\u8BFB\u504F\u79FB\uFF080-based\uFF09", "Character offset for long lines (0-based)") },
+          max_lines: { type: "integer", minimum: 10, maximum: 400, description: t("\u5355\u6B21\u6700\u591A\u8FD4\u56DE\u884C\u6570\uFF0C\u9ED8\u8BA4 120", "Max lines per call (default 120)") },
+          expected_hash: { type: "string", description: t("\u6D3E\u53D1\u65F6\u7684 8 \u4F4D\u951A\u70B9\u6307\u7EB9\uFF0C\u7528\u4E8E\u68C0\u6D4B\u539F\u6587\u662F\u5426\u6F02\u79FB", "8-char anchor hash to detect source drift") },
+          include_ai_logs: { type: "boolean", description: t("\u662F\u5426\u5305\u542B AI \u81EA\u52A8\u8BB0\u5F55\uFF08\u9ED8\u8BA4 false\uFF09", "Include AI auto-logs (default false)") },
+          include_handoff: { type: "boolean", description: t("\u662F\u5426\u4FDD\u7559\u4EA4\u63A5\u5B50\u5757\u5E76\u653E\u884C \u6D41\u8F6C/\u4EA4\u63A5/\u3001\u5F52\u6863/\u5BF9\u8BDD/ \u53CA\u65E7\u76EE\u5F55\uFF08\u9ED8\u8BA4 false\uFF09", "Keep handoff blocks and allow handoff/archive directories (default false)") }
+        },
+        required: ["ref"]
+      }
+    },
+    {
+      name: "vault_related",
+      description: t(
+        "\u83B7\u53D6\u67D0\u7BC7\u7528\u6237\u7B14\u8BB0\u7684\u4E00\u8DF3\u7ED3\u6784\u90BB\u5C45\uFF08father / \u63A8\u5BFC sons / domain / \u5F3A\u4FE1\u53F7\u53CD\u94FE / \u51FA\u94FE\uFF09\u4E0E\u5173\u8054 Dream \u8BB0\u5FC6\u3002",
+        "Get 1-hop structural neighbors (father, derived sons, domain, strong backlinks, outlinks) and related Dream memories for a note."
+      ),
+      annotations: READ_ONLY_ANNOTATIONS,
+      inputSchema: {
+        type: "object",
+        properties: {
+          ref: { type: "string", description: t("\u7B14\u8BB0\u540D\u3001[[\u53CC\u94FE]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84", "Note name, [[wikilink]], or vault-relative path") },
+          k: { type: "integer", minimum: 1, maximum: 20, description: t("\u8FD4\u56DE\u5173\u8054\u7B14\u8BB0\u4E0A\u9650\uFF0C\u9ED8\u8BA4 8", "Max related notes (default 8)") }
+        },
+        required: ["ref"]
+      }
+    }
+  ];
+}
+function buildProposeTool(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return {
+    name: "memory_propose",
+    description: t(
+      "\u5411 Agent Deck \u8BB0\u5FC6\u5E93\u63D0\u4EA4\u4E00\u6761\u5F85\u4EBA\u5DE5\u786E\u8BA4\u7684\u5019\u9009\u8BB0\u5FC6\uFF08status: proposed\uFF09\u3002\u843D\u76D8\u524D\u81EA\u52A8\u8FD1\u4F3C\u53BB\u91CD\u9884\u8B66\uFF08\u542B\u5DF2\u62D2\u7EDD\u6761\u76EE\uFF09\uFF0C\u652F\u6301 supersedes / conflicts_with \u7EA0\u6B63\u65E7\u8BB0\u5FC6\u3002",
+      "Submit a candidate memory for human review (status: proposed). Checks near-duplicates (including rejected entries) and supports supersedes / conflicts_with."
+    ),
+    annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: t("\u4E00\u53E5\u5B8C\u6574\u7CBE\u70BC\u7684\u8BB0\u5FC6\u9648\u8FF0\uFF084-500\u5B57\uFF09", "Concise complete memory statement (4\u2013500 chars)") },
+        kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
+        short_title: { type: "string", description: t("10-18 \u5B57\u56FE\u8C31\u77ED\u547D\u9898\u6587\u4EF6\u540D\uFF08\u53EF\u9009\uFF09", "Optional short graph title (10\u201318 chars)") },
+        project: { type: "string", description: t("\u9002\u7528\u9879\u76EE\u540D\uFF08\u53EF\u9009\uFF09", "Optional project name") },
+        project_link: { type: "string", description: t("\u9879\u76EE\u53CC\u94FE\uFF08\u5982 [[Agent Deck]]\uFF09", "Project wikilink (e.g. [[Agent Deck]])") },
+        concepts: { type: "array", items: { type: "string" }, description: t("\u5173\u8054\u6982\u5FF5\u53CC\u94FE\u5217\u8868", "Related concept wikilinks") },
+        extends: { type: "array", items: { type: "string" }, description: t("\u7ED9\u5DF2\u6709\u8BB0\u5FC6\u8865\u5145\u7EC6\u5219\u65F6\u6307\u5411\u6BCD\u8BB0\u5FC6\u7684\u53CC\u94FE\u6216 ID", "Parent memory ID or wikilink to extend") },
+        supersedes: { type: "array", items: { type: "string" }, description: t("\u672C\u63D0\u6848\u62DF\u53D6\u4EE3\u7684\u8FC7\u65F6\u8BB0\u5FC6 ID \u6216\u53CC\u94FE", "Outdated memory IDs or wikilinks to supersede") },
+        conflicts_with: { type: "array", items: { type: "string" }, description: t("\u5B58\u5728\u51B2\u7A81\u5F85\u88C1\u51B3\u7684\u8BB0\u5FC6 ID \u6216\u53CC\u94FE", "Conflicting memory IDs or wikilinks") },
+        event_date: { type: "string", description: t("\u4E8B\u4EF6\u5B9E\u9645\u53D1\u751F\u65E5\u671F YYYY-MM-DD\uFF08\u4EC5\u5F53\u4E0E\u8BB0\u5F55\u65E5\u4E0D\u540C\u65F6\u586B\uFF09", "Actual event date YYYY-MM-DD (only when different from today)") },
+        tags: { type: "array", items: { type: "string" }, description: t("\u6700\u591A 5 \u4E2A\u5173\u952E\u8BCD\u6807\u7B7E", "Up to 5 keyword tags") },
+        description: { type: "string", description: t("\u7B80\u77ED\u89E6\u53D1/\u9002\u7528\u6761\u4EF6\u8BF4\u660E\uFF08\u4E2D\u82F1\u89E6\u53D1\u8BCD\u5229\u4E8E\u68C0\u7D22\uFF09", "Short trigger/applicability note") },
+        domain: { type: "string", description: t("\u9886\u57DF\u540D\uFF0C\u5982 engineering / life / finance", "Domain name, e.g. engineering / life / finance") },
+        source: { type: "string", description: t("\u6765\u6E90\u8BF4\u660E\u6216\u4F1A\u8BDD\u5F15\u7528", "Source note or session reference") },
+        force: { type: "boolean", description: t("\u786E\u8BA4\u5DF2\u77E5\u6089\u8FD1\u4F3C\u9884\u8B66\u540E\u5F3A\u5236\u5199\u5165\u63D0\u6848", "Force write after acknowledging near-duplicate warning") }
+      },
+      required: ["text", "kind"]
+    }
+  };
+}
+function buildTaskCheckpointTool(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return {
+    name: "task_checkpoint",
+    description: t(
+      "\u5411 Agent Deck \u6D41\u8F6C/\u4EA4\u63A5/ \u539F\u5B50\u5199\u5165\u4E00\u6761 append-only \u4EFB\u52A1\u68C0\u67E5\u70B9\uFF08status: proposed\uFF09\u3002\u652F\u6301 expected_revision \u4E50\u89C2\u9501\u3001idempotency_key \u91CD\u653E\u5E42\u7B49\u4E0E\u786C\u7EA6\u675F/\u5DF2\u5426\u5B9A\u65B9\u6848\u7559\u5B58\u3002",
+      "Atomically append a status: proposed task checkpoint under Agent Deck handoffs. Supports expected_revision optimistic locking, idempotency_key replay safety, hard constraints, and rejected approaches."
+    ),
+    annotations: CHECKPOINT_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_ref: { type: "string", description: t("\u5173\u8054\u4EFB\u52A1\u5F15\u7528\uFF08\u5982 [[\u7B14\u8BB0\u540D#^\u5757\u53F7]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\uFF09", "Task reference (e.g. [[Note#^blockId]] or vault-relative path)") },
+        expected_revision: { type: "integer", minimum: 0, description: t("\u4E50\u89C2\u9501\u671F\u671B\u5F53\u524D revision\uFF08\u9632\u591A Agent \u5E76\u53D1\u9759\u9ED8\u8986\u5199\uFF09", "Expected current revision for optimistic CAS") },
+        idempotency_key: { type: "string", description: t("\u5E42\u7B49\u952E\uFF08\u540C\u4EFB\u52A1\u91CD\u653E\u8FD4\u56DE\u65E2\u6709\u68C0\u67E5\u70B9\u4E0D\u5347\u7248\u672C\u53F7\uFF09", "Idempotency key (replays return existing checkpoint)") },
+        agent: { type: "string", description: t("\u63D0\u4EA4\u68C0\u67E5\u70B9\u7684 Agent \u540D\u79F0\u6216 ID", "Agent name or ID submitting this checkpoint") },
+        cwd: { type: "string", description: t("\u5F53\u524D\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84", "Absolute working directory path") },
+        version: { type: "string", description: t("\u4EA7\u7269\u7248\u672C\u3001\u5206\u652F\u6216 commit \u6807\u8BC6", "Version, branch, or commit identifier") },
+        constraints: { type: "array", items: { type: "string" }, description: t("\u5FC5\u987B\u4FDD\u7559\u7684\u786C\u7EA6\u675F\u5217\u8868", "Hard constraints that must be preserved") },
+        rejected_approaches: { type: "array", items: { type: "string" }, description: t("\u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u907F\u514D\u4E0B\u4E00\u68D2\u91CD\u8BD5\uFF09", "Rejected approaches (avoid retrying)") },
+        deliverables: { type: "array", items: { type: "string" }, description: t("\u4EA7\u7269\u8DEF\u5F84\u6216 Markdown \u94FE\u63A5\u5217\u8868", "Deliverable paths or Markdown links") },
+        done: { type: "array", items: { type: "string" }, description: t("\u5DF2\u5B8C\u6210\u4E8B\u9879\u5217\u8868", "Completed items") },
+        checks: { type: "array", items: { type: "string" }, description: t("\u5DF2\u8FD0\u884C\u9A8C\u8BC1\u547D\u4EE4\u53CA\u771F\u5B9E\u7ED3\u679C", "Verification commands run and real results") },
+        next: { type: "array", items: { type: "string" }, description: t("\u7559\u7ED9\u4E0B\u4E00\u68D2\u7684\u5F85\u529E\u4E8B\u9879", "Remaining items for the next agent") },
+        summary: { type: "string", description: t("\u7B80\u77ED\u68C0\u67E5\u70B9\u6458\u8981\uFF08\u53EF\u9009\uFF09", "Optional short checkpoint summary") }
+      },
+      required: ["task_ref"]
+    }
+  };
+}
+function buildMcpResources(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return [
+    { uri: "memory://index", name: t("Agent Deck \u8BB0\u5FC6\u7D22\u5F15", "Agent Deck Memory Index"), description: t("\u5168\u90E8\u6709\u6548\u975E\u79C1\u5BC6\u957F\u671F\u8BB0\u5FC6\u6982\u89C8\u4E0E\u7EDF\u8BA1", "Overview and stats of active non-private memories"), mimeType: "text/plain" },
+    { uri: "memory://profile", name: t("Agent Deck \u5E38\u9A7B\u7528\u6237\u753B\u50CF", "Agent Deck User Profile"), description: t("\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u5E38\u9A7B\u504F\u597D/\u539F\u5219\u4E0E\u8FD1 14 \u5929\u6D3B\u8DC3\u4E0A\u4E0B\u6587", "Human-confirmed preferences/principles and recent 14-day context"), mimeType: "text/plain" }
+  ];
+}
+function buildMcpResourceTemplates(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return [
+    { uriTemplate: "memory://project/{project}", name: t("\u9879\u76EE\u4E0A\u4E0B\u6587\u7B80\u62A5", "Project Context Brief"), description: t("\u6307\u5B9A\u9879\u76EE\u7684\u5E38\u9A7B\u753B\u50CF\u3001\u672F\u8BED\u4E0E\u8BB0\u5FC6\u4E3B\u9898", "Profile, glossary, and memory topics for a project"), mimeType: "text/plain" },
+    { uriTemplate: "memory://glossary/{project}", name: t("\u9879\u76EE\u672F\u8BED\u8868", "Project Glossary"), description: t("\u6307\u5B9A\u9879\u76EE\u7684\u89C4\u8303\u672F\u8BED\u5B9A\u4E49\u4E0E\u522B\u540D", "Canonical term definitions and aliases for a project"), mimeType: "text/plain" },
+    { uriTemplate: "handoff://task/{task_ref}", name: t("\u4EFB\u52A1\u6700\u65B0\u68C0\u67E5\u70B9", "Latest Task Checkpoint"), description: t("\u7CBE\u786E task_id \u5339\u914D\u7684\u5B9E\u76D8\u6838\u9A8C\u4EA4\u63A5\u68C0\u67E5\u70B9", "Disk-verified handoff checkpoint matched by exact task_id"), mimeType: "text/plain" }
+  ];
+}
+function buildMcpPrompts(lang = "zh") {
+  const t = (zh, en) => cx(lang, zh, en);
+  return [
+    {
+      name: "resume-task",
+      description: t("\u8DE8 Agent \u63A5\u529B\u7EED\u8DD1\u4EFB\u52A1\uFF1A\u62C9\u9F50\u68C0\u67E5\u70B9\u3001\u786C\u7EA6\u675F\u4E0E\u810F\u6587\u4EF6\u540E\u7EE7\u7EED\u63A8\u8FDB", "Resume a task across agents: load checkpoint, hard constraints, and dirty files before continuing"),
+      arguments: [
+        { name: "task_ref", description: t("\u4EFB\u52A1\u5F15\u7528\u6216 task_id", "Task reference or task_id"), required: true },
+        { name: "cwd", description: t("\u5DE5\u4F5C\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84", "Absolute working directory path"), required: false }
+      ]
+    },
+    {
+      name: "distill-session",
+      description: t("\u4F1A\u8BDD\u6536\u5C3E\u6C89\u6DC0\uFF1A\u63D0\u70BC 1\u20133 \u6761\u8DE8\u4F1A\u8BDD\u9AD8\u4EF7\u503C\u5019\u9009\u8BB0\u5FC6\u5E76\u7ECF memory_propose \u63D0\u4EA4", "Wrap up session: distill 1\u20133 durable candidate memories and submit via memory_propose"),
+      arguments: [{ name: "project", description: t("\u5173\u8054\u9879\u76EE\u540D", "Associated project name"), required: false }]
+    }
+  ];
 }
 
 // src/context-core/context-assembler.js
@@ -4060,27 +4358,31 @@ function buildMemoryProfile(entries = [], {
     nowMs
   });
 }
-function formatProfile(profile = {}, { projectName = "" } = {}) {
+function formatProfile(profile = {}, { projectName = "", lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const statics = Array.isArray(profile.staticEntries) ? profile.staticEntries : [];
   const dynamics = Array.isArray(profile.dynamicEntries) ? profile.dynamicEntries : [];
-  const head = projectName ? `\u7528\u6237\u8BB0\u5FC6\u753B\u50CF\uFF08\u9879\u76EE\u4F5C\u7528\u57DF\uFF1A${projectName}\uFF09` : "\u7528\u6237\u8BB0\u5FC6\u753B\u50CF";
+  const head = projectName ? t(`\u7528\u6237\u8BB0\u5FC6\u753B\u50CF\uFF08\u9879\u76EE\u4F5C\u7528\u57DF\uFF1A${projectName}\uFF09`, `User Memory Profile (project scope: ${projectName})`) : t("\u7528\u6237\u8BB0\u5FC6\u753B\u50CF", "User Memory Profile");
   if (!statics.length && !dynamics.length) {
     return `${head}
-\uFF08\u6682\u65E0\u5DF2\u6807\u8BB0 always_inject \u4E14\u5DF2\u786E\u8BA4\u7684\u5E38\u9A7B\u6761\u76EE\uFF0C\u4E14\u8FD1 14 \u5929\u6682\u65E0\u6D3B\u8DC3\u8BB0\u5FC6\uFF1B\u53EF\u5728\u8BB0\u5FC6\u5BA1\u9605\u6216 frontmatter \u6DFB\u52A0 always_inject: true\uFF09`;
+${t("\uFF08\u6682\u65E0\u5DF2\u6807\u8BB0 always_inject \u4E14\u5DF2\u786E\u8BA4\u7684\u5E38\u9A7B\u6761\u76EE\uFF0C\u4E14\u8FD1 14 \u5929\u6682\u65E0\u6D3B\u8DC3\u8BB0\u5FC6\uFF1B\u53EF\u5728\u8BB0\u5FC6\u5BA1\u9605\u6216 frontmatter \u6DFB\u52A0 always_inject: true\uFF09", "(No confirmed always_inject static entries and no active memories in the last 14 days; add always_inject: true in memory review or frontmatter.)")}`;
   }
   const rows = [head];
   if (statics.length) {
-    rows.push("", `\u5E38\u9A7B\u504F\u597D\u4E0E\u539F\u5219\uFF08Static \xB7 ${statics.length} \u6761\uFF09\uFF1A`);
+    rows.push("", t(`\u5E38\u9A7B\u504F\u597D\u4E0E\u539F\u5219\uFF08Static \xB7 ${statics.length} \u6761\uFF09\uFF1A`, `Static Preferences & Principles (${statics.length}):`));
     for (const e of statics) {
       const proj = e.project ? ` [${e.project}]` : "";
-      rows.push(`- [${e.type || e.kind}]${proj} ${e.text} (${e.id})`);
+      const kindLbl = isEn ? e.kind || e.type : e.type || e.kind;
+      rows.push(`- [${kindLbl}]${proj} ${e.text} (${e.id})`);
     }
   }
   if (dynamics.length) {
-    rows.push("", `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08Dynamic \xB7 \u8FD1 14 \u5929 \xB7 ${dynamics.length} \u6761\uFF09\uFF1A`);
+    rows.push("", t(`\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08Dynamic \xB7 \u8FD1 14 \u5929 \xB7 ${dynamics.length} \u6761\uFF09\uFF1A`, `Recent Active Context (last 14 days \xB7 ${dynamics.length}):`));
     for (const e of dynamics) {
       const proj = e.project ? ` [${e.project}]` : "";
-      rows.push(`- ${e.date || ""} [${e.type || e.kind}]${e.verified ? " \u2713" : ""}${proj} ${e.text} (${e.id})`);
+      const kindLbl = isEn ? e.kind || e.type : e.type || e.kind;
+      rows.push(`- ${e.date || ""} [${kindLbl}]${e.verified ? " \u2713" : ""}${proj} ${e.text} (${e.id})`);
     }
   }
   return rows.join("\n");
@@ -4509,7 +4811,9 @@ function withBudget(blocks, maxOutput = MAX_OUTPUT) {
   }
   return out.join("\n");
 }
-function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {}) {
+function formatIndex(entries = [], { kind = "", project = "", limit = 30, lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const filtered = activeMemories(entries).filter((e) => {
@@ -4535,26 +4839,40 @@ function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {})
     }
   }
   const head = [
-    `\u5171 ${filtered.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u786E\u8BA4 ${verified} \u6761\uFF09`,
-    `\u5206\u5E03\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`
+    t(`\u5171 ${filtered.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u786E\u8BA4 ${verified} \u6761\uFF09`, `${filtered.length} active memories (${verified} verified)`),
+    t(
+      `\u5206\u5E03\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`,
+      `By kind: lesson ${byKind.lesson} \xB7 preference ${byKind.preference} \xB7 fact ${byKind.fact} \xB7 pattern ${byKind.pattern}`
+    )
   ];
   if (projects.size) {
-    head.push(`\u9879\u76EE\uFF1A${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join("\u3001")}`);
+    head.push(t(
+      `\u9879\u76EE\uFF1A${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join("\u3001")}`,
+      `Projects: ${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join(", ")}`
+    ));
   }
   if (conceptCounts.size) {
-    head.push(`\u9AD8\u9891\u6982\u5FF5\uFF1A${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+    head.push(t(
+      `\u9AD8\u9891\u6982\u5FF5\uFF1A${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`,
+      `Top concepts: ${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`
+    ));
   }
   const sorted = [...filtered].sort((a, b) => (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || String(b.date).localeCompare(String(a.date)));
   const rows = sorted.slice(0, Math.max(1, limit)).map((e) => {
     const tLevel = e.trust || deriveTrustLevel(e);
-    const mark = isMemoryStale(e) ? "\u26A0 " : tLevel === "human-reviewed" ? "\u2713 " : tLevel === "machine-confirmed" ? "[\u673A] " : tLevel === "ai-derived" ? "[AI] " : "";
+    const mark = isMemoryStale(e) ? "\u26A0 " : tLevel === "human-reviewed" ? "\u2713 " : tLevel === "machine-confirmed" ? isEn ? "[M] " : "[\u673A] " : tLevel === "ai-derived" ? "[AI] " : "";
     const proj = e.project ? `[${e.project}] ` : "";
-    return `- ${e.date || "\u2014"} [${e.type || e.kind}] ${mark}${proj}${e.text} (${e.name})`;
+    const kindLbl = isEn ? e.kind || e.type : e.type || e.kind;
+    return `- ${e.date || "\u2014"} [${kindLbl}] ${mark}${proj}${e.text} (${e.name})`;
   });
-  if (sorted.length > rows.length) rows.push(`\uFF08\u5DF2\u7701\u7565 ${sorted.length - rows.length} \u6761\uFF0C\u7528 search \u5173\u952E\u8BCD\u6216 --project/--kind \u7F29\u5C0F\u8303\u56F4\uFF09`);
+  if (sorted.length > rows.length) {
+    const more = sorted.length - rows.length;
+    rows.push(t(`\uFF08\u5DF2\u7701\u7565 ${more} \u6761\uFF0C\u7528 search \u5173\u952E\u8BCD\u6216 --project/--kind \u7F29\u5C0F\u8303\u56F4\uFF09`, `(${more} omitted; narrow with search query or --project/--kind)`));
+  }
   return withBudget([...head, "", ...rows]);
 }
-function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
+function formatStats(entries = [], { vault = "", archivedCount = 0, lang = "zh" } = {}) {
+  const t = (zh, en) => cx(lang, zh, en);
   const byState = { \u6709\u6548: 0, \u5DF2\u62D2\u7EDD: 0, \u5DF2\u88AB\u66FF\u4EE3: 0 };
   const byKind = { lesson: 0, preference: 0, fact: 0, pattern: 0 };
   const byProv = { user: 0, ai: 0, mixed: 0, other: 0 };
@@ -4581,14 +4899,26 @@ function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
       else byProv.other++;
     }
   }
-  const archPart = archivedCount ? ` \xB7 \u5DF2\u5F52\u6863 ${archivedCount} \u6761` : "";
-  const propPart = proposedCount ? `\uFF08\u542B\u5F85\u5BA1\u63D0\u6848 ${proposedCount}\uFF09` : "";
+  const archPart = archivedCount ? t(` \xB7 \u5DF2\u5F52\u6863 ${archivedCount} \u6761`, ` \xB7 archived ${archivedCount}`) : "";
+  const propPart = proposedCount ? t(`\uFF08\u542B\u5F85\u5BA1\u63D0\u6848 ${proposedCount}\uFF09`, ` (${proposedCount} proposed)`) : "";
   return [
-    `\u8BB0\u5FC6\u5E93\u7EDF\u8BA1\uFF1A\u5171 ${entries.length} \u6761`,
-    `\u72B6\u6001\uFF1A\u6709\u6548 ${byState.\u6709\u6548}${propPart} \xB7 \u5DF2\u62D2\u7EDD ${byState.\u5DF2\u62D2\u7EDD} \xB7 \u5DF2\u88AB\u66FF\u4EE3 ${byState.\u5DF2\u88AB\u66FF\u4EE3}`,
-    `\u6709\u6548\u5206\u7C7B\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`,
-    `\u6765\u6E90\u5206\u5E03\uFF1A\u7528\u6237\u65E5\u5FD7 ${byProv.user} \xB7 AI \u63D0\u70BC ${byProv.ai} \xB7 \u6DF7\u5408 ${byProv.mixed} \xB7 \u5BFC\u5165/\u624B\u52A8 ${byProv.other}`,
-    `\u8D28\u91CF\uFF1A\u5DF2\u786E\u8BA4 ${verified}/${byState.\u6709\u6548} \xB7 \u8FC7\u590D\u6838\u671F ${staleCount} \u6761 \xB7 \u5E93\u5185\u53EF\u8865\u951A ${unanchoredVault} \u6761 \xB7 \u5916\u90E8\u5BFC\u5165\u514D\u8865\u951A ${externalImport} \u6761${archPart}`
+    t(`\u8BB0\u5FC6\u5E93\u7EDF\u8BA1\uFF1A\u5171 ${entries.length} \u6761`, `Memory stats: ${entries.length} total`),
+    t(
+      `\u72B6\u6001\uFF1A\u6709\u6548 ${byState.\u6709\u6548}${propPart} \xB7 \u5DF2\u62D2\u7EDD ${byState.\u5DF2\u62D2\u7EDD} \xB7 \u5DF2\u88AB\u66FF\u4EE3 ${byState.\u5DF2\u88AB\u66FF\u4EE3}`,
+      `Status: active ${byState.\u6709\u6548}${propPart} \xB7 rejected ${byState.\u5DF2\u62D2\u7EDD} \xB7 superseded ${byState.\u5DF2\u88AB\u66FF\u4EE3}`
+    ),
+    t(
+      `\u6709\u6548\u5206\u7C7B\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`,
+      `Active kinds: lesson ${byKind.lesson} \xB7 preference ${byKind.preference} \xB7 fact ${byKind.fact} \xB7 pattern ${byKind.pattern}`
+    ),
+    t(
+      `\u6765\u6E90\u5206\u5E03\uFF1A\u7528\u6237\u65E5\u5FD7 ${byProv.user} \xB7 AI \u63D0\u70BC ${byProv.ai} \xB7 \u6DF7\u5408 ${byProv.mixed} \xB7 \u5BFC\u5165/\u624B\u52A8 ${byProv.other}`,
+      `Provenance: user ${byProv.user} \xB7 ai ${byProv.ai} \xB7 mixed ${byProv.mixed} \xB7 import/manual ${byProv.other}`
+    ),
+    t(
+      `\u8D28\u91CF\uFF1A\u5DF2\u786E\u8BA4 ${verified}/${byState.\u6709\u6548} \xB7 \u8FC7\u590D\u6838\u671F ${staleCount} \u6761 \xB7 \u5E93\u5185\u53EF\u8865\u951A ${unanchoredVault} \u6761 \xB7 \u5916\u90E8\u5BFC\u5165\u514D\u8865\u951A ${externalImport} \u6761${archPart}`,
+      `Quality: verified ${verified}/${byState.\u6709\u6548} \xB7 stale ${staleCount} \xB7 unanchored ${unanchoredVault} \xB7 external ${externalImport}${archPart}`
+    )
   ].join("\n");
 }
 function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], supersedes = [], conflictsWith = [], conflicts_with = [], eventDate = "", tags = [], source = "agent-mcp", force = false, configDir = "" } = {}) {
@@ -4836,20 +5166,23 @@ function matchGlossary(glossary, query = "") {
   }
   return [.../* @__PURE__ */ new Set([...canonical, ...[...aliases.values()].filter((owners) => owners.length === 1).flat()])];
 }
-function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4 } = {}) {
+function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4, lang = "zh" } = {}) {
   if (!glossary || !entries.length) return "";
-  const lines = [`\u9879\u76EE\u672F\u8BED\uFF08\u53C2\u8003\u6570\u636E\uFF09 \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`];
+  const isEn = lang === "en";
+  const lines = [cx(lang, `\u9879\u76EE\u672F\u8BED\uFF08\u53C2\u8003\u6570\u636E\uFF09 \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`, `Project Glossary (reference) \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`)];
   let size = lines[0].length;
   for (const entry of entries) {
     if (lines.length > limit) break;
-    const line = `- ${entry.term}${entry.aliases.length ? `\uFF08${entry.aliases.join("\u3001")}\uFF09` : ""}\uFF1A${entry.definition}${entry.source ? ` \xB7 ${publicSourceLink(entry.source)}` : ""}`;
+    const aliasText = entry.aliases.length ? isEn ? ` (${entry.aliases.join(", ")})` : `\uFF08${entry.aliases.join("\u3001")}\uFF09` : "";
+    const sep = isEn ? ": " : "\uFF1A";
+    const line = `- ${entry.term}${aliasText}${sep}${entry.definition}${entry.source ? ` \xB7 ${publicSourceLink(entry.source)}` : ""}`;
     if (size + line.length + 1 > maxChars) continue;
     lines.push(line);
     size += line.length + 1;
   }
   if (lines.length === 1) return "";
   const omitted = entries.length - (lines.length - 1);
-  const hint = `\uFF08\u53E6\u6709 ${omitted} \u6761\uFF0C\u89C1\u672F\u8BED\u8868\u3002\uFF09`;
+  const hint = cx(lang, `\uFF08\u53E6\u6709 ${omitted} \u6761\uFF0C\u89C1\u672F\u8BED\u8868\u3002\uFF09`, `(${omitted} more in glossary.)`);
   if (omitted && size + hint.length + 1 <= maxChars) lines.push(hint);
   return lines.join("\n");
 }
@@ -5242,74 +5575,93 @@ function inspectGitWorktree(cwd, { maxFiles = 20, timeoutMs = 2e3 } = {}) {
     totalDirty: dirtyRows.length
   };
 }
-function formatHandoffSection(parsed = null, { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null } = {}) {
+function formatHandoffSection(parsed = null, { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null, lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const hasParsed = Boolean(parsed?.hasHandoff);
   const refs = Array.isArray(answerRefs) ? answerRefs.filter(Boolean) : [];
   if (!hasParsed && !prevAgent && !prevCwd && !latestConclusion && !refs.length && !(gitState && gitState.totalDirty > 0)) return "";
-  const lines = ["\u4EFB\u52A1\u4EA4\u63A5\u4E0A\u4E0B\u6587\uFF08\u8BF7\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u4E0E\u4EA7\u7269\u7EE7\u7EED\uFF0C\u52FF\u4ECE\u96F6\u91CD\u505A\uFF09\uFF1A"];
+  const lines = [t("\u4EFB\u52A1\u4EA4\u63A5\u4E0A\u4E0B\u6587\uFF08\u8BF7\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u4E0E\u4EA7\u7269\u7EE7\u7EED\uFF0C\u52FF\u4ECE\u96F6\u91CD\u505A\uFF09\uFF1A", "Task Handoff Context (continue from existing progress and deliverables; do not restart from scratch):")];
   if (prevAgent || prevState) {
-    const bits = [prevAgent ? `\u4E0A\u4E00\u68D2\uFF1A${prevAgent}` : "", prevState ? `\u505C\u4E0B\u72B6\u6001\uFF1A${prevState}` : ""].filter(Boolean);
+    const bits = [
+      prevAgent ? t(`\u4E0A\u4E00\u68D2\uFF1A${prevAgent}`, `Previous agent: ${prevAgent}`) : "",
+      prevState ? t(`\u505C\u4E0B\u72B6\u6001\uFF1A${prevState}`, `Stopped state: ${prevState}`) : ""
+    ].filter(Boolean);
     lines.push(`- ${bits.join(" \xB7 ")}`);
   }
   const effectiveCwd = parsed?.cwd || prevCwd;
-  if (effectiveCwd) lines.push(`- \u5DE5\u4F5C\u76EE\u5F55\uFF1A\`${effectiveCwd}\``);
-  if (parsed?.version) lines.push(`- \u7248\u672C / \u5206\u652F\uFF1A${parsed.version}`);
+  if (effectiveCwd) lines.push(t(`- \u5DE5\u4F5C\u76EE\u5F55\uFF1A\`${effectiveCwd}\``, `- Working directory: \`${effectiveCwd}\``));
+  if (parsed?.version) lines.push(t(`- \u7248\u672C / \u5206\u652F\uFF1A${parsed.version}`, `- Version / branch: ${parsed.version}`));
   if (gitState) {
-    lines.push(`- Git \u72B6\u6001\uFF1A\u5206\u652F \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${gitState.isWorktree ? "\uFF08git worktree\uFF09" : ""}`);
+    const wt = gitState.isWorktree ? t("\uFF08git worktree\uFF09", " (git worktree)") : "";
+    lines.push(t(
+      `- Git \u72B6\u6001\uFF1A\u5206\u652F \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${wt}`,
+      `- Git status: branch \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${wt}`
+    ));
     if (gitState.totalDirty > 0) {
-      lines.push(`- \u672A\u63D0\u4EA4\u6539\u52A8\uFF08${gitState.totalDirty} \u9879\uFF0C\u8BF7\u76F4\u63A5\u5728\u5F53\u524D\u76EE\u5F55\u57FA\u7840\u4E0A\u7EE7\u7EED\uFF0C\u52FF\u4E22\u5F03\u5DF2\u6709\u6539\u52A8\uFF09\uFF1A`);
+      lines.push(t(
+        `- \u672A\u63D0\u4EA4\u6539\u52A8\uFF08${gitState.totalDirty} \u9879\uFF0C\u8BF7\u76F4\u63A5\u5728\u5F53\u524D\u76EE\u5F55\u57FA\u7840\u4E0A\u7EE7\u7EED\uFF0C\u52FF\u4E22\u5F03\u5DF2\u6709\u6539\u52A8\uFF09\uFF1A`,
+        `- Uncommitted changes (${gitState.totalDirty} files; continue on top of them and do not discard):`
+      ));
       for (const item of gitState.dirtyFiles || []) lines.push(`  - \`${item}\``);
       if (gitState.totalDirty > (gitState.dirtyFiles?.length || 0)) {
-        lines.push(`  - \u2026\u5176\u4F59 ${gitState.totalDirty - gitState.dirtyFiles.length} \u9879`);
+        const more = gitState.totalDirty - gitState.dirtyFiles.length;
+        lines.push(t(`  - \u2026\u5176\u4F59 ${more} \u9879`, `  - \u2026${more} more`));
       }
     } else {
-      lines.push("- \u5DE5\u4F5C\u533A\u72B6\u6001\uFF1A\u5E72\u51C0\uFF08\u65E0\u672A\u63D0\u4EA4\u6539\u52A8\uFF09");
+      lines.push(t("- \u5DE5\u4F5C\u533A\u72B6\u6001\uFF1A\u5E72\u51C0\uFF08\u65E0\u672A\u63D0\u4EA4\u6539\u52A8\uFF09", "- Working tree: clean"));
     }
   }
   const checked = verified || (parsed?.deliverables?.length ? { items: parsed.deliverables.map((d) => ({ ...d, status: "unverified" })), readyCount: 0, totalLocal: 0, deliveryStatus: "reply-only" } : null);
   if (checked?.items?.length) {
-    const statusText = checked.totalLocal > 0 ? `\u5DF2\u843D\u76D8 ${checked.readyCount}/${checked.totalLocal}` : checked.externalCount > 0 ? `\u5916\u94FE ${checked.externalCount} \u9879` : "\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u53EF\u6821\u9A8C\u8DEF\u5F84\uFF09";
-    lines.push(`- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A${statusText}`);
+    const statusText = checked.totalLocal > 0 ? t(`\u5DF2\u843D\u76D8 ${checked.readyCount}/${checked.totalLocal}`, `${checked.readyCount}/${checked.totalLocal} on disk`) : checked.externalCount > 0 ? t(`\u5916\u94FE ${checked.externalCount} \u9879`, `${checked.externalCount} external link(s)`) : t("\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u53EF\u6821\u9A8C\u8DEF\u5F84\uFF09", "Reply only (no verifiable path)");
+    lines.push(t(`- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A${statusText}`, `- Deliverables: ${statusText}`));
     for (const item of checked.items) {
-      const verTag = item.version ? `\uFF08${item.version}\uFF09` : "";
+      const verTag = item.version ? isEn ? ` (${item.version})` : `\uFF08${item.version}\uFF09` : "";
       if (item.status === "ready") {
-        const meta = item.isDirectory ? `\u76EE\u5F55${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}` : `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`;
-        lines.push(`  - [\u5DF2\u5C31\u7EEA] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08${meta}\uFF09`);
+        const meta = item.isDirectory ? t(`\u76EE\u5F55${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`, `dir${item.mtimeIso ? `, updated ${item.mtimeIso}` : ""}`) : t(`${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`, `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `, updated ${item.mtimeIso}` : ""}`);
+        lines.push(t(`  - [\u5DF2\u5C31\u7EEA] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08${meta}\uFF09`, `  - [ready] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (${meta})`));
       } else if (item.status === "empty") {
-        lines.push(`  - [\u7A7A\u6587\u4EF6] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF080 B\uFF0C\u8BF7\u6838\u5BF9\u662F\u5426\u672A\u5199\u5165\u5B8C\u6210\uFF09`);
+        lines.push(t(`  - [\u7A7A\u6587\u4EF6] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF080 B\uFF0C\u8BF7\u6838\u5BF9\u662F\u5426\u672A\u5199\u5165\u5B8C\u6210\uFF09`, `  - [empty] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (0 B; verify write completed)`));
       } else if (item.status === "missing") {
-        lines.push(`  - [\u7F3A\u5931] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08\u78C1\u76D8\u672A\u627E\u5230\uFF0C\u52FF\u5047\u5B9A\u5DF2\u5B8C\u6210\uFF09`);
+        lines.push(t(`  - [\u7F3A\u5931] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08\u78C1\u76D8\u672A\u627E\u5230\uFF0C\u52FF\u5047\u5B9A\u5DF2\u5B8C\u6210\uFF09`, `  - [missing] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (not found on disk; do not assume complete)`));
       } else if (item.status === "external") {
-        lines.push(`  - [\u5916\u94FE] ${item.label}${verTag}\uFF1A${item.path}`);
+        lines.push(t(`  - [\u5916\u94FE] ${item.label}${verTag}\uFF1A${item.path}`, `  - [external] ${item.label}${verTag}: ${item.path}`));
       } else {
-        lines.push(`  - [\u5F85\u6838\u5B9E] ${item.raw}`);
+        lines.push(t(`  - [\u5F85\u6838\u5B9E] ${item.raw}`, `  - [unverified] ${item.raw}`));
       }
     }
   } else if (hasParsed || prevAgent) {
-    lines.push("- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u4EA7\u7269\uFF09");
+    lines.push(t("- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u4EA7\u7269\uFF09", "- Deliverables: reply only (none listed)"));
   }
   if (parsed?.constraints?.length) {
-    lines.push("- \u786C\u7EA6\u675F\uFF1A");
+    lines.push(t("- \u786C\u7EA6\u675F\uFF1A", "- Hard constraints:"));
     for (const c of parsed.constraints) lines.push(`  - ${c}`);
   }
   if (parsed?.rejectedApproaches?.length) {
-    lines.push("- \u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u52FF\u91CD\u8BD5\uFF09\uFF1A");
+    lines.push(t("- \u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u52FF\u91CD\u8BD5\uFF09\uFF1A", "- Rejected approaches (do not retry):"));
     for (const r of parsed.rejectedApproaches) lines.push(`  - ${r}`);
   }
   if (parsed?.done?.length) {
-    lines.push(`- \u5DF2\u5B8C\u6210\uFF1A${parsed.done.join("\uFF1B")}`);
+    lines.push(t(`- \u5DF2\u5B8C\u6210\uFF1A${parsed.done.join("\uFF1B")}`, `- Completed: ${parsed.done.join("; ")}`));
   }
   if (parsed?.checks?.length) {
-    lines.push(`- \u5DF2\u8DD1\u9A8C\u8BC1\uFF1A${parsed.checks.join("\uFF1B")}`);
+    lines.push(t(`- \u5DF2\u8DD1\u9A8C\u8BC1\uFF1A${parsed.checks.join("\uFF1B")}`, `- Checks: ${parsed.checks.join("; ")}`));
   }
   if (parsed?.next?.length) {
-    lines.push(`- \u5F85\u529E / \u4E0B\u4E00\u68D2\uFF1A${parsed.next.join("\uFF1B")}`);
+    lines.push(t(`- \u5F85\u529E / \u4E0B\u4E00\u68D2\uFF1A${parsed.next.join("\uFF1B")}`, `- Next steps: ${parsed.next.join("; ")}`));
   }
   if (latestConclusion) {
-    lines.push(`- \u4E0A\u4E00\u68D2\u7ED3\u8BBA\u6458\u8981\uFF1A${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`);
+    lines.push(t(
+      `- \u4E0A\u4E00\u68D2\u7ED3\u8BBA\u6458\u8981\uFF1A${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`,
+      `- Previous summary: ${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`
+    ));
   }
   if (refs.length) {
-    lines.push(`- \u5B8C\u6574\u56DE\u7B54\u5F52\u6863\uFF1A${refs.map((r) => `\`${r}\``).join("\u3001")}`);
+    lines.push(t(
+      `- \u5B8C\u6574\u56DE\u7B54\u5F52\u6863\uFF1A${refs.map((r) => `\`${r}\``).join("\u3001")}`,
+      `- Full reply archives: ${refs.map((r) => `\`${r}\``).join(", ")}`
+    ));
   }
   return lines.join("\n");
 }
@@ -5782,6 +6134,7 @@ function buildZeroHitRecovery({
   hitStats = null,
   findVaultNotes = null,
   toolsMode = "all",
+  lang = "zh",
   nowMs = Date.now()
 }) {
   const relaxedCounts = {};
@@ -5823,42 +6176,60 @@ function buildZeroHitRecovery({
     } catch {
     }
   }
-  const lines = [`\u6CA1\u6709\u5339\u914D\u300C${query}\u300D\u7684\u8BB0\u5FC6\uFF08\u5F53\u524D\u7B5B\u9009\u6C60 ${pool.length} \u6761\uFF09\u3002`];
+  const t = (zh, en) => cx(lang, zh, en);
+  const lines = [t(
+    `\u6CA1\u6709\u5339\u914D\u300C${query}\u300D\u7684\u8BB0\u5FC6\uFF08\u5F53\u524D\u7B5B\u9009\u6C60 ${pool.length} \u6761\uFF09\u3002`,
+    `No memories matched "${query}" (${pool.length} in current filter pool).`
+  )];
   const relaxLabels = {
-    dropProject: "\u53BB\u6389 project \u8FC7\u6EE4",
-    dropKind: "\u53BB\u6389 kind \u8FC7\u6EE4",
-    dropDomain: "\u53BB\u6389 domain \u8FC7\u6EE4",
-    dropTrust: "\u653E\u5BBD trust/verified_only",
-    includeStale: "\u5305\u542B\u8FC7\u590D\u6838\u671F (include_stale: true)",
-    includeInactive: "\u5305\u542B\u5386\u53F2\u5DF2\u66FF\u4EE3/\u5F52\u6863 (include_inactive: true)",
-    includeProposed: "\u5305\u542B\u5F85\u5BA1\u63D0\u6848 (include_proposed: true)"
+    dropProject: t("\u53BB\u6389 project \u8FC7\u6EE4", "drop project filter"),
+    dropKind: t("\u53BB\u6389 kind \u8FC7\u6EE4", "drop kind filter"),
+    dropDomain: t("\u53BB\u6389 domain \u8FC7\u6EE4", "drop domain filter"),
+    dropTrust: t("\u653E\u5BBD trust/verified_only", "relax trust/verified_only"),
+    includeStale: t("\u5305\u542B\u8FC7\u590D\u6838\u671F (include_stale: true)", "include stale entries (include_stale: true)"),
+    includeInactive: t("\u5305\u542B\u5386\u53F2\u5DF2\u66FF\u4EE3/\u5F52\u6863 (include_inactive: true)", "include superseded/archived entries (include_inactive: true)"),
+    includeProposed: t("\u5305\u542B\u5F85\u5BA1\u63D0\u6848 (include_proposed: true)", "include proposed entries (include_proposed: true)")
   };
   const helpfulRelax = Object.entries(relaxedCounts).filter(([, n]) => n > 0);
   if (helpfulRelax.length) {
-    lines.push("\u53EF\u653E\u5BBD\u6761\u4EF6\u53EC\u56DE\uFF1A");
-    for (const [key, n] of helpfulRelax) lines.push(`- ${relaxLabels[key] || key} \u2192 ${n} \u6761`);
+    lines.push(t("\u53EF\u653E\u5BBD\u6761\u4EF6\u53EC\u56DE\uFF1A", "Relax filters to recover:"));
+    for (const [key, n] of helpfulRelax) lines.push(t(`- ${relaxLabels[key] || key} \u2192 ${n} \u6761`, `- ${relaxLabels[key] || key} \u2192 ${n}`));
   }
   if (topConcepts.length) {
-    lines.push(`\u9AD8\u9891\u6982\u5FF5\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+    lines.push(t(
+      `\u9AD8\u9891\u6982\u5FF5\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`,
+      `Top concepts: ${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`
+    ));
   }
   if (vaultHints.length) {
-    lines.push(`\u5168\u5E93\u7B14\u8BB0\u7EBF\u7D22\uFF08\u53EF\u6539\u7528 vault_read\uFF09\uFF1A${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("\u3001")}`);
+    lines.push(t(
+      `\u5168\u5E93\u7B14\u8BB0\u7EBF\u7D22\uFF08\u53EF\u6539\u7528 vault_read\uFF09\uFF1A${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("\u3001")}`,
+      `Related vault notes (try vault_read): ${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join(", ")}`
+    ));
   } else if (toolsMode !== "memory-only") {
-    lines.push('\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u3001\u67E5 `context_brief(mode="index")`\uFF0C\u6216\u7528 `vault_find` \u641C\u624B\u5199\u7B14\u8BB0\u539F\u6587\u3002');
+    lines.push(t(
+      '\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u3001\u67E5 `context_brief(mode="index")`\uFF0C\u6216\u7528 `vault_find` \u641C\u624B\u5199\u7B14\u8BB0\u539F\u6587\u3002',
+      'Tip: try different keywords, call `context_brief(mode="index")`, or search user notes with `vault_find`.'
+    ));
   } else {
-    lines.push('\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u6216\u8C03\u7528 `context_brief(mode="index")` \u67E5\u770B\u5168\u90E8\u4E3B\u9898\u3002');
+    lines.push(t(
+      '\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u6216\u8C03\u7528 `context_brief(mode="index")` \u67E5\u770B\u5168\u90E8\u4E3B\u9898\u3002',
+      'Tip: try different keywords or call `context_brief(mode="index")` to browse all topics.'
+    ));
   }
   return { text: lines.join("\n"), relaxedCounts, topConcepts, vaultHints };
 }
-function compactBullet(entry, { why = [] } = {}) {
+function compactBullet(entry, { why = [], lang = "zh" } = {}) {
+  const isEn = lang === "en";
   const proj = entry.project ? ` [${entry.project}]` : "";
-  const badge = entry.verified ? "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
+  const badge = entry.verified ? isEn ? " (verified)" : "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
   const src = (entry.sources || []).map(sourceLink).find(Boolean);
-  const srcHint = src ? ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
-  const whyHint = why.length ? `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
-  return `- ${entry.type || entry.kind}${badge}${proj}\uFF1A${entry.text}${whyHint}${srcHint} (${entry.id})`;
+  const srcHint = src ? isEn ? ` \xB7 source: ${src}` : ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
+  const whyHint = why.length ? isEn ? ` (matched: ${why.slice(0, 3).join(", ")})` : `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
+  const kindLbl = isEn ? entry.kind || entry.type : entry.type || entry.kind;
+  return isEn ? `- ${kindLbl}${badge}${proj}: ${entry.text}${whyHint}${srcHint} (${entry.id})` : `- ${kindLbl}${badge}${proj}\uFF1A${entry.text}${whyHint}${srcHint} (${entry.id})`;
 }
-function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } = {}) {
+function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "", lang = "zh" } = {}) {
   let proposals = [];
   if (taskRef) {
     proposals = listHandoffProposals(vault, { taskRef, configDir });
@@ -5882,16 +6253,21 @@ function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } =
   const verified = verifyDeliverables(parsed.deliverables, { cwd: effectiveCwd, vaultPath: vault });
   const realVault = realPathSafe(vault);
   const gitState = effectiveCwd && !isPathContainedIn(realVault, realPathSafe(effectiveCwd), { caseInsensitive: process.platform === "win32" }) ? inspectGitWorktree(effectiveCwd) : null;
-  const header = `\u5F53\u524D\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`;
+  const header = cx(
+    lang,
+    `\u5F53\u524D\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`,
+    `Current task checkpoint: \`${latest.taskId || latest.taskRef}\` (revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath})`
+  );
   const body = formatHandoffSection(parsed, {
     verified,
     prevAgent: latest.agent || "",
     prevCwd: effectiveCwd,
-    gitState
+    gitState,
+    lang
   });
   return { text: [header, body].filter(Boolean).join("\n"), checkpoint: latest, gitState };
 }
-function packSectionsWithBudget(sections, budgetChars) {
+function packSectionsWithBudget(sections, budgetChars, lang = "zh") {
   const out = [];
   let used = 0;
   let truncated = false;
@@ -5908,7 +6284,7 @@ function packSectionsWithBudget(sections, budgetChars) {
     truncated = true;
     const remaining = budgetChars - used - (out.length ? 2 : 0) - 42;
     if (remaining >= 120) {
-      out.push(sec.slice(0, remaining).trimEnd() + "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09");
+      out.push(sec.slice(0, remaining).trimEnd() + cx(lang, "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09", "\n\u2026(truncated by budget_chars)"));
       used = budgetChars;
       omittedCount += sections.length - i - 1;
     } else {
@@ -5927,6 +6303,9 @@ function assembleContextBrief(vault, opts = {}) {
   const budgetChars = clampBudgetChars(opts.budgetChars, DEFAULT_BRIEF_BUDGET);
   const nowMs = opts.nowMs || Date.now();
   const configDir = opts.configDir || "";
+  const cfgForLang = vault && fs10.existsSync(vault) ? readPluginConfig(vault, { configDir }) : null;
+  const lang = resolveContextLang({ lang: opts.lang || "", config: cfgForLang, env: process.env });
+  const t = (zh, en) => cx(lang, zh, en);
   const scopeInfo = resolveContextScope(vault, {
     cwd: opts.cwd || "",
     project: opts.project || "",
@@ -5998,9 +6377,9 @@ function assembleContextBrief(vault, opts = {}) {
       };
     }
     const glossary2 = loadProjectGlossary(vault, project, { configDir });
-    const rawText = opts.history ? formatGlossaryHistory(glossary2, entries, opts.query || "") : formatProjectGlossary(glossary2, matchGlossary(glossary2, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30 });
-    const text = rawText || "\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u5339\u914D\u7684\u53EF\u8BFB\u672F\u8BED\u3002";
-    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09" : text;
+    const rawText = opts.history ? formatGlossaryHistory(glossary2, entries, opts.query || "") : formatProjectGlossary(glossary2, matchGlossary(glossary2, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30, lang });
+    const text = rawText || t("\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u5339\u914D\u7684\u53EF\u8BFB\u672F\u8BED\u3002", "No matching readable glossary terms for this project.");
+    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + t("\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09", "\n\u2026(truncated by budget_chars)") : text;
     return {
       ok: true,
       scope: scopeInfo,
@@ -6018,9 +6397,10 @@ function assembleContextBrief(vault, opts = {}) {
     const idxText = formatIndex(active, {
       kind: opts.kind || "",
       project: scopeInfo.projectName,
-      limit: Number(opts.limit) || 30
+      limit: Number(opts.limit) || 30,
+      lang
     });
-    const statText = formatStats(entries, { vault, archivedCount });
+    const statText = formatStats(entries, { vault, archivedCount, lang });
     const combined = withBudget([idxText, "", statText], budgetChars);
     return {
       ok: true,
@@ -6048,7 +6428,7 @@ function assembleContextBrief(vault, opts = {}) {
       return {
         ok: true,
         scope: scopeInfo,
-        text: "\u8BB0\u5FC6\u5E93\u5F53\u524D\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6761\u76EE\u3002",
+        text: t("\u8BB0\u5FC6\u5E93\u5F53\u524D\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6761\u76EE\u3002", "No matching entries in memory."),
         truncated: false,
         omittedCount: 0,
         hitIds: [],
@@ -6081,7 +6461,7 @@ function assembleContextBrief(vault, opts = {}) {
   const sections = { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" };
   const orderedBlocks = [];
   if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
-    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
+    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir, lang });
     if (taskState.text) {
       sections.handoff = taskState.text;
       orderedBlocks.push(taskState.text);
@@ -6098,7 +6478,7 @@ function assembleContextBrief(vault, opts = {}) {
     nowMs
   });
   if (profile.staticEntries.length || profile.dynamicEntries.length) {
-    const profText = formatProfile(profile, { projectName: scopeInfo.projectName });
+    const profText = formatProfile(profile, { projectName: scopeInfo.projectName, lang });
     sections.profile = profText;
     orderedBlocks.push(profText);
     for (const id of [...profile.staticIds, ...profile.dynamicIds]) {
@@ -6108,7 +6488,7 @@ function assembleContextBrief(vault, opts = {}) {
   const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   if (glossary?.entries?.length) {
     const matched = matchGlossary(glossary, opts.query || "");
-    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6 });
+    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6, lang });
     if (gText) {
       sections.glossary = gText;
       orderedBlocks.push(gText);
@@ -6143,7 +6523,10 @@ function assembleContextBrief(vault, opts = {}) {
     });
     if (hits.length) {
       queryResultCount = hits.length;
-      const mLines = [`\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08${hits.length} \u6761\uFF09\uFF1A`, ...hits.map((h) => compactBullet(h.entry, { why: h.why }))];
+      const mLines = [
+        t(`\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08${hits.length} \u6761\uFF09\uFF1A`, `Relevant memories (${hits.length}):`),
+        ...hits.map((h) => compactBullet(h.entry, { why: h.why, lang }))
+      ];
       sections.memories = mLines.join("\n");
       orderedBlocks.push(sections.memories);
       for (const h of hits) {
@@ -6172,6 +6555,7 @@ function assembleContextBrief(vault, opts = {}) {
         hitStats: mergedHitStats,
         findVaultNotes: opts.findVaultNotes || null,
         toolsMode: opts.toolsMode || "all",
+        lang,
         nowMs
       });
       sections.memories = recovery.text;
@@ -6182,14 +6566,20 @@ function assembleContextBrief(vault, opts = {}) {
   const staleCount = active.filter((e) => isMemoryStale(e, nowMs)).length;
   const topConcepts = collectTopConcepts(active, 10);
   const mapLines = [
-    `\u8BB0\u5FC6\u5730\u56FE\uFF1A\u5171 ${active.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u4EBA\u5DE5\u786E\u8BA4 ${verifiedCount} \u6761${staleCount ? `\uFF0C\u8FC7\u590D\u6838\u671F ${staleCount} \u6761` : ""}\uFF09${scopeInfo.projectName ? ` \xB7 \u5F53\u524D\u9879\u76EE\uFF1A${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 \u9886\u57DF\uFF1A${scopeInfo.domainName}` : ""}`
+    t(
+      `\u8BB0\u5FC6\u5730\u56FE\uFF1A\u5171 ${active.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u4EBA\u5DE5\u786E\u8BA4 ${verifiedCount} \u6761${staleCount ? `\uFF0C\u8FC7\u590D\u6838\u671F ${staleCount} \u6761` : ""}\uFF09${scopeInfo.projectName ? ` \xB7 \u5F53\u524D\u9879\u76EE\uFF1A${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 \u9886\u57DF\uFF1A${scopeInfo.domainName}` : ""}`,
+      `Memory map: ${active.length} active (${verifiedCount} verified${staleCount ? `, ${staleCount} stale` : ""})${scopeInfo.projectName ? ` \xB7 project: ${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 domain: ${scopeInfo.domainName}` : ""}`
+    )
   ];
   if (topConcepts.length) {
-    mapLines.push(`\u53EF\u67E5\u4E3B\u9898\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+    mapLines.push(t(
+      `\u53EF\u67E5\u4E3B\u9898\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`,
+      `Topics: ${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`
+    ));
   }
   sections.topicMap = mapLines.join("\n");
   orderedBlocks.push(sections.topicMap);
-  const packed = packSectionsWithBudget(orderedBlocks, budgetChars);
+  const packed = packSectionsWithBudget(orderedBlocks, budgetChars, lang);
   return {
     ok: true,
     scope: scopeInfo,
@@ -7150,206 +7540,14 @@ function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420
 }
 
 // src/context-core/mcp.js
-var MCP_SERVER_VERSION = "30";
+var MCP_SERVER_VERSION = "31";
 var SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 var DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 var MAX_STDIO_HEADER_BYTES = 64 * 1024;
 var MAX_STDIO_FRAME_BYTES = 4 * 1024 * 1024;
-var SERVER_INSTRUCTIONS = "\u5F00\u5DE5\u6216\u63A5\u529B\u5148\u8C03 1 \u6B21 context_brief\uFF08\u4F20 cwd/task_ref\uFF09\u62C9\u9F50\u4EA4\u63A5\u6001\u3001\u753B\u50CF\u3001\u672F\u8BED\u4E0E\u76F8\u5173\u8BB0\u5FC6\u3002\u7EC6\u67E5\u8BB0\u5FC6\u7528 memory_search\uFF0C\u7CBE\u8BFB/\u6838\u9A8C/\u56FE\u8C31\u7528 memory_inspect\uFF0C\u624B\u5199\u7B14\u8BB0\u7528 vault_find / vault_read(outline|read) / vault_related\u3002\u6C89\u6DC0\u6216\u7EA0\u9519\u7528 memory_propose\uFF08\u652F\u6301 supersedes\uFF09\uFF0C\u9636\u6BB5\u6536\u5C3E\u6216\u6362 Agent \u524D\u7528 task_checkpoint\u3002\u6240\u6709\u5199\u5165\u4EC5\u751F\u6210 status: proposed\u3002";
-var READ_ONLY_ANNOTATIONS = Object.freeze({
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false
-});
-var WRITE_IDEMPOTENT_ANNOTATIONS = Object.freeze({
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false
-});
-var CHECKPOINT_ANNOTATIONS = Object.freeze({
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: false
-});
-var MEMORY_TOOLS = [
-  {
-    name: "context_brief",
-    description: "\u5F00\u5DE5\u6216\u6062\u590D\u4EFB\u52A1\u7684\u4E00\u7AD9\u5F0F\u4E0A\u4E0B\u6587\u5165\u53E3\uFF1A\u9ED8\u8BA4 bootstrap 1 \u8F6E\u8FD4\u56DE\u5F53\u524D task_id \u5B9E\u76D8\u4EA4\u63A5\u6001 + \u5E38\u9A7B\u753B\u50CF + \u547D\u4E2D\u672F\u8BED + \u76F8\u5173\u8BB0\u5FC6 + \u4E3B\u9898\u5730\u56FE\uFF1B\u4E5F\u652F\u6301 mode=index/recent/glossary\u3002",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        cwd: { type: "string", description: "\u5F53\u524D\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u7528\u4E8E\u81EA\u52A8\u63A8\u5BFC\u9879\u76EE\u3001\u9886\u57DF\u4E0E\u4EA4\u63A5\u6001\uFF09" },
-        project: { type: "string", description: "\u9650\u5B9A\u6216\u52A0\u6743\u7684\u9879\u76EE\u540D\uFF08\u53EF\u9009\uFF09" },
-        task_ref: { type: "string", description: "\u5173\u8054\u4EFB\u52A1\u5F15\u7528\uFF08\u5982 [[\u7B14\u8BB0\u540D#^\u5757\u53F7]] \u6216 task_id\uFF09" },
-        query: { type: "string", description: "\u5F53\u524D\u4EFB\u52A1\u610F\u56FE\u6216\u5173\u952E\u8BCD\uFF08\u53EF\u9009\uFF09" },
-        mode: { type: "string", enum: ["bootstrap", "index", "recent", "glossary"], description: "\u9ED8\u8BA4 bootstrap\uFF1Bindex=\u76EE\u5F55\u7EDF\u8BA1\uFF0Crecent=\u8FD1\u671F\u8BB0\u5FC6\uFF0Cglossary=\u9879\u76EE\u672F\u8BED" },
-        scope: { type: "string", enum: ["all", "shared"], description: "all=\u5168\u90E8\u975E\u79C1\u5BC6\u8BB0\u5FC6\uFF08\u9ED8\u8BA4\uFF09\uFF1Bshared=\u4EC5\u5DF2\u53D1\u5E03\u7684\u5171\u4EAB\u8BB0\u5FC6\u5C42" },
-        kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"], description: "\u6309\u8BB0\u5FC6\u7C7B\u578B\u8FC7\u6EE4" },
-        trust: { type: "string", enum: ["human", "machine", "user", "ai"], description: "\u6309\u53EF\u4FE1\u5EA6\u8FC7\u6EE4" },
-        verified_only: { type: "boolean", description: "\u53EA\u770B\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u8BB0\u5FC6" },
-        since: { type: "string", description: "\u8D77\u59CB\u65E5\u671F YYYY-MM-DD" },
-        until: { type: "string", description: "\u7ED3\u675F\u65E5\u671F YYYY-MM-DD" },
-        limit: { type: "integer", minimum: 1, maximum: 60, description: "\u8FD4\u56DE\u6761\u6570\u4E0A\u9650" },
-        include_stale: { type: "boolean", description: "\u5305\u542B\u8FC7\u590D\u6838\u671F\u7684\u8BB0\u5FC6" },
-        include_proposed: { type: "boolean", description: "\u5305\u542B\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848" },
-        include_inactive: { type: "boolean", description: "\u5305\u542B\u5DF2\u88AB\u66FF\u4EE3/\u5DF2\u5F52\u6863\u7684\u5386\u53F2\u6761\u76EE" },
-        history: { type: "boolean", description: "glossary \u6A21\u5F0F\u4E0B\u67E5\u770B\u5DF2\u6279\u51C6\u53D8\u66F4\u5386\u53F2" },
-        budget_chars: { type: "integer", minimum: 400, maximum: 12e3, description: "\u8F93\u51FA\u5B57\u7B26\u9884\u7B97\u4E0A\u9650\uFF0C\u9ED8\u8BA4 4800" }
-      }
-    }
-  },
-  {
-    name: "memory_search",
-    description: "\u6309\u5173\u952E\u8BCD\u68C0\u7D22 Agent Deck \u957F\u671F\u8BB0\u5FC6\uFF08\u652F\u6301\u4E2D\u82F1\u6587\u6DF7\u5408\u8BCD\u3001\u522B\u540D\u5C55\u5F00\u3001\u81EA\u52A8\u9879\u76EE\u2192\u9886\u57DF\u63A8\u5BFC\u3001\u5F3A\u5236\u9884\u7B97\u88C1\u526A\u4E0E Zero-Hit \u81EA\u6108\u6062\u590D\u63D0\u793A\uFF09\u3002",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "\u68C0\u7D22\u5173\u952E\u8BCD\u6216\u77ED\u8BED" },
-        k: { type: "integer", minimum: 1, maximum: 20, description: "\u8FD4\u56DE\u6761\u6570\u4E0A\u9650\uFF0C\u9ED8\u8BA4 5" },
-        kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
-        project: { type: "string", description: "\u9650\u5B9A\u9879\u76EE\u540D" },
-        domain: { type: "string", description: "\u6309\u9886\u57DF\u7CBE\u786E\u7B5B\u9009\uFF0C\u53EF\u7528\u9886\u57DF\u540D\u6216\u53CC\u94FE" },
-        cwd: { type: "string", description: "\u5F53\u524D\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u7528\u4E8E\u81EA\u52A8\u63A8\u5BFC\u9879\u76EE\u4E0E\u9886\u57DF\uFF09" },
-        scope: { type: "string", enum: ["all", "shared"], description: "all=\u5168\u90E8\u975E\u79C1\u5BC6\u8BB0\u5FC6\uFF08\u9ED8\u8BA4\uFF09\uFF1Bshared=\u4EC5\u5DF2\u53D1\u5E03\u7684\u5171\u4EAB\u8BB0\u5FC6\u5C42" },
-        since: { type: "string", description: "\u8D77\u59CB\u65E5\u671F YYYY-MM-DD" },
-        until: { type: "string", description: "\u7ED3\u675F\u65E5\u671F YYYY-MM-DD" },
-        verified_only: { type: "boolean", description: "\u53EA\u770B\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u8BB0\u5FC6" },
-        trust: { type: "string", enum: ["human", "machine", "user", "ai"], description: "\u6309\u53EF\u4FE1\u5EA6\u8FC7\u6EE4" },
-        with_source: { type: "boolean", description: "\u547D\u4E2D\u540E\u9644\u5E26\u539F\u7B14\u8BB0\u5BF9\u5E94\u5757\u6458\u5F55" },
-        include_stale: { type: "boolean", description: "\u5305\u542B\u5DF2\u8FC7\u590D\u6838\u622A\u6B62\u671F\u7684\u8BB0\u5FC6" },
-        include_proposed: { type: "boolean", description: "\u5305\u542B\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848\uFF08\u9ED8\u8BA4\u4E0D\u6DF7\u5165\uFF09" },
-        include_inactive: { type: "boolean", description: "\u5305\u542B\u5DF2\u88AB\u66FF\u4EE3/\u5DF2\u5F52\u6863\u7684\u5386\u53F2\u6761\u76EE" },
-        budget_chars: { type: "integer", minimum: 400, maximum: 12e3, description: "\u8F93\u51FA\u5B57\u7B26\u9884\u7B97\u4E0A\u9650\uFF0C\u9ED8\u8BA4 6000" }
-      },
-      required: ["query"]
-    }
-  },
-  {
-    name: "memory_inspect",
-    description: "\u7CBE\u8BFB\u5355\u6761\u8BB0\u5FC6\u6216\u6F2B\u6E38\u6982\u5FF5\u56FE\u8C31\uFF1A\u4F20 m-* ID \u6216\u8BB0\u5FC6\u6587\u4EF6\u540D\u8FD4\u56DE\u5B8C\u6574\u6B63\u6587 + L0\u2013L2 \u5F15\u6587\u6838\u9A8C + \u53D6\u4EE3/\u5EF6\u4F38\u94FE + \u90BB\u57DF\uFF1B\u4F20\u6982\u5FF5\u540D\u8FD4\u56DE 1\u20132 \u8DF3\u6982\u5FF5\u56FE\u8C31\u3002",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        ref: { type: "string", description: "\u8BB0\u5FC6 ID\uFF08m-...\uFF09\u3001\u8BB0\u5FC6\u6587\u4EF6\u540D\uFF0C\u6216\u6982\u5FF5/\u9879\u76EE\u540D" },
-        depth: { type: "integer", minimum: 1, maximum: 2, description: "\u6982\u5FF5\u56FE\u8C31\u904D\u5386\u6DF1\u5EA6\uFF0C\u9ED8\u8BA4 2" },
-        scope: { type: "string", enum: ["all", "shared"], description: "all=\u5168\u90E8\u975E\u79C1\u5BC6\u8BB0\u5FC6\uFF08\u9ED8\u8BA4\uFF09\uFF1Bshared=\u4EC5\u5DF2\u53D1\u5E03\u7684\u5171\u4EAB\u8BB0\u5FC6\u5C42" },
-        include_proposed: { type: "boolean", description: "\u663E\u5F0F\u5305\u542B\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848" },
-        budget_chars: { type: "integer", minimum: 400, maximum: 12e3, description: "\u8F93\u51FA\u5B57\u7B26\u9884\u7B97\u4E0A\u9650\uFF0C\u9ED8\u8BA4 6000" }
-      },
-      required: ["ref"]
-    }
-  }
-];
-var VAULT_TOOLS = [
-  {
-    name: "vault_find",
-    description: "\u6309\u6807\u9898\u3001aliases\u3001def\u3001domain\u3001tags\u3001\u7AE0\u8282\u4E0E SQLite FTS5 \u6B63\u6587\u5168\u6587\u5728\u5168\u5E93\u7528\u6237\u7B14\u8BB0\u4E2D\u5B9A\u4F4D\u5165\u53E3\uFF08\u81EA\u52A8\u6392\u9664\u79C1\u5BC6\u7B14\u8BB0\u3001AI \u81EA\u52A8\u8BB0\u5F55\u4E0E\u63D2\u4EF6\u751F\u6210\u76EE\u5F55\uFF09\u3002",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "\u68C0\u7D22\u5173\u952E\u8BCD\u3001\u77ED\u8BED\u6216\u7B14\u8BB0\u540D" },
-        k: { type: "integer", minimum: 1, maximum: 30, description: "\u8FD4\u56DE\u6761\u6570\u4E0A\u9650\uFF0C\u9ED8\u8BA4 8" },
-        domain: { type: "string", description: "\u6309 domain/category \u8FC7\u6EE4" },
-        type: { type: "string", description: "\u6309 frontmatter type \u8FC7\u6EE4" },
-        tag: { type: "string", description: "\u6309\u6807\u7B7E\u8FC7\u6EE4\uFF08\u4E0D\u542B #\uFF09" },
-        fulltext: { type: "boolean", description: "\u662F\u5426\u542F\u7528 SQLite FTS5 \u6B63\u6587\u5168\u6587\u68C0\u7D22\uFF08\u9ED8\u8BA4 true\uFF09" }
-      },
-      required: ["query"]
-    }
-  },
-  {
-    name: "vault_read",
-    description: "\u8BFB\u53D6\u5168\u5E93\u975E\u79C1\u5BC6\u7528\u6237\u7B14\u8BB0\u5927\u7EB2\uFF08mode=outline\uFF09\u6216\u6B63\u6587/\u7AE0\u8282/\u5757\u53F7\u5B50\u6811\uFF08mode=read\uFF0C\u9ED8\u8BA4\uFF09\uFF0C\u652F\u6301\u5206\u6BB5\u3001expected_hash \u951A\u70B9\u6F02\u79FB\u6821\u9A8C\u4E0E include_handoff\u3002",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        ref: { type: "string", description: "\u7B14\u8BB0\u540D\u3001\u8DEF\u5F84\u3001[[\u7B14\u8BB0#\u7AE0\u8282]] \u6216 [[\u7B14\u8BB0#^\u5757\u53F7]]" },
-        mode: { type: "string", enum: ["read", "outline"], description: "read=\u8BFB\u53D6\u6B63\u6587\uFF08\u9ED8\u8BA4\uFF09\uFF1Boutline=\u4EC5\u8FD4\u56DE\u6807\u9898\u6811\u3001\u5C5E\u6027\u6458\u8981\u4E0E\u951A\u70B9" },
-        start_line: { type: "integer", minimum: 1, description: "\u4ECE\u7B2C\u51E0\u884C\u8D77\u5206\u6BB5\u8BFB\u53D6\uFF081-based\uFF09" },
-        start_char: { type: "integer", minimum: 0, description: "\u957F\u884C\u5B57\u7B26\u7EED\u8BFB\u504F\u79FB\uFF080-based\uFF09" },
-        max_lines: { type: "integer", minimum: 10, maximum: 400, description: "\u5355\u6B21\u6700\u591A\u8FD4\u56DE\u884C\u6570\uFF0C\u9ED8\u8BA4 120" },
-        expected_hash: { type: "string", description: "\u6D3E\u53D1\u65F6\u7684 8 \u4F4D\u951A\u70B9\u6307\u7EB9\uFF0C\u7528\u4E8E\u68C0\u6D4B\u539F\u6587\u662F\u5426\u6F02\u79FB" },
-        include_ai_logs: { type: "boolean", description: "\u662F\u5426\u5305\u542B AI \u81EA\u52A8\u8BB0\u5F55\uFF08\u9ED8\u8BA4 false\uFF09" },
-        include_handoff: { type: "boolean", description: "\u662F\u5426\u4FDD\u7559\u4EA4\u63A5\u5B50\u5757\u5E76\u653E\u884C \u6D41\u8F6C/\u4EA4\u63A5/\u3001\u5F52\u6863/\u5BF9\u8BDD/ \u53CA\u65E7\u76EE\u5F55\uFF08\u9ED8\u8BA4 false\uFF09" }
-      },
-      required: ["ref"]
-    }
-  },
-  {
-    name: "vault_related",
-    description: "\u83B7\u53D6\u67D0\u7BC7\u7528\u6237\u7B14\u8BB0\u7684\u4E00\u8DF3\u7ED3\u6784\u90BB\u5C45\uFF08father / \u63A8\u5BFC sons / domain / \u5F3A\u4FE1\u53F7\u53CD\u94FE / \u51FA\u94FE\uFF09\u4E0E\u5173\u8054 Dream \u8BB0\u5FC6\u3002",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        ref: { type: "string", description: "\u7B14\u8BB0\u540D\u3001[[\u53CC\u94FE]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84" },
-        k: { type: "integer", minimum: 1, maximum: 20, description: "\u8FD4\u56DE\u5173\u8054\u7B14\u8BB0\u4E0A\u9650\uFF0C\u9ED8\u8BA4 8" }
-      },
-      required: ["ref"]
-    }
-  }
-];
-var PROPOSE_TOOL = {
-  name: "memory_propose",
-  description: "\u5411 Agent Deck \u8BB0\u5FC6\u5E93\u63D0\u4EA4\u4E00\u6761\u5F85\u4EBA\u5DE5\u786E\u8BA4\u7684\u5019\u9009\u8BB0\u5FC6\uFF08status: proposed\uFF09\u3002\u843D\u76D8\u524D\u81EA\u52A8\u8FD1\u4F3C\u53BB\u91CD\u9884\u8B66\uFF08\u542B\u5DF2\u62D2\u7EDD\u6761\u76EE\uFF09\uFF0C\u652F\u6301 supersedes / conflicts_with \u7EA0\u6B63\u65E7\u8BB0\u5FC6\u3002",
-  annotations: WRITE_IDEMPOTENT_ANNOTATIONS,
-  inputSchema: {
-    type: "object",
-    properties: {
-      text: { type: "string", description: "\u4E00\u53E5\u5B8C\u6574\u7CBE\u70BC\u7684\u8BB0\u5FC6\u9648\u8FF0\uFF084-500\u5B57\uFF09" },
-      kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
-      short_title: { type: "string", description: "10-18 \u5B57\u56FE\u8C31\u77ED\u547D\u9898\u6587\u4EF6\u540D\uFF08\u53EF\u9009\uFF09" },
-      project: { type: "string", description: "\u9002\u7528\u9879\u76EE\u540D\uFF08\u53EF\u9009\uFF09" },
-      project_link: { type: "string", description: "\u9879\u76EE\u53CC\u94FE\uFF08\u5982 [[Agent Deck]]\uFF09" },
-      concepts: { type: "array", items: { type: "string" }, description: "\u5173\u8054\u6982\u5FF5\u53CC\u94FE\u5217\u8868" },
-      extends: { type: "array", items: { type: "string" }, description: "\u7ED9\u5DF2\u6709\u8BB0\u5FC6\u8865\u5145\u7EC6\u5219\u65F6\u6307\u5411\u6BCD\u8BB0\u5FC6\u7684\u53CC\u94FE\u6216 ID" },
-      supersedes: { type: "array", items: { type: "string" }, description: "\u672C\u63D0\u6848\u62DF\u53D6\u4EE3\u7684\u8FC7\u65F6\u8BB0\u5FC6 ID \u6216\u53CC\u94FE" },
-      conflicts_with: { type: "array", items: { type: "string" }, description: "\u5B58\u5728\u51B2\u7A81\u5F85\u88C1\u51B3\u7684\u8BB0\u5FC6 ID \u6216\u53CC\u94FE" },
-      event_date: { type: "string", description: "\u4E8B\u4EF6\u5B9E\u9645\u53D1\u751F\u65E5\u671F YYYY-MM-DD\uFF08\u4EC5\u5F53\u4E0E\u8BB0\u5F55\u65E5\u4E0D\u540C\u65F6\u586B\uFF09" },
-      tags: { type: "array", items: { type: "string" }, description: "\u6700\u591A 5 \u4E2A\u5173\u952E\u8BCD\u6807\u7B7E" },
-      description: { type: "string", description: "\u7B80\u77ED\u89E6\u53D1/\u9002\u7528\u6761\u4EF6\u8BF4\u660E\uFF08\u4E2D\u82F1\u89E6\u53D1\u8BCD\u5229\u4E8E\u68C0\u7D22\uFF09" },
-      domain: { type: "string", description: "\u9886\u57DF\u540D\uFF0C\u5982 engineering / life / finance" },
-      source: { type: "string", description: "\u6765\u6E90\u8BF4\u660E\u6216\u4F1A\u8BDD\u5F15\u7528" },
-      force: { type: "boolean", description: "\u786E\u8BA4\u5DF2\u77E5\u6089\u8FD1\u4F3C\u9884\u8B66\u540E\u5F3A\u5236\u5199\u5165\u63D0\u6848" }
-    },
-    required: ["text", "kind"]
-  }
-};
-var TASK_CHECKPOINT_TOOL = {
-  name: "task_checkpoint",
-  description: "\u5411 Agent Deck \u6D41\u8F6C/\u4EA4\u63A5/ \u539F\u5B50\u5199\u5165\u4E00\u6761 append-only \u4EFB\u52A1\u68C0\u67E5\u70B9\uFF08status: proposed\uFF09\u3002\u652F\u6301 expected_revision \u4E50\u89C2\u9501\u3001idempotency_key \u91CD\u653E\u5E42\u7B49\u4E0E\u786C\u7EA6\u675F/\u5DF2\u5426\u5B9A\u65B9\u6848\u7559\u5B58\u3002",
-  annotations: CHECKPOINT_ANNOTATIONS,
-  inputSchema: {
-    type: "object",
-    properties: {
-      task_ref: { type: "string", description: "\u5173\u8054\u4EFB\u52A1\u5F15\u7528\uFF08\u5982 [[\u7B14\u8BB0\u540D#^\u5757\u53F7]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\uFF09" },
-      expected_revision: { type: "integer", minimum: 0, description: "\u4E50\u89C2\u9501\u671F\u671B\u5F53\u524D revision\uFF08\u9632\u591A Agent \u5E76\u53D1\u9759\u9ED8\u8986\u5199\uFF09" },
-      idempotency_key: { type: "string", description: "\u5E42\u7B49\u952E\uFF08\u540C\u4EFB\u52A1\u91CD\u653E\u8FD4\u56DE\u65E2\u6709\u68C0\u67E5\u70B9\u4E0D\u5347\u7248\u672C\u53F7\uFF09" },
-      agent: { type: "string", description: "\u63D0\u4EA4\u68C0\u67E5\u70B9\u7684 Agent \u540D\u79F0\u6216 ID" },
-      cwd: { type: "string", description: "\u5F53\u524D\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84" },
-      version: { type: "string", description: "\u4EA7\u7269\u7248\u672C\u3001\u5206\u652F\u6216 commit \u6807\u8BC6" },
-      constraints: { type: "array", items: { type: "string" }, description: "\u5FC5\u987B\u4FDD\u7559\u7684\u786C\u7EA6\u675F\u5217\u8868" },
-      rejected_approaches: { type: "array", items: { type: "string" }, description: "\u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u907F\u514D\u4E0B\u4E00\u68D2\u91CD\u8BD5\uFF09" },
-      deliverables: { type: "array", items: { type: "string" }, description: "\u4EA7\u7269\u8DEF\u5F84\u6216 Markdown \u94FE\u63A5\u5217\u8868" },
-      done: { type: "array", items: { type: "string" }, description: "\u5DF2\u5B8C\u6210\u4E8B\u9879\u5217\u8868" },
-      checks: { type: "array", items: { type: "string" }, description: "\u5DF2\u8FD0\u884C\u9A8C\u8BC1\u547D\u4EE4\u53CA\u771F\u5B9E\u7ED3\u679C" },
-      next: { type: "array", items: { type: "string" }, description: "\u7559\u7ED9\u4E0B\u4E00\u68D2\u7684\u5F85\u529E\u4E8B\u9879" },
-      summary: { type: "string", description: "\u7B80\u77ED\u68C0\u67E5\u70B9\u6458\u8981\uFF08\u53EF\u9009\uFF09" }
-    },
-    required: ["task_ref"]
-  }
-};
-function mcpError(code, message, recovery = "", details = {}) {
+function mcpError(code, message, recovery = "", details = {}, lang = "zh") {
   const lines = [`[${code}] ${message}`];
-  if (recovery) lines.push(`\u6062\u590D\u5EFA\u8BAE\uFF1A${recovery}`);
+  if (recovery) lines.push(cx(lang, `\u6062\u590D\u5EFA\u8BAE\uFF1A${recovery}`, `Recovery: ${recovery}`));
   return {
     isError: true,
     content: [{ type: "text", text: lines.join("\n") }],
@@ -7370,6 +7568,7 @@ function createMcpServer({
   configDir = "",
   traceDir = "",
   defaultScope = "all",
+  lang = "",
   serverVersion = MCP_SERVER_VERSION
 } = {}) {
   const pinnedShared = String(defaultScope || "").trim().toLowerCase() === "shared";
@@ -7377,9 +7576,19 @@ function createMcpServer({
   const resolveScope = (argScope) => pinnedShared || String(argScope || "").trim().toLowerCase() === "shared" ? "shared" : "all";
   const resolveRoot = () => {
     const root = vault ? resolveVaultRoot(vault) : resolveVault();
-    if (!root || !fs11.existsSync(root)) throw new Error(`\u627E\u4E0D\u5230 Vault \u6839\u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
+    if (!root || !fs11.existsSync(root)) throw new Error(`Vault root not found: ${vault || "(unspecified)"}`);
     return root;
   };
+  const resolveLang = () => {
+    let cfg = null;
+    try {
+      cfg = readPluginConfig(resolveRoot(), { configDir });
+    } catch {
+      cfg = null;
+    }
+    return resolveContextLang({ lang, config: cfg, env: process.env });
+  };
+  const errOf = (code, message, recovery = "", details = {}) => mcpError(code, message, recovery, details, resolveLang());
   const resolveMcpCfg = () => {
     try {
       return mcpSettingsOf(resolveRoot(), { configDir });
@@ -7388,12 +7597,15 @@ function createMcpServer({
     return { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" };
   };
   const resolveTools = () => {
+    const activeLang = resolveLang();
     const cfg = resolveMcpCfg();
+    const memTools = buildMemoryTools(activeLang);
+    const proposeTool = buildProposeTool(activeLang);
     if (cfg.toolsMode === "memory-only") {
-      return allowWrite ? [...MEMORY_TOOLS, PROPOSE_TOOL] : [...MEMORY_TOOLS];
+      return allowWrite ? [...memTools, proposeTool] : memTools;
     }
-    const base = [...MEMORY_TOOLS, ...VAULT_TOOLS];
-    return allowWrite ? [...base, PROPOSE_TOOL, TASK_CHECKPOINT_TOOL] : [...base];
+    const base = [...memTools, ...buildVaultTools(activeLang)];
+    return allowWrite ? [...base, proposeTool, buildTaskCheckpointTool(activeLang)] : base;
   };
   const indexOpts = {
     ...indexDir ? { indexDir, persist: true } : {},
@@ -7403,17 +7615,19 @@ function createMcpServer({
   const tools = resolveTools();
   const handleToolCallCore = (name, args = {}) => {
     const root = resolveRoot();
+    const activeLang = resolveLang();
+    const lt = (zh, en) => cx(activeLang, zh, en);
     const mcpCfg = resolveMcpCfg();
     const effectiveScope = resolveScope(args.scope);
     const meta = { scope: effectiveScope, mode: String(args.mode || ""), project: String(args.project || ""), taskId: "", query: String(args.query || ""), hitIds: [], resultCount: 0, zeroHit: false, truncated: false, errorCode: "" };
     if ((name.startsWith("vault_") || name === "task_checkpoint") && mcpCfg.toolsMode === "memory-only") {
       meta.errorCode = "TOOL_DISABLED_BY_MODE";
-      return { res: mcpError("TOOL_DISABLED_BY_MODE", `\u5F53\u524D MCP \u5DE5\u5177\u8303\u56F4\u8BBE\u4E3A\u300C\u4EC5\u957F\u671F\u8BB0\u5FC6 (memory_*)\u300D\uFF0C\u4E0D\u53EF\u8C03\u7528 ${name}\u3002`, "\u5982\u9700\u68C0\u7D22\u5168\u5E93\u7B14\u8BB0\u6216\u5199\u68C0\u67E5\u70B9\uFF0C\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u5207\u6362\u4E3A\u300C\u8BB0\u5FC6 + \u5168\u5E93\u7528\u6237\u7B14\u8BB0\u300D\u3002"), meta };
+      return { res: errOf("TOOL_DISABLED_BY_MODE", lt(`\u5F53\u524D MCP \u5DE5\u5177\u8303\u56F4\u8BBE\u4E3A\u300C\u4EC5\u957F\u671F\u8BB0\u5FC6 (memory_*)\u300D\uFF0C\u4E0D\u53EF\u8C03\u7528 ${name}\u3002`, `MCP toolsMode is "memory-only"; ${name} is disabled.`), lt("\u5982\u9700\u68C0\u7D22\u5168\u5E93\u7B14\u8BB0\u6216\u5199\u68C0\u67E5\u70B9\uFF0C\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u5207\u6362\u4E3A\u300C\u8BB0\u5FC6 + \u5168\u5E93\u7528\u6237\u7B14\u8BB0\u300D\u3002", "Switch MCP toolsMode to Memory + Vault Notes in plugin settings to enable this tool.")), meta };
     }
     if (name === "memory_propose") {
       if (!allowWrite) {
         meta.errorCode = "READ_ONLY_MODE";
-        return { res: mcpError("READ_ONLY_MODE", "\u5F53\u524D MCP \u670D\u52A1\u5904\u4E8E\u53EA\u8BFB\u6A21\u5F0F\uFF0C\u4E0D\u53EF\u5199\u5165\u5019\u9009\u8BB0\u5FC6\u3002", "\u8BF7\u4F7F\u7528 --allow-write \u91CD\u542F MCP \u670D\u52A1\u3002"), meta };
+        return { res: errOf("READ_ONLY_MODE", lt("\u5F53\u524D MCP \u670D\u52A1\u5904\u4E8E\u53EA\u8BFB\u6A21\u5F0F\uFF0C\u4E0D\u53EF\u5199\u5165\u5019\u9009\u8BB0\u5FC6\u3002", "MCP server is in read-only mode; cannot propose memories."), lt("\u8BF7\u4F7F\u7528 --allow-write \u91CD\u542F MCP \u670D\u52A1\u3002", "Restart the MCP server with --allow-write.")), meta };
       }
       try {
         const res = proposeMemory(root, {
@@ -7429,31 +7643,32 @@ function createMcpServer({
         });
         if (res.similarWarning) {
           meta.errorCode = "SIMILAR_MEMORY_EXISTS";
-          const list = (res.candidates || []).map((c) => `- ${c.id} [${c.state}] (jaccard=${c.jaccard}, contain=${c.containment})\uFF1A${c.text}`).join("\n");
+          const list = (res.candidates || []).map((c) => `- ${c.id} [${c.state}] (jaccard=${c.jaccard}, contain=${c.containment}): ${c.text}`).join("\n");
           return {
-            res: mcpError(
+            res: errOf(
               "SIMILAR_MEMORY_EXISTS",
-              `\u68C0\u6D4B\u5230\u8FD1\u4F3C\u8BB0\u5FC6\uFF08${res.rejected ? "\u542B\u5DF2\u62D2\u7EDD\u6761\u76EE" : "\u5E93\u5185\u5DF2\u5B58\u5728\u76F8\u4F3C\u6761\u76EE"}\uFF09\uFF0C\u5DF2\u6682\u505C\u5199\u5165\uFF1A
-${list}`,
-              "\u82E5\u8981\u7EA0\u6B63\u6216\u53D6\u4EE3\u65E7\u8BB0\u5FC6\uFF0C\u8BF7\u4F20 supersedes: [\u65E7ID] \u5E76\u9644 force: true\uFF1B\u82E5\u786E\u4E3A\u72EC\u7ACB\u65B0\u77E5\u8BC6\uFF0C\u8BF7\u663E\u5F0F\u4F20 force: true\u3002",
+              lt(`\u68C0\u6D4B\u5230\u8FD1\u4F3C\u8BB0\u5FC6\uFF08${res.rejected ? "\u542B\u5DF2\u62D2\u7EDD\u6761\u76EE" : "\u5E93\u5185\u5DF2\u5B58\u5728\u76F8\u4F3C\u6761\u76EE"}\uFF09\uFF0C\u5DF2\u6682\u505C\u5199\u5165\uFF1A
+${list}`, `Similar memory detected (${res.rejected ? "including rejected entry" : "active duplicate"}); write paused:
+${list}`),
+              lt("\u82E5\u8981\u7EA0\u6B63\u6216\u53D6\u4EE3\u65E7\u8BB0\u5FC6\uFF0C\u8BF7\u4F20 supersedes: [\u65E7ID] \u5E76\u9644 force: true\uFF1B\u82E5\u786E\u4E3A\u72EC\u7ACB\u65B0\u77E5\u8BC6\uFF0C\u8BF7\u663E\u5F0F\u4F20 force: true\u3002", "Pass supersedes: [oldId] with force: true to replace it, or force: true if this is a distinct new memory."),
               { candidates: res.candidates, rejected: Boolean(res.rejected) }
             ),
             meta
           };
         }
-        const msg = res.rejected ? `\u8BE5\u8BB0\u5FC6\u66FE\u88AB\u4EBA\u5DE5\u62D2\u7EDD\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002` : res.duplicate ? `\u5E93\u5185\u5DF2\u5B58\u5728\u76F8\u540C\u8BB0\u5FC6\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002` : `\u5DF2\u5199\u5165\u5019\u9009\u8BB0\u5FC6\uFF08status: proposed\uFF0C\u5F85\u7528\u6237\u5BA1\u9605\u786E\u8BA4\uFF09\uFF1A${res.path}`;
+        const msg = res.rejected ? lt(`\u8BE5\u8BB0\u5FC6\u66FE\u88AB\u4EBA\u5DE5\u62D2\u7EDD\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002`, `This memory was previously rejected (${res.entry.id}); skipped.`) : res.duplicate ? lt(`\u5E93\u5185\u5DF2\u5B58\u5728\u76F8\u540C\u8BB0\u5FC6\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002`, `Identical memory already exists (${res.entry.id}); skipped.`) : lt(`\u5DF2\u5199\u5165\u5019\u9009\u8BB0\u5FC6\uFF08status: proposed\uFF0C\u5F85\u7528\u6237\u5BA1\u9605\u786E\u8BA4\uFF09\uFF1A${res.path}`, `Proposed memory saved (status: proposed, awaiting human review): ${res.path}`);
         meta.resultCount = res.created ? 1 : 0;
         if (res.id) meta.hitIds = [res.id];
         return { res: { content: [{ type: "text", text: msg }] }, meta };
       } catch (e) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", e?.message || String(e), "\u68C0\u67E5 text\uFF084-500 \u5B57\u4E14\u4E0D\u542B <>\uFF09\u4E0E kind \u53C2\u6570\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", e?.message || String(e), lt("\u68C0\u67E5 text\uFF084-500 \u5B57\u4E14\u4E0D\u542B <>\uFF09\u4E0E kind \u53C2\u6570\u3002", "Check text (4-500 chars, no <>) and kind.")), meta };
       }
     }
     if (name === "task_checkpoint") {
       if (!allowWrite) {
         meta.errorCode = "READ_ONLY_MODE";
-        return { res: mcpError("READ_ONLY_MODE", "\u5F53\u524D MCP \u670D\u52A1\u5904\u4E8E\u53EA\u8BFB\u6A21\u5F0F\uFF0C\u4E0D\u53EF\u5199\u5165\u4EFB\u52A1\u68C0\u67E5\u70B9\u3002", "\u8BF7\u4F7F\u7528 --allow-write \u91CD\u542F MCP \u670D\u52A1\u3002"), meta };
+        return { res: errOf("READ_ONLY_MODE", lt("\u5F53\u524D MCP \u670D\u52A1\u5904\u4E8E\u53EA\u8BFB\u6A21\u5F0F\uFF0C\u4E0D\u53EF\u5199\u5165\u4EFB\u52A1\u68C0\u67E5\u70B9\u3002", "MCP server is in read-only mode; cannot write task checkpoints."), lt("\u8BF7\u4F7F\u7528 --allow-write \u91CD\u542F MCP \u670D\u52A1\u3002", "Restart the MCP server with --allow-write.")), meta };
       }
       try {
         const res = writeTaskCheckpoint(root, {
@@ -7475,11 +7690,15 @@ ${list}`,
         if (!res.ok) {
           meta.errorCode = res.code || "REVISION_CONFLICT";
           return {
-            res: mcpError(
+            res: errOf(
               meta.errorCode,
-              `\u4EFB\u52A1 \`${res.taskId}\` \u68C0\u67E5\u70B9\u7248\u672C\u51B2\u7A81\uFF08\u671F\u671B revision=${res.expectedRevision}\uFF0C\u5F53\u524D revision=${res.currentRevision}\uFF09\u3002${res.latestSummary ? `
+              lt(
+                `\u4EFB\u52A1 \`${res.taskId}\` \u68C0\u67E5\u70B9\u7248\u672C\u51B2\u7A81\uFF08\u671F\u671B revision=${res.expectedRevision}\uFF0C\u5F53\u524D revision=${res.currentRevision}\uFF09\u3002${res.latestSummary ? `
 \u6700\u65B0\u6458\u8981\uFF1A${res.latestSummary}` : ""}`,
-              "\u8BF7\u5148\u8C03\u7528 context_brief(task_ref=...) \u8BFB\u53D6\u6700\u65B0\u68C0\u67E5\u70B9\u5408\u5E76\u8FDB\u5C55\uFF0C\u518D\u4F7F\u7528\u6700\u65B0 expected_revision \u91CD\u8BD5\u3002",
+                `Task \`${res.taskId}\` checkpoint revision conflict (expected ${res.expectedRevision}, current ${res.currentRevision}).${res.latestSummary ? `
+Latest summary: ${res.latestSummary}` : ""}`
+              ),
+              lt("\u8BF7\u5148\u8C03\u7528 context_brief(task_ref=...) \u8BFB\u53D6\u6700\u65B0\u68C0\u67E5\u70B9\u5408\u5E76\u8FDB\u5C55\uFF0C\u518D\u4F7F\u7528\u6700\u65B0 expected_revision \u91CD\u8BD5\u3002", "Call context_brief(task_ref=...) to merge with the latest checkpoint and retry with the updated expected_revision."),
               { task_id: res.taskId, current_revision: res.currentRevision, latest_path: res.latestRelPath }
             ),
             meta
@@ -7487,16 +7706,16 @@ ${list}`,
         }
         meta.taskId = res.taskId;
         meta.resultCount = 1;
-        const tag = res.idempotent ? "\u547D\u4E2D\u5E42\u7B49\u91CD\u653E\uFF08\u672A\u5347\u7248\u672C\u53F7\uFF09" : "\u5DF2\u5199\u5165\u65B0\u68C0\u67E5\u70B9";
+        const tag = res.idempotent ? lt("\u547D\u4E2D\u5E42\u7B49\u91CD\u653E\uFF08\u672A\u5347\u7248\u672C\u53F7\uFF09", "Idempotent replay (revision unchanged)") : lt("\u5DF2\u5199\u5165\u65B0\u68C0\u67E5\u70B9", "New checkpoint written");
         return {
           res: {
-            content: [{ type: "text", text: `${tag}\uFF08status: proposed\uFF09\uFF1A${res.relPath}\uFF08task_id=${res.taskId}, revision=${res.revision}, \u4EA4\u4ED8\u72B6\u6001\uFF1A${res.deliveryStatus}\uFF09` }]
+            content: [{ type: "text", text: lt(`${tag}\uFF08status: proposed\uFF09\uFF1A${res.relPath}\uFF08task_id=${res.taskId}, revision=${res.revision}, \u4EA4\u4ED8\u72B6\u6001\uFF1A${res.deliveryStatus}\uFF09`, `${tag} (status: proposed): ${res.relPath} (task_id=${res.taskId}, revision=${res.revision}, delivery: ${res.deliveryStatus})`) }]
           },
           meta
         };
       } catch (e) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", e?.message || String(e), "\u68C0\u67E5 task_ref \u4E0E\u81F3\u5C11\u4E00\u9879\u6709\u6548\u68C0\u67E5\u70B9\u5B57\u6BB5\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", e?.message || String(e), lt("\u68C0\u67E5 task_ref \u4E0E\u81F3\u5C11\u4E00\u9879\u6709\u6548\u68C0\u67E5\u70B9\u5B57\u6BB5\u3002", "Check task_ref and provide at least one checkpoint field.")), meta };
       }
     }
     if (name === "context_brief") {
@@ -7524,14 +7743,15 @@ ${list}`,
         indexOpts,
         aliasMapLoader: () => loadVaultAliasMap(root, indexOpts),
         findVaultNotes: (q, k) => vaultFind(root, q, { k, indexOpts }),
-        toolsMode: mcpCfg.toolsMode
+        toolsMode: mcpCfg.toolsMode,
+        lang: activeLang
       });
       meta.project = brief.scope?.projectName || meta.project;
       meta.taskId = brief.scope?.taskId || meta.taskId;
       meta.mode = String(args.mode || "bootstrap");
       if (!brief.ok) {
         meta.errorCode = brief.code || "INVALID_ARGUMENT";
-        return { res: mcpError(meta.errorCode, brief.error || "\u4E0A\u4E0B\u6587\u88C5\u914D\u5931\u8D25", "\u68C0\u67E5\u53C2\u6570\u683C\u5F0F\u540E\u91CD\u8BD5\u3002"), meta };
+        return { res: errOf(meta.errorCode, brief.error || lt("\u4E0A\u4E0B\u6587\u88C5\u914D\u5931\u8D25", "Context assembly failed"), lt("\u68C0\u67E5\u53C2\u6570\u683C\u5F0F\u540E\u91CD\u8BD5\u3002", "Check argument format and retry.")), meta };
       }
       meta.hitIds = brief.hitIds;
       meta.resultCount = brief.stats.resultCount;
@@ -7543,7 +7763,7 @@ ${list}`,
       const query = String(args.query || "").trim();
       if (!query && !args.domain && !args.type && !args.tag) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", "\u7F3A\u5C11\u53C2\u6570 query", "\u8BF7\u63D0\u4F9B query \u6216 domain/type/tag \u7B5B\u9009\u6761\u4EF6\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", lt("\u7F3A\u5C11\u53C2\u6570 query", "Missing required parameter: query"), lt("\u8BF7\u63D0\u4F9B query \u6216 domain/type/tag \u7B5B\u9009\u6761\u4EF6\u3002", "Provide query or domain/type/tag filters.")), meta };
       }
       const res = vaultFind(root, query, {
         k: Number(args.k) || 8,
@@ -7561,7 +7781,7 @@ ${list}`,
       const ref = String(args.ref || "").trim();
       if (!ref) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", "\u7F3A\u5C11\u53C2\u6570 ref", "\u8BF7\u63D0\u4F9B\u7B14\u8BB0\u540D\u3001[[\u53CC\u94FE]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", lt("\u7F3A\u5C11\u53C2\u6570 ref", "Missing required parameter: ref"), lt("\u8BF7\u63D0\u4F9B\u7B14\u8BB0\u540D\u3001[[\u53CC\u94FE]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u3002", "Provide a note name, [[wikilink]], or vault-relative path.")), meta };
       }
       const readMode = String(args.mode || "read").trim().toLowerCase() === "outline" ? "outline" : "read";
       meta.mode = readMode;
@@ -7569,7 +7789,7 @@ ${list}`,
         const res2 = vaultOutline(root, ref, { indexOpts });
         if (!res2.ok) {
           meta.errorCode = res2.blockedPrivate ? "PRIVATE_BLOCKED" : "NOT_FOUND";
-          return { res: mcpError(meta.errorCode, res2.error || "\u65E0\u6CD5\u751F\u6210\u5927\u7EB2", res2.blockedPrivate ? "\u9690\u79C1\u7B14\u8BB0\u7981\u6B62\u8BBF\u95EE\u3002" : "\u53EF\u5148\u7528 vault_find \u786E\u8BA4\u7B14\u8BB0\u540D\u3002"), meta };
+          return { res: errOf(meta.errorCode, res2.error || lt("\u65E0\u6CD5\u751F\u6210\u5927\u7EB2", "Failed to build outline"), res2.blockedPrivate ? lt("\u9690\u79C1\u7B14\u8BB0\u7981\u6B62\u8BBF\u95EE\u3002", "Private notes cannot be accessed.") : lt("\u53EF\u5148\u7528 vault_find \u786E\u8BA4\u7B14\u8BB0\u540D\u3002", "Check the note name with vault_find first.")), meta };
         }
         meta.resultCount = 1;
         return { res: { content: [{ type: "text", text: formatVaultOutline(res2) }] }, meta };
@@ -7586,7 +7806,7 @@ ${list}`,
       if (!res.ok) {
         const isAnchor = String(res.error || "").includes("\u951A\u70B9");
         meta.errorCode = res.blockedPrivate ? "PRIVATE_BLOCKED" : isAnchor ? "ANCHOR_DRIFTED" : "NOT_FOUND";
-        return { res: mcpError(meta.errorCode, res.error || "\u8BFB\u53D6\u5931\u8D25", res.blockedPrivate ? "\u9690\u79C1\u7B14\u8BB0\u7981\u6B62\u8BBF\u95EE\u3002" : isAnchor ? '\u53EF\u5148\u7528 vault_read(mode="outline") \u67E5\u770B\u6700\u65B0\u6807\u9898\u4E0E\u5757\u951A\u3002' : "\u53EF\u5148\u7528 vault_find \u786E\u8BA4\u7B14\u8BB0\u8DEF\u5F84\u3002"), meta };
+        return { res: errOf(meta.errorCode, res.error || lt("\u8BFB\u53D6\u5931\u8D25", "Read failed"), res.blockedPrivate ? lt("\u9690\u79C1\u7B14\u8BB0\u7981\u6B62\u8BBF\u95EE\u3002", "Private notes cannot be accessed.") : isAnchor ? lt('\u53EF\u5148\u7528 vault_read(mode="outline") \u67E5\u770B\u6700\u65B0\u6807\u9898\u4E0E\u5757\u951A\u3002', 'Call vault_read(mode="outline") to inspect current headings and block anchors.') : lt("\u53EF\u5148\u7528 vault_find \u786E\u8BA4\u7B14\u8BB0\u8DEF\u5F84\u3002", "Check the note path with vault_find first.")), meta };
       }
       meta.resultCount = 1;
       meta.truncated = Boolean(res.truncated);
@@ -7596,12 +7816,12 @@ ${list}`,
       const ref = String(args.ref || "").trim();
       if (!ref) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", "\u7F3A\u5C11\u53C2\u6570 ref", "\u8BF7\u63D0\u4F9B\u7B14\u8BB0\u540D\u3001[[\u53CC\u94FE]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", lt("\u7F3A\u5C11\u53C2\u6570 ref", "Missing required parameter: ref"), lt("\u8BF7\u63D0\u4F9B\u7B14\u8BB0\u540D\u3001[[\u53CC\u94FE]] \u6216\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u3002", "Provide a note name, [[wikilink]], or vault-relative path.")), meta };
       }
       const res = vaultRelated(root, ref, { k: Number(args.k) || 8, indexOpts });
       if (!res.ok) {
         meta.errorCode = res.blockedPrivate ? "PRIVATE_BLOCKED" : "NOT_FOUND";
-        return { res: mcpError(meta.errorCode, res.error || "\u67E5\u8BE2\u5173\u8054\u5931\u8D25", res.blockedPrivate ? "\u9690\u79C1\u7B14\u8BB0\u7981\u6B62\u8BBF\u95EE\u3002" : "\u53EF\u5148\u7528 vault_find \u786E\u8BA4\u7B14\u8BB0\u8DEF\u5F84\u3002"), meta };
+        return { res: errOf(meta.errorCode, res.error || lt("\u67E5\u8BE2\u5173\u8054\u5931\u8D25", "Related lookup failed"), res.blockedPrivate ? lt("\u9690\u79C1\u7B14\u8BB0\u7981\u6B62\u8BBF\u95EE\u3002", "Private notes cannot be accessed.") : lt("\u53EF\u5148\u7528 vault_find \u786E\u8BA4\u7B14\u8BB0\u8DEF\u5F84\u3002", "Check the note path with vault_find first.")), meta };
       }
       meta.resultCount = res.items?.length || 0;
       meta.zeroHit = meta.resultCount === 0 && (res.memories?.length || 0) === 0;
@@ -7611,7 +7831,7 @@ ${list}`,
       const ref = String(args.ref || "").trim();
       if (!ref) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", "\u7F3A\u5C11\u53C2\u6570 ref", "\u8BF7\u4F20\u5165\u8BB0\u5FC6 ID\uFF08m-...\uFF09\u3001\u6587\u4EF6\u540D\u6216\u6982\u5FF5\u540D\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", lt("\u7F3A\u5C11\u53C2\u6570 ref", "Missing required parameter: ref"), lt("\u8BF7\u4F20\u5165\u8BB0\u5FC6 ID\uFF08m-...\uFF09\u3001\u6587\u4EF6\u540D\u6216\u6982\u5FF5\u540D\u3002", "Pass a memory ID (m-...), filename, or concept name.")), meta };
       }
       const includeProposed = Boolean(args.include_proposed);
       const budgetChars = clampBudgetChars(args.budget_chars, 6e3);
@@ -7644,7 +7864,7 @@ ${list}`,
       }
       if (MEMORY_ID_RE.test(ref)) {
         meta.errorCode = "NOT_FOUND";
-        return { res: mcpError("NOT_FOUND", `\u627E\u4E0D\u5230\u8BB0\u5FC6\uFF1A${ref}`, "\u786E\u8BA4\u8BB0\u5FC6 ID \u6B63\u786E\u4E14\u672A\u88AB\u8BBE\u4E3A private \u6216\u4E0D\u5728\u5F53\u524D scope\u3002"), meta };
+        return { res: errOf("NOT_FOUND", lt(`\u627E\u4E0D\u5230\u8BB0\u5FC6\uFF1A${ref}`, `Memory not found: ${ref}`), lt("\u786E\u8BA4\u8BB0\u5FC6 ID \u6B63\u786E\u4E14\u672A\u88AB\u8BBE\u4E3A private \u6216\u4E0D\u5728\u5F53\u524D scope\u3002", "Verify the memory ID is correct, non-private, and within the current scope.")), meta };
       }
       meta.mode = "graph";
       const depth = Number(args.depth) === 1 ? 1 : 2;
@@ -7662,14 +7882,14 @@ ${list}`,
       const query = String(args.query || "").trim();
       if (!query) {
         meta.errorCode = "INVALID_ARGUMENT";
-        return { res: mcpError("INVALID_ARGUMENT", "\u7F3A\u5C11\u53C2\u6570 query", "\u8BF7\u63D0\u4F9B\u68C0\u7D22\u5173\u952E\u8BCD\u3002"), meta };
+        return { res: errOf("INVALID_ARGUMENT", lt("\u7F3A\u5C11\u53C2\u6570 query", "Missing required parameter: query"), lt("\u8BF7\u63D0\u4F9B\u68C0\u7D22\u5173\u952E\u8BCD\u3002", "Provide search keywords.")), meta };
       }
       const since = String(args.since || "");
       const until = String(args.until || "");
       for (const [label, val] of [["since", since], ["until", until]]) {
         if (val && !DATE_RE.test(val)) {
           meta.errorCode = "INVALID_ARGUMENT";
-          return { res: mcpError("INVALID_ARGUMENT", `${label} \u683C\u5F0F\u9700\u4E3A YYYY-MM-DD\uFF0C\u6536\u5230\uFF1A${val}`, "\u8BF7\u4F7F\u7528 YYYY-MM-DD \u65E5\u671F\u683C\u5F0F\u3002"), meta };
+          return { res: errOf("INVALID_ARGUMENT", lt(`${label} \u683C\u5F0F\u9700\u4E3A YYYY-MM-DD\uFF0C\u6536\u5230\uFF1A${val}`, `${label} must be YYYY-MM-DD, got: ${val}`), lt("\u8BF7\u4F7F\u7528 YYYY-MM-DD \u65E5\u671F\u683C\u5F0F\u3002", "Use YYYY-MM-DD date format.")), meta };
         }
       }
       const budgetChars = clampBudgetChars(args.budget_chars, 6e3);
@@ -7736,7 +7956,8 @@ ${list}`,
           aliasMap,
           hitStats,
           findVaultNotes: (q, k) => vaultFind(root, q, { k, indexOpts }),
-          toolsMode: mcpCfg.toolsMode
+          toolsMode: mcpCfg.toolsMode,
+          lang: activeLang
         });
         return { res: { content: [{ type: "text", text: recovery.text }] }, meta };
       }
@@ -7756,7 +7977,7 @@ ${list}`,
       return { res: { content: [{ type: "text", text: out }] }, meta };
     }
     meta.errorCode = "NOT_FOUND";
-    return { res: mcpError("NOT_FOUND", `\u672A\u77E5\u5DE5\u5177\uFF1A${name}`, "\u8BF7\u8C03\u7528 tools/list \u67E5\u770B\u5F53\u524D\u53EF\u7528\u5DE5\u5177\u3002"), meta };
+    return { res: errOf("NOT_FOUND", lt(`\u672A\u77E5\u5DE5\u5177\uFF1A${name}`, `Unknown tool: ${name}`), lt("\u8BF7\u8C03\u7528 tools/list \u67E5\u770B\u5F53\u524D\u53EF\u7528\u5DE5\u5177\u3002", "Call tools/list to see available tools.")), meta };
   };
   const handleToolCall = (name, args = {}) => {
     const t0 = Date.now();
@@ -7810,18 +8031,23 @@ ${list}`,
       return { contents: [{ uri, mimeType: "text/plain", text: brief.text }] };
     }
     if (uri.startsWith("handoff://task/")) {
+      const activeLang = resolveLang();
       if (pinnedShared || resolveMcpCfg().toolsMode === "memory-only") {
-        return { contents: [{ uri, mimeType: "text/plain", text: "[TOOL_DISABLED_BY_MODE] shared \u6216 memory-only \u6A21\u5F0F\u4E0B\u7981\u7528\u672C\u5730\u4EFB\u52A1\u4EA4\u63A5\u68C0\u67E5\u70B9\u8D44\u6E90\u3002" }] };
+        return { contents: [{ uri, mimeType: "text/plain", text: cx(activeLang, "[TOOL_DISABLED_BY_MODE] shared \u6216 memory-only \u6A21\u5F0F\u4E0B\u7981\u7528\u672C\u5730\u4EFB\u52A1\u4EA4\u63A5\u68C0\u67E5\u70B9\u8D44\u6E90\u3002", "[TOOL_DISABLED_BY_MODE] Task handoff checkpoint resources are disabled in shared or memory-only mode.") }] };
       }
       const taskRef = safeDecodeResourceSegment(uri.slice("handoff://task/".length));
       const list = listHandoffProposals(root, { taskRef, configDir });
-      if (!list.length) return { contents: [{ uri, mimeType: "text/plain", text: `\u672A\u627E\u5230\u4EFB\u52A1 \`${taskRef}\` \u7684\u4EA4\u63A5\u68C0\u67E5\u70B9\u3002` }] };
+      if (!list.length) return { contents: [{ uri, mimeType: "text/plain", text: cx(activeLang, `\u672A\u627E\u5230\u4EFB\u52A1 \`${taskRef}\` \u7684\u4EA4\u63A5\u68C0\u67E5\u70B9\u3002`, `No handoff checkpoint found for task \`${taskRef}\`.`) }] };
       const latest = list[0];
       const parsed = parseTaskHandoff(latest.body || "");
       const verified = verifyDeliverables(parsed.deliverables, { cwd: latest.cwd, vaultPath: root });
       const text = [
-        `\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`,
-        formatHandoffSection(parsed, { verified, prevAgent: latest.agent, prevCwd: latest.cwd })
+        cx(
+          activeLang,
+          `\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`,
+          `Task checkpoint: \`${latest.taskId || latest.taskRef}\` (revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath})`
+        ),
+        formatHandoffSection(parsed, { verified, prevAgent: latest.agent, prevCwd: latest.cwd, lang: activeLang })
       ].filter(Boolean).join("\n");
       return { contents: [{ uri, mimeType: "text/plain", text }] };
     }
@@ -7834,6 +8060,7 @@ ${list}`,
     const ok = (result) => ({ jsonrpc: "2.0", id, result });
     const err = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
     try {
+      const activeLang = resolveLang();
       if (method === "initialize") {
         const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion.trim() : "";
         const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION;
@@ -7842,28 +8069,17 @@ ${list}`,
           protocolVersion,
           capabilities: { tools: {}, resources: {}, prompts: {} },
           serverInfo: { name: "agent-deck-memory", version: String(serverVersion || MCP_SERVER_VERSION) },
-          instructions: SERVER_INSTRUCTIONS
+          instructions: buildMcpInstructions(activeLang)
         });
       }
       if (method === "ping") return ok({});
       if (method === "tools/list") return ok({ tools: resolveTools() });
       if (method === "tools/call") return ok(handleToolCall(params?.name, params?.arguments || {}));
       if (method === "resources/list") {
-        return ok({
-          resources: [
-            { uri: "memory://index", name: "Agent Deck \u8BB0\u5FC6\u7D22\u5F15", description: "\u5168\u90E8\u6709\u6548\u975E\u79C1\u5BC6\u957F\u671F\u8BB0\u5FC6\u6982\u89C8\u4E0E\u7EDF\u8BA1", mimeType: "text/plain" },
-            { uri: "memory://profile", name: "Agent Deck \u5E38\u9A7B\u7528\u6237\u753B\u50CF", description: "\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u5E38\u9A7B\u504F\u597D/\u539F\u5219\u4E0E\u8FD1 14 \u5929\u6D3B\u8DC3\u4E0A\u4E0B\u6587", mimeType: "text/plain" }
-          ]
-        });
+        return ok({ resources: buildMcpResources(activeLang) });
       }
       if (method === "resources/templates/list") {
-        return ok({
-          resourceTemplates: [
-            { uriTemplate: "memory://project/{project}", name: "\u9879\u76EE\u4E0A\u4E0B\u6587\u7B80\u62A5", description: "\u6307\u5B9A\u9879\u76EE\u7684\u5E38\u9A7B\u753B\u50CF\u3001\u672F\u8BED\u4E0E\u8BB0\u5FC6\u4E3B\u9898", mimeType: "text/plain" },
-            { uriTemplate: "memory://glossary/{project}", name: "\u9879\u76EE\u672F\u8BED\u8868", description: "\u6307\u5B9A\u9879\u76EE\u7684\u89C4\u8303\u672F\u8BED\u5B9A\u4E49\u4E0E\u522B\u540D", mimeType: "text/plain" },
-            { uriTemplate: "handoff://task/{task_ref}", name: "\u4EFB\u52A1\u6700\u65B0\u68C0\u67E5\u70B9", description: "\u7CBE\u786E task_id \u5339\u914D\u7684\u5B9E\u76D8\u6838\u9A8C\u4EA4\u63A5\u68C0\u67E5\u70B9", mimeType: "text/plain" }
-          ]
-        });
+        return ok({ resourceTemplates: buildMcpResourceTemplates(activeLang) });
       }
       if (method === "resources/read") {
         const uri = String(params?.uri || "");
@@ -7872,23 +8088,7 @@ ${list}`,
         return ok(result);
       }
       if (method === "prompts/list") {
-        return ok({
-          prompts: [
-            {
-              name: "resume-task",
-              description: "\u8DE8 Agent \u63A5\u529B\u7EED\u8DD1\u4EFB\u52A1\uFF1A\u62C9\u9F50\u68C0\u67E5\u70B9\u3001\u786C\u7EA6\u675F\u4E0E\u810F\u6587\u4EF6\u540E\u7EE7\u7EED\u63A8\u8FDB",
-              arguments: [
-                { name: "task_ref", description: "\u4EFB\u52A1\u5F15\u7528\u6216 task_id", required: true },
-                { name: "cwd", description: "\u5DE5\u4F5C\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84", required: false }
-              ]
-            },
-            {
-              name: "distill-session",
-              description: "\u4F1A\u8BDD\u6536\u5C3E\u6C89\u6DC0\uFF1A\u63D0\u70BC 1\u20133 \u6761\u8DE8\u4F1A\u8BDD\u9AD8\u4EF7\u503C\u5019\u9009\u8BB0\u5FC6\u5E76\u7ECF memory_propose \u63D0\u4EA4",
-              arguments: [{ name: "project", description: "\u5173\u8054\u9879\u76EE\u540D", required: false }]
-            }
-          ]
-        });
+        return ok({ prompts: buildMcpPrompts(activeLang) });
       }
       if (method === "prompts/get") {
         const pName = String(params?.name || "");
@@ -7898,25 +8098,33 @@ ${list}`,
           if (!ref) return err(-32602, "resume-task requires argument task_ref");
           const cwdHint = pArgs.cwd ? `, cwd: ${JSON.stringify(String(pArgs.cwd))}` : "";
           return ok({
-            description: "\u63A5\u529B\u7EED\u8DD1\u4EFB\u52A1",
+            description: cx(activeLang, "\u63A5\u529B\u7EED\u8DD1\u4EFB\u52A1", "Resume task across agents"),
             messages: [{
               role: "user",
               content: {
                 type: "text",
-                text: `\u8BF7\u5148\u8C03\u7528 \`context_brief({ task_ref: ${JSON.stringify(ref)}${cwdHint} })\` \u8BFB\u53D6\u6700\u65B0\u68C0\u67E5\u70B9\u3001\u786C\u7EA6\u675F\u3001\u5DF2\u5426\u5B9A\u65B9\u6848\u3001\u4EA7\u7269\u5B9E\u76D8\u72B6\u6001\u4E0E Git \u810F\u6587\u4EF6\uFF0C\u6838\u5B9E\u540E\u518D\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u7EE7\u7EED\u6267\u884C\uFF0C\u5207\u52FF\u91CD\u590D\u5DF2\u5426\u5B9A\u7684\u65B9\u6848\u3002\u9636\u6BB5\u7ED3\u675F\u65F6\u8C03\u7528 \`task_checkpoint\` \u66F4\u65B0\u68C0\u67E5\u70B9\u3002`
+                text: cx(
+                  activeLang,
+                  `\u8BF7\u5148\u8C03\u7528 \`context_brief({ task_ref: ${JSON.stringify(ref)}${cwdHint} })\` \u8BFB\u53D6\u6700\u65B0\u68C0\u67E5\u70B9\u3001\u786C\u7EA6\u675F\u3001\u5DF2\u5426\u5B9A\u65B9\u6848\u3001\u4EA7\u7269\u5B9E\u76D8\u72B6\u6001\u4E0E Git \u810F\u6587\u4EF6\uFF0C\u6838\u5B9E\u540E\u518D\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u7EE7\u7EED\u6267\u884C\uFF0C\u5207\u52FF\u91CD\u590D\u5DF2\u5426\u5B9A\u7684\u65B9\u6848\u3002\u9636\u6BB5\u7ED3\u675F\u65F6\u8C03\u7528 \`task_checkpoint\` \u66F4\u65B0\u68C0\u67E5\u70B9\u3002`,
+                  `Call \`context_brief({ task_ref: ${JSON.stringify(ref)}${cwdHint} })\` first to load the latest checkpoint, hard constraints, rejected approaches, deliverable status, and dirty git files. Continue from existing progress without retrying rejected approaches, and call \`task_checkpoint\` when wrapping up.`
+                )
               }
             }]
           });
         }
         if (pName === "distill-session") {
-          const proj = pArgs.project ? `\uFF08project=${JSON.stringify(String(pArgs.project))}\uFF09` : "";
+          const proj = pArgs.project ? cx(activeLang, `\uFF08project=${JSON.stringify(String(pArgs.project))}\uFF09`, ` (project=${JSON.stringify(String(pArgs.project))})`) : "";
           return ok({
-            description: "\u4F1A\u8BDD\u6536\u5C3E\u6C89\u6DC0",
+            description: cx(activeLang, "\u4F1A\u8BDD\u6536\u5C3E\u6C89\u6DC0", "Distill durable memories"),
             messages: [{
               role: "user",
               content: {
                 type: "text",
-                text: `\u8BF7\u56DE\u987E\u672C\u6B21\u4F1A\u8BDD${proj}\uFF0C\u4EC5\u63D0\u70BC 1\u20133 \u6761\u8DE8\u4F1A\u8BDD\u4ECD\u6210\u7ACB\u7684\u786C\u7ED3\u8BBA\u3001\u7528\u6237\u504F\u597D\u6216\u8E29\u5751\u7ECF\u9A8C\uFF08\u4E0D\u8981\u8BB0\u5F55\u4E00\u6B21\u6027\u8C03\u8BD5\u8FC7\u7A0B\uFF09\u3002\u5148\u7528 \`memory_search\` \u68C0\u67E5\u662F\u5426\u5DF2\u6709\u65E7\u6761\u76EE\uFF1B\u5982\u6709\u8FC7\u65F6\u8BB0\u5FC6\u7528 \`supersedes\` \u6307\u51FA\uFF0C\u7136\u540E\u8C03\u7528 \`memory_propose\` \u63D0\u4EA4\u5F85\u5BA1\u63D0\u6848\u3002`
+                text: cx(
+                  activeLang,
+                  `\u8BF7\u56DE\u987E\u672C\u6B21\u4F1A\u8BDD${proj}\uFF0C\u4EC5\u63D0\u70BC 1\u20133 \u6761\u8DE8\u4F1A\u8BDD\u4ECD\u6210\u7ACB\u7684\u786C\u7ED3\u8BBA\u3001\u7528\u6237\u504F\u597D\u6216\u8E29\u5751\u7ECF\u9A8C\uFF08\u4E0D\u8981\u8BB0\u5F55\u4E00\u6B21\u6027\u8C03\u8BD5\u8FC7\u7A0B\uFF09\u3002\u5148\u7528 \`memory_search\` \u68C0\u67E5\u662F\u5426\u5DF2\u6709\u65E7\u6761\u76EE\uFF1B\u5982\u6709\u8FC7\u65F6\u8BB0\u5FC6\u7528 \`supersedes\` \u6307\u51FA\uFF0C\u7136\u540E\u8C03\u7528 \`memory_propose\` \u63D0\u4EA4\u5F85\u5BA1\u63D0\u6848\u3002`,
+                  `Review this session${proj} and distill only 1\u20133 durable facts, preferences, or lessons (skip one-off debugging steps). Check existing entries with \`memory_search\` first; pass \`supersedes\` if replacing an outdated memory, then submit via \`memory_propose\`.`
+                )
               }
             }]
           });
@@ -8071,4 +8279,4 @@ export {
   startStdioLoop
 };
 
-export const ASSET_VERSION = 30;
+export const ASSET_VERSION = 31;

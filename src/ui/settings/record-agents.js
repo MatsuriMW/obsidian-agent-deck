@@ -353,7 +353,7 @@ function renderCustomTrackingSection(tab, parent) {
         text: t("未在常见目录发现未接入的魔改客户端日志。可点「+ 添加自定义追踪源」手动选目录自动识别，或复制通用接入 Prompt 发给你的客户端 AI。"),
       });
       tab.bigButton(emptyWrap, t("复制通用接入 Prompt"), () => {
-        const prompt = buildCustomTrackingPrompt({ id: "corp-agent", name: "公司 AI 助手", format: "generic-jsonl" });
+        const prompt = buildCustomTrackingPrompt({ id: "corp-agent", name: t("公司 AI 助手"), format: "generic-jsonl" });
         if (writeClipboard(prompt, { app: p.app })) {
           new Notice(t("已复制接入 Prompt，可直接发给客户端 AI 或开发助手"));
         } else {
