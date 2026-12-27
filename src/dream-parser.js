@@ -3,7 +3,7 @@ import { MEMORY_LABELS as LABELS, memoryId } from "./dream-entries.js";
 import { deriveTrustLevel } from "./memory-store.js";
 import { normalizeLinkName } from "./memory-graph.js";
 import { PROPOSAL_ONLY_RE, isMemoryCurrent, memoryProjectKey, pickMemoriesFromEntries } from "./core/memory-query-core.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 
 const AI_EPHEMERAL_STATUS_RE = /(?:尚未实施|不能视为已验证|未说明是否实测|仍待.{0,12}验证|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 export const PROPOSAL_ONLY_AUDIT_RE = PROPOSAL_ONLY_RE;
@@ -188,15 +188,16 @@ export function parseConsolidationPlan(rawReply, activeEntries = []) {
 
 // 给 AI 看的形态：去掉加粗等纯排版符号，按 OKF 信任度/类型/项目补充极简标注（不额外占词数时保持纯净）。
 export function memoryLine(entry) {
-  const label = LABELS[entry.kind] || entry.type || "";
+  const isEn = currentLanguage() === "en";
+  const label = t(LABELS[entry.kind] || entry.type || "");
   const cues = [];
   if (entry.kind === "pattern" && entry.verdict !== "confirmed") cues.push(t("待验证推断"));
   const trust = entry.trust || deriveTrustLevel(entry);
   if (trust === "human-reviewed") cues.push(t("已确认"));
   else if (trust === "ai-derived") cues.push(t("AI提炼·未确认"));
   if (entry.project) cues.push(entry.project);
-  const mark = cues.length ? `（${cues.join(" · ")}）` : "";
-  return `- ${label}${mark}：${entry.text}`;
+  const mark = cues.length ? (isEn ? ` (${cues.join(" · ")})` : `（${cues.join(" · ")}）`) : "";
+  return isEn ? `- ${label}${mark}: ${entry.text}` : `- ${label}${mark}：${entry.text}`;
 }
 
 // 派发时按任务文本挑相关记忆：只取有效条目（跳过 private: true）；重合词不足时宁可不注入，避免把无关记忆塞进每次 prompt。
@@ -218,8 +219,9 @@ function sourceLinks(entries) {
 
 export function formatMemoryBlock(caveat, picked = []) {
   if (!picked.length) return "";
+  const isEn = currentLanguage() === "en";
   const links = sourceLinks(picked);
-  const tail = links.length ? `\n${t("来源")}：${links.join("、")}` : "";
+  const tail = links.length ? (isEn ? `\n${t("来源")}: ${links.join(", ")}` : `\n${t("来源")}：${links.join("、")}`) : "";
   return `${t(caveat)}\n${picked.map(memoryLine).join("\n")}${tail}`;
 }
 

@@ -199,7 +199,7 @@ export async function copyMcpConfig(plugin, format = "json", { allowWrite = fals
   if (format === "claude") {
     text = `claude mcp add agent-deck-memory -- ${quoteHookArg(nodeCmd)} ${quoteHookArg(mcpScript)} --vault ${quoteHookArg(vaultPath)}${extraCfg}${allowWrite ? " --allow-write" : ""}${scopeFlag}`;
   } else if (format === "cli") {
-    text = `${quoteHookArg(nodeCmd)} ${quoteHookArg(mqScript)} search "关键词" --vault ${quoteHookArg(vaultPath)}${extraCfg}${scopeFlag}`;
+    text = `${quoteHookArg(nodeCmd)} ${quoteHookArg(mqScript)} search "${t("关键词")}" --vault ${quoteHookArg(vaultPath)}${extraCfg}${scopeFlag}`;
   } else {
     text = JSON.stringify({
       mcpServers: {

@@ -146,7 +146,7 @@ test("memory-mcp: newline JSON stdio 跑通 initialize / tools/list / context_br
     assert.equal(err, "");
     assert.equal(responses.length, 8);
     assert.equal(responses[0].result.serverInfo.name, "agent-deck-memory");
-    assert.equal(responses[0].result.serverInfo.version, "30");
+    assert.equal(responses[0].result.serverInfo.version, "31");
     assert.ok(responses[0].result.instructions.length > 0 && responses[0].result.instructions.length <= 300);
     assert.deepEqual(responses[1].result.tools.map((t) => t.name), [
       "context_brief", "memory_search", "memory_inspect",

@@ -312,4 +312,117 @@ test("menubar LABEL_KEYS stay in 3-way sync with src/menubar/*.swift and src/loc
   );
   console.log(`PASS menubar i18n 3-way sync: ${swiftKeys.size} Swift keys, ${labelKeys.length} LABEL_KEYS, all translated in en.js`);
 });
+
+test("Issue #71: dynamic lookup tables, prompts, delegation, and context-core emit clean English", async () => {
+  const os = await import("node:os");
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { setLanguage, resetLanguage } = await import("../src/i18n.js");
+  const { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE, MODEL_CATALOG } = await import("../src/constants.js");
+  const { MEMORY_KINDS } = await import("../src/memory-store.js");
+  const { MEMORY_LABELS } = await import("../src/dream-entries.js");
+  const { allModels, setLanguage: setBundleLanguage, resetLanguage: resetBundleLanguage } = await loadPluginBundle(
+    "export { allModels } from './src/host/scan-coordinator.js'; export { setLanguage, resetLanguage } from './src/i18n.js';",
+  );
+  const { cleanBackgroundText } = await import("../src/background-output.js");
+  const { memorySection } = await import("../src/dream-parser.js");
+  const { buildTurnConclusionPrompt } = await import("../src/conclusion.js");
+  const { plannerPrompt } = await import("../src/planner.js");
+  const { buildStewardPrompt } = await import("../src/workbench-wave-model.js");
+  const { buildCustomTrackingPrompt } = await import("../src/adapters/generic-jsonl-sessions.js");
+  const { createMcpServer } = await import("../src/context-core/mcp.js");
+  const { formatHandoffSection } = await import("../src/context-core/task-handoff.js");
+  const { runSessionStartRecall } = await import("../src/context-core/recall-hook.js");
+  const { readPluginConfig } = await import("../src/context-core/config.js");
+  const { openLocalStateDb } = await import("../src/local-state-db.js");
+  const { vaultStateKey } = await import("../src/infra/platform.js");
+  const en = (await import("../src/locales/en.js")).default;
+  const CJK = /[\u4e00-\u9fff]/;
+
+  // 1. Dynamic tables must all be covered in en.js
+  for (const s of [
+    CONFIRM_FIRST,
+    DIRECT_EXECUTE,
+    ...Object.values(AGENTS).map((a) => a.where?.[1]),
+    ...MODEL_CATALOG.map((m) => m.name),
+    ...MODEL_CATALOG.map((m) => m.note),
+    ...Object.values(MEMORY_KINDS),
+    ...Object.values(MEMORY_LABELS),
+  ]) {
+    if (s && CJK.test(s)) assert.equal(Object.hasOwn(en, s), true, `missing en translation for dynamic key: ${s}`);
+  }
+
+  const prevEnv = process.env.AGENT_DECK_LANG;
+  try {
+    setLanguage("en");
+    setBundleLanguage("en");
+    const mockPlugin = { settings: { delegate: {}, models: { custom: [], order: [] } } };
+    const agyDefault = allModels(mockPlugin).find((m) => m.id === "antigravity-default");
+    assert.ok(agyDefault && !CJK.test(agyDefault.name) && !CJK.test(agyDefault.note), `expected English model catalog entry: ${JSON.stringify(agyDefault)}`);
+
+    const memText = memorySection([{ id: "m-1", kind: "lesson", text: "Always run verify:full", sources: ["[[Note]]"], trust: "human-reviewed" }]);
+    assert.ok(!CJK.test(memText) && memText.includes("Project Lesson") && memText.includes("Source:"), memText);
+
+    const conclPrompt = buildTurnConclusionPrompt({ ask: "Check bug", reply: "Fixed it.", mode: "brief", cfg: {} });
+    assert.ok(!CJK.test(conclPrompt), `conclusion prompt leaked CJK: ${conclPrompt}`);
+
+    const planP = plannerPrompt("Ship v2");
+    assert.ok(!CJK.test(planP), `planner prompt leaked CJK: ${planP}`);
+
+    const stewardP = buildStewardPrompt({ wave: { round: 1, goal: "Ship feature" }, reports: [{ index: 1, title: "Fix", agent: "codex", state: "done", output: "ok" }], availableAgents: ["codex"] });
+    assert.ok(!CJK.test(stewardP), `steward prompt leaked CJK: ${stewardP}`);
+
+    const customP = buildCustomTrackingPrompt({ id: "corp", name: "Corp AI", format: "generic-jsonl" });
+    assert.ok(!CJK.test(customP), `custom tracking prompt leaked CJK: ${customP}`);
+
+    const enSourceLine = "(From Obsidian: Notes/Task.md)";
+    assert.equal(cleanBackgroundText(`Done!\n\n${enSourceLine}\n\n${en[CONFIRM_FIRST]}`), "Done!");
+    assert.equal(cleanBackgroundText(`Done!\n\n${en[DIRECT_EXECUTE]}`), "Done!");
+
+    // 2. context-core pure Node: env AGENT_DECK_LANG=en & state.sqlite resolvedUiLanguage="en"
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-i18n-cc-"));
+    try {
+      const memDir = path.join(tmp, "Agent Deck", "记忆");
+      fs.mkdirSync(path.join(tmp, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+      fs.mkdirSync(memDir, { recursive: true });
+      fs.writeFileSync(path.join(tmp, ".obsidian", "plugins", "agent-deck", "data.json"), JSON.stringify({ uiLanguage: "auto" }));
+      fs.writeFileSync(path.join(memDir, "m-test.md"), "---\nid: m-test\nkind: preference\ntype: 偏好\nstate: 有效\nverified: true\nalways_inject: true\ndate: 2026-12-27\n---\n\nAlways reply concisely.\n");
+
+      const stateDbPath = path.join(tmp, "state.sqlite");
+      const db = openLocalStateDb(stateDbPath);
+      try {
+        db.setLocalConfig(vaultStateKey(tmp), { resolvedUiLanguage: "en" });
+      } finally {
+        db?.close?.();
+      }
+      const cfg = readPluginConfig(tmp, { stateDbPath });
+      assert.equal(cfg.resolvedUiLanguage, "en");
+
+      process.env.AGENT_DECK_LANG = "en";
+      const srv = createMcpServer({ vault: tmp, allowWrite: true });
+      const initRes = srv.handleRequest({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }).result;
+      assert.ok(!CJK.test(initRes.instructions), `MCP instructions leaked CJK: ${initRes.instructions}`);
+
+      const toolsRes = srv.handleRequest({ id: 2, method: "tools/list" }).result;
+      const briefTool = toolsRes.tools.find((x) => x.name === "context_brief");
+      assert.ok(briefTool && !CJK.test(briefTool.description), `context_brief tool desc leaked CJK: ${briefTool?.description}`);
+
+      const searchZero = srv.handleRequest({ id: 3, method: "tools/call", params: { name: "memory_search", arguments: { query: "nonexistenttokenxyz" } } }).result;
+      assert.ok(!CJK.test(searchZero.content[0].text), `zero-hit recovery leaked CJK: ${searchZero.content[0].text}`);
+
+      const handoffEn = formatHandoffSection({ hasHandoff: true, constraints: ["keep API"], rejectedApproaches: ["shell sleep"], done: ["step 1"], checks: ["npm test"], next: ["release"] }, { prevAgent: "codex", lang: "en" });
+      assert.ok(!CJK.test(handoffEn) && handoffEn.includes("Task Handoff Context"), handoffEn);
+
+      const hookRes = runSessionStartRecall({ vault: tmp, sessionId: "s-i18n", stateDir: path.join(tmp, "hook-state") });
+      assert.equal(hookRes.injected, true);
+      assert.ok(!CJK.test(hookRes.text), `recall hook leaked CJK: ${hookRes.text}`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  } finally {
+    if (prevEnv === undefined) delete process.env.AGENT_DECK_LANG;
+    else process.env.AGENT_DECK_LANG = prevEnv;
+    resetLanguage();
+    resetBundleLanguage();
+  }
+});
 }

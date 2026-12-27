@@ -92,6 +92,7 @@ import {
   runSessionStartRecall,
 } from "./recall-hook.js";
 import { isMainModule, resolvePluginScriptsDir } from "./config.js";
+import { cx, resolveContextLang } from "./lang.js";
 
 export const name = DSH_RECALL_HOOK_ID;
 export const inject = DSH_HOOK_INJECT;
@@ -205,6 +206,7 @@ export function run(argv, { start } = {}) {
     hash: "",
     indexDir: "",
     configDir: "",
+    lang: "",
     fulltext: true,
     allowWrite: false,
     includeAiLogs: false,
@@ -252,6 +254,7 @@ export function run(argv, { start } = {}) {
     else if (a === "--until") flags.until = rest[++i] || "";
     else if (a === "--kind") flags.kind = rest[++i] || "";
     else if (a === "--project") flags.project = rest[++i] || "";
+    else if (a === "--lang") flags.lang = rest[++i] || "";
     else if (a === "--verified") flags.verified = true;
     else if (a === "--include-stale") flags.includeStale = true;
     else if (a === "--trust") flags.trust = rest[++i] || "";
@@ -520,11 +523,12 @@ export function run(argv, { start } = {}) {
       budgetChars: flags.budgetChars || undefined,
       configDir: flags.configDir,
       indexDir: flags.indexDir,
+      lang: flags.lang,
       indexOpts,
       aliasMapLoader: () => loadVaultAliasMap(vault, indexOpts),
       findVaultNotes: (q, k) => vaultFind(vault, q, { k, indexOpts }),
     });
-    if (!brief.ok) return { code: 1, out: brief.error || "上下文装配失败" };
+    if (!brief.ok) return { code: 1, out: brief.error || cx(resolveContextLang({ lang: flags.lang, env: process.env }), "上下文装配失败", "Context assembly failed") };
     return { code: 0, out: flags.json ? JSON.stringify(brief, null, 2) : brief.text };
   }
 
@@ -671,19 +675,22 @@ export function run(argv, { start } = {}) {
   });
 
   if (verb === "index") {
-    return { code: 0, out: formatIndex(pool, { kind: flags.kind, project: flags.project, limit: flags.k === 5 ? 30 : flags.k }) };
+    const cliLang = resolveContextLang({ lang: flags.lang, config: readPluginConfig(vault, { configDir: flags.configDir }), env: process.env });
+    return { code: 0, out: formatIndex(pool, { kind: flags.kind, project: flags.project, limit: flags.k === 5 ? 30 : flags.k, lang: cliLang }) };
   }
 
   const hitStats = readPluginConfig(vault, { configDir: flags.configDir })?.dream?.hitStats || null;
 
   if (verb === "profile") {
     const profile = buildMemoryProfile(pool, { projectName: flags.project, isCodeProject: flags.isCodeProject, hitStats });
-    return { code: 0, out: formatProfile(profile, { projectName: flags.project }) };
+    const cliLang = resolveContextLang({ lang: flags.lang, config: readPluginConfig(vault, { configDir: flags.configDir }), env: process.env });
+    return { code: 0, out: formatProfile(profile, { projectName: flags.project, lang: cliLang }) };
   }
 
   if (verb === "stats") {
     const archivedCount = flags.scope === "shared" ? 0 : countArchivedMemories(vault, { configDir: flags.configDir });
-    return { code: 0, out: formatStats(entries, { vault, archivedCount }) };
+    const cliLang = resolveContextLang({ lang: flags.lang, config: readPluginConfig(vault, { configDir: flags.configDir }), env: process.env });
+    return { code: 0, out: formatStats(entries, { vault, archivedCount, lang: cliLang }) };
   }
 
   if (verb === "memory-inspect") {

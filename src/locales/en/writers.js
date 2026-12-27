@@ -179,4 +179,21 @@ export default {
 
   // dream-sharing.js
   "共享目标不能覆盖原长期记忆笔记": "The shared target cannot overwrite the original long-term memory note",
+
+  // memory kinds & labels
+  "事实": "Fact",
+  "偏好": "Preference",
+  "待验证规律": "Tentative Pattern",
+  "项目经验": "Project Lesson",
+
+  // delegation & handoff prompts
+  "先阅读任务及相关上下文。只有影响需求、范围或验收的问题尚不明确时，才集中向我提问；已明确或已确认的信息不要重复询问。信息充分时，简要说明执行计划并继续完成任务，运行必要检查后汇报结果。超出已授权范围的操作，先征求确认。": "Read the task and relevant context first. Ask me together only about questions that affect requirements, scope, or acceptance and are still unclear; do not re-ask what is already clear or confirmed. When you have enough information, briefly state your plan and complete the task, run the necessary checks, and report the results. Ask before doing anything beyond the authorized scope.",
+  "直接执行并完成交付，不要停下来向我反问确认；除非遇到不可逆的高危歧义，其余非核心边界细节请按合理常规自行决定并直接实现，完成后在汇报中简述处理方式与验证结果。": "Execute directly and complete delivery without stopping to ask clarifying questions; unless you hit an irreversible high-risk ambiguity, decide non-core edge details using sensible defaults, implement directly, and briefly summarize your choices and verification results.",
+  "（来自 Obsidian：{path}）": "(From Obsidian: {path})",
+  "关键词": "keyword",
+  "硬约束": "Hard constraint",
+  "已否定方案": "Rejected approach",
+  "请先针对当前任务的关键假设、边界条件和实现细节逐个追问我（grill-me），每次只问 1 个核心问题，等我全部确认澄清后再给出最终执行方案。": "Interview me one core question at a time about the key assumptions, edge cases, and implementation details for this task (grill-me). Wait until everything is clarified before proposing the final execution plan.",
+  "请基于当前卡片内容帮我做结构化拓展与清晰表达（articulate）：拆解背景动机、可执行子步骤、潜在风险与验收标准，直接整理为清晰的 Markdown 要点。": "Expand and clarify this card in structured Markdown bullets (articulate): break down motivation, actionable sub-steps, potential risks, and acceptance criteria.",
+  "公司 AI 助手": "Company AI Assistant",
 };

@@ -145,7 +145,8 @@ function parsePluginConfigFile(filePath) {
   }
 }
 
-function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
+/** @returns {{ projectFolders?: Record<string, any>, resolvedUiLanguage?: string } | null} */
+function readLocalConfigOverlay(vault, { stateDbPath = "" } = {}) {
   const dbPath = String(stateDbPath || "").trim() || path.join(agentDeckHomeDir(), "state.sqlite");
   if (!dbPath || !fs.existsSync(dbPath)) return null;
   const sqlite = loadNodeSqlite();
@@ -154,11 +155,20 @@ function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
   try {
     db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
     db.exec("PRAGMA busy_timeout = 1000;");
-    const row = db.prepare("SELECT value_json FROM local_config WHERE vault_key = ? AND key = 'projectFolders'")
-      .get(vaultStateKey(vault));
-    if (!row?.value_json) return null;
-    const parsed = JSON.parse(row.value_json);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    const rows = db.prepare("SELECT key, value_json FROM local_config WHERE vault_key = ? AND key IN ('projectFolders', 'resolvedUiLanguage')")
+      .all(vaultStateKey(vault));
+    if (!rows?.length) return null;
+    const out = {};
+    for (const row of rows) {
+      if (!row?.value_json) continue;
+      const parsed = JSON.parse(row.value_json);
+      if (row.key === "projectFolders" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        out.projectFolders = parsed;
+      } else if (row.key === "resolvedUiLanguage" && typeof parsed === "string" && parsed.trim()) {
+        out.resolvedUiLanguage = parsed.trim();
+      }
+    }
+    return Object.keys(out).length ? out : null;
   } catch {
     return null;
   } finally {
@@ -195,12 +205,20 @@ export function readPluginConfig(vault, { configDir = "", stateDbPath = "", skip
     }
   }
   if (!skipLocalOverlay) {
-    const localFolders = readLocalProjectFolders(cleanVault, { stateDbPath });
-    if (localFolders) {
-      const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders)
-        ? cfg.projectFolders
-        : {};
-      cfg = { ...cfg, projectFolders: { ...sharedFolders, ...localFolders } };
+    const overlay = readLocalConfigOverlay(cleanVault, { stateDbPath });
+    if (overlay) {
+      /** @type {Record<string, any>} */
+      const next = { ...cfg };
+      if (overlay.projectFolders) {
+        const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders)
+          ? cfg.projectFolders
+          : {};
+        next.projectFolders = { ...sharedFolders, ...overlay.projectFolders };
+      }
+      if (overlay.resolvedUiLanguage) {
+        next.resolvedUiLanguage = overlay.resolvedUiLanguage;
+      }
+      cfg = next;
     }
   }
   return cfg;

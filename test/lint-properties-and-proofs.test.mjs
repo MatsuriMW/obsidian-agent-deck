@@ -695,3 +695,22 @@ test("Shift-Left: checkTestHygiene catches unclosed SQLite handles and checkSpec
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("Shift-Left: checkNoModuleLevelI18n blocks top-level t()/tr() calls while allowing lazy function calls", () => {
+  const bad = arch.checkNoModuleLevelI18n({
+    "constants.js": 'import { t } from "./i18n.js";\nexport const LIST = [{ label: t("你好") }];\n',
+  });
+  assert.equal(bad.length, 1);
+  assert.ok(bad[0].includes("src/constants.js:L2"), bad[0]);
+
+  const badAlias = arch.checkNoModuleLevelI18n({
+    "sample.js": 'import { t as tr } from "../i18n.js";\nexport const LABEL = tr("你好");\n',
+  });
+  assert.equal(badAlias.length, 1);
+  assert.ok(badAlias[0].includes("src/sample.js:L2"), badAlias[0]);
+
+  assert.deepEqual(arch.checkNoModuleLevelI18n({
+    "ok.js": 'import { t } from "./i18n.js";\nexport const LIST = [{ label: "你好" }];\nexport const getLabel = () => t(LIST[0].label);\n',
+    "non-i18n.js": 'const t = (x) => x;\nexport const X = t("你好");\n',
+  }), []);
+});

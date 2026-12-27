@@ -2,6 +2,7 @@ import { resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
 import { ensureVaultFolder, serializeNote, updateNote } from "./note-updates.js";
 import { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
+import { t } from "./i18n.js";
 import * as J from "./journal.js";
 import { cleanUserPrompt } from "./core/prompt-text.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
@@ -60,7 +61,15 @@ export function cleanBackgroundText(raw, job = {}) {
   const fenced = J.fencedLines(lines);
   return lines.flatMap((line, i) => {
     if (fenced.has(i)) return [line];
-    if (J.parseLink(line) || /^\s*（来自 Obsidian：.*）\s*$/.test(line) || line.trim() === CONFIRM_FIRST || line.trim() === DIRECT_EXECUTE) return [];
+    const trimmed = line.trim();
+    if (
+      J.parseLink(line)
+      || /^\s*(?:（来自 Obsidian：.*）|\(From Obsidian:\s*.*\))\s*$/i.test(line)
+      || trimmed === CONFIRM_FIRST
+      || trimmed === t(CONFIRM_FIRST)
+      || trimmed === DIRECT_EXECUTE
+      || trimmed === t(DIRECT_EXECUTE)
+    ) return [];
     const metadata = /^\s*(?:[-*+]\s+)?(?:会话(?:ID|号)?|session(?:Id| ID)?|blockId|定位符|标识符)\s*[:：]\s*`?([^`]+?)`?\s*$/i.exec(line);
     if (metadata && ([job.sessionId, job.blockId, job.id].includes(metadata[1]) || J.isDeckBlockId(metadata[1]) || /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(metadata[1]))) return [];
     line = line.replace(/<!--\s*(?:ad-(?:turn|summary(?:-pending)?|clock):[^>]*|\/?agent-deck(?:-conversation|:)[^>]*)-->/g, "");

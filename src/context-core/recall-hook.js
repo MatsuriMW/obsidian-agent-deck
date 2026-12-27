@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { writeAtomicSync } from "../infra/platform.js";
 import { normalizeRelPath, readPluginConfig, realPathSafe, resolveVault } from "./config.js";
+import { cx, resolveContextLang } from "./lang.js";
 import { resolveContextScope } from "./context-assembler.js";
 import { mergeHitStats, readExternalHitStats, recordExternalHits, recordMcpCall } from "./mcp-telemetry.js";
 import { activeMemories, buildMemoryProfile, loadMemories, searchMemories, sourceLink } from "./memory-ops.js";
@@ -110,18 +111,22 @@ function saveHookState(stateId, state, opts = {}) {
   return filePath;
 }
 
-function compactMemoryBullet(entry, { why = [] } = {}) {
+function compactMemoryBullet(entry, { why = [], lang = "zh" } = {}) {
+  const isEn = lang === "en";
   const proj = entry.project ? ` [${entry.project}]` : "";
-  const verified = entry.verified ? "（已确认）" : "";
+  const verified = entry.verified ? (isEn ? " (verified)" : "（已确认）") : "";
   const src = (entry.sources || []).map(sourceLink).find(Boolean);
-  const srcHint = src ? ` · 来源：${src}` : "";
-  const whyHint = why.length ? `（命中：${why.slice(0, 3).join("、")}）` : "";
-  return `- ${entry.type || entry.kind}${verified}${proj}：${entry.text}${whyHint}${srcHint}`;
+  const srcHint = src ? (isEn ? ` · source: ${src}` : ` · 来源：${src}`) : "";
+  const whyHint = why.length ? (isEn ? ` (matched: ${why.slice(0, 3).join(", ")})` : `（命中：${why.slice(0, 3).join("、")}）`) : "";
+  const kindLbl = isEn ? (entry.kind || entry.type) : (entry.type || entry.kind);
+  return isEn
+    ? `- ${kindLbl}${verified}${proj}: ${entry.text}${whyHint}${srcHint}`
+    : `- ${kindLbl}${verified}${proj}：${entry.text}${whyHint}${srcHint}`;
 }
 
-function recallBlock(header, entries, maxChars, { injectedIds = new Set() } = {}) {
+function recallBlock(header, entries, maxChars, { injectedIds = new Set(), lang = "zh" } = {}) {
   if (maxChars <= header.length) return { text: "", ids: [] };
-  const formatLine = (entry) => compactMemoryBullet(entry, { why: entry.why });
+  const formatLine = (entry) => compactMemoryBullet(entry, { why: entry.why, lang });
   const lines = [header];
   const ids = [];
   let size = header.length;
@@ -134,7 +139,7 @@ function recallBlock(header, entries, maxChars, { injectedIds = new Set() } = {}
     size += line.length + 1;
   }
   const omitted = entries.length - (lines.length - 1);
-  const hint = `（${omitted} 条受预算限制，可按需检索。）`;
+  const hint = cx(lang, `（${omitted} 条受预算限制，可按需检索。）`, `(${omitted} omitted due to budget; search if needed.)`);
   if (omitted && lines.length > 1 && size + 1 + hint.length <= maxChars) lines.push(hint);
   return { text: lines.length > 1 ? lines.join("\n") : "", ids };
 }
@@ -158,7 +163,9 @@ export function runSessionStartRecall({
   }
   const scopeInfo = resolveContextScope(vault, { cwd, taskRef: taskId, configDir });
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const pluginCfg = readPluginConfig(vault, { configDir });
+  const lang = resolveContextLang({ config: pluginCfg, env: process.env });
+  const baseStats = pluginCfg?.dream?.hitStats || null;
   const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
   const dedupKey = scopeInfo.taskId || sessionId || "";
   const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
@@ -175,12 +182,20 @@ export function runSessionStartRecall({
   });
 
   const staticBlock = recallBlock(
-    "常驻个人画像与偏好（[记忆] 自动注入；与本次明确指令冲突时以本次为准）：",
-    profile.staticEntries, 620,
+    cx(
+      lang,
+      "常驻个人画像与偏好（[记忆] 自动注入；与本次明确指令冲突时以本次为准）：",
+      "Static user profile & preferences (auto-injected [memory]; current instructions take precedence):",
+    ),
+    profile.staticEntries, 620, { lang },
   );
   const dynamicBlock = recallBlock(
-    `近期活跃上下文（近 14 天沉淀${scopeInfo.projectName ? ` · 项目 ${scopeInfo.projectName}` : ""}）：`,
-    profile.dynamicEntries, 420,
+    cx(
+      lang,
+      `近期活跃上下文（近 14 天沉淀${scopeInfo.projectName ? ` · 项目 ${scopeInfo.projectName}` : ""}）：`,
+      `Recent active context (last 14 days${scopeInfo.projectName ? ` · project ${scopeInfo.projectName}` : ""}):`,
+    ),
+    profile.dynamicEntries, 420, { lang },
   );
   const memoryIds = [...staticBlock.ids, ...dynamicBlock.ids];
   if (dedupKey) {
@@ -235,14 +250,16 @@ export function runPromptRecall({
   const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
   const state = dedupKey ? loadHookState(dedupKey, stateOpts) : emptyHookState(nowMs);
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const pluginCfg = readPluginConfig(vault, { configDir });
+  const lang = resolveContextLang({ config: pluginCfg, env: process.env });
+  const baseStats = pluginCfg?.dream?.hitStats || null;
   const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
   let aliasMap = null;
   try { aliasMap = loadVaultAliasMap(vault, { configDir, disableFts: true }); } catch { aliasMap = null; }
 
   const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   aliasMap = withGlossaryAliases(aliasMap, glossary);
-  const terms = formatProjectGlossary(glossary, matchGlossary(glossary, cleanPrompt), { maxChars: Math.min(420, maxChars) });
+  const terms = formatProjectGlossary(glossary, matchGlossary(glossary, cleanPrompt), { maxChars: Math.min(420, maxChars), lang });
   const hits = searchMemories(active, cleanPrompt, maxHits, {
     project: scopeInfo.projectName,
     domainName: scopeInfo.domainName,
@@ -256,10 +273,14 @@ export function runPromptRecall({
 
   if (hits.length || terms) {
     const { text: memoryText, ids: memoryIds } = recallBlock(
-      "相关长期记忆（按当前问题召回，影响判断时标出 [记忆]）：",
+      cx(
+        lang,
+        "相关长期记忆（按当前问题召回，影响判断时标出 [记忆]）：",
+        "Relevant memories (recalled for this prompt; cite [memory] if used):",
+      ),
       hits.map(({ entry, why }) => ({ ...entry, why })),
       maxChars - (terms ? terms.length + 2 : 0),
-      { injectedIds: new Set(state.injectedIds) },
+      { injectedIds: new Set(state.injectedIds), lang },
     );
     const text = [terms, memoryText].filter(Boolean).join("\n\n");
     if (dedupKey && text) {
@@ -290,7 +311,11 @@ export function runPromptRecall({
   if (dedupKey && !state.discoverySent && !state.profileSent) {
     state.discoverySent = true;
     saveHookState(dedupKey, state, stateOpts);
-    const tip = "提示：当前工作区已连接 agent-deck-memory，开工可调用 context_brief 拉齐交接态与长期记忆，或按需查笔记原文。";
+    const tip = cx(
+      lang,
+      "提示：当前工作区已连接 agent-deck-memory，开工可调用 context_brief 拉齐交接态与长期记忆，或按需查笔记原文。",
+      "Tip: agent-deck-memory is connected for this workspace. Call context_brief to load handoff state and relevant memories, or inspect notes on demand.",
+    );
     recordMcpCall({
       source: "hook",
       client,

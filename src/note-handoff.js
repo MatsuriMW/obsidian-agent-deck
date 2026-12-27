@@ -224,10 +224,10 @@ export async function applyTaskHandoffProposals(plugin, notePath, line) {
     const hasRejectedLine = bodyLines.some((l) => /已否定|避免|Rejected/i.test(l));
     for (const bl of bodyLines) importedBlocks.push(`${indent}${bl}`);
     if (!hasConstraintLine && p.constraints?.length) {
-      for (const c of p.constraints) importedBlocks.push(`${indent}  - 🔒 硬约束：${c}`);
+      for (const c of p.constraints) importedBlocks.push(`${indent}  - 🔒 ${t("硬约束")}：${c}`);
     }
     if (!hasRejectedLine && p.rejectedApproaches?.length) {
-      for (const r of p.rejectedApproaches) importedBlocks.push(`${indent}  - 🚫 已否定方案：${r}`);
+      for (const r of p.rejectedApproaches) importedBlocks.push(`${indent}  - 🚫 ${t("已否定方案")}：${r}`);
     }
   }
   if (!importedBlocks.length) return 0;

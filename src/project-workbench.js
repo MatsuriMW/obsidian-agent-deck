@@ -1,7 +1,7 @@
 // Project workbench facade: team presets, copilot task planning, memory briefs, and re-exports.
 
 import { AGENTS, AGENT_ORDER, truncate } from "./constants.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 import { hasAgentCapability } from "./agent-registry.js";
 import { destinations } from "./workflow.js";
 import * as J from "./journal.js";
@@ -178,9 +178,24 @@ export function assignTeamToRoles(
 }
 
 export function buildCopilotPlanPrompt({ goal = "", projectName = "", cwd = "", contextLines = [], roles = [], availableAgents = [], memoryBrief = "" } = {}) {
-  const roleDesc = roles.map((r) => `- ${r.label} (建议 ${r.agent}): ${r.hint}`).join("\n");
+  const isEn = currentLanguage() === "en";
+  const roleDesc = roles.map((r) => `- ${r.label} (${isEn ? "suggested" : "建议"} ${r.agent}): ${r.hint}`).join("\n");
   const agentsDesc = availableAgents.map((id) => `${id} (${AGENTS[id]?.name || id})`).join(", ");
   const ctx = contextLines.filter((l) => l && l.trim()).slice(-6).join("\n");
+  if (isEn) {
+    return [
+      "You are the task decomposition copilot for the Project Workbench. Break the goal into 2–5 clear subtasks delegable to different agents. Output a single valid JSON object only (first char {, last char }), with no Markdown or extra text.",
+      'JSON format: {"summary":"one-line project goal","subtasks":[{"title":"concise actionable title (<=36 chars)","role":"role label","agent":"agent_id","stage":1,"detail":"scope boundary and acceptance criteria (<=100 chars)"}]}',
+      "Assignment & stage rules:\n- stage is the execution batch (1, 2, or 3): independent subtasks touching different files/sections use stage 1 (parallel); integration, testing, synthesis, or review depending on earlier batches use stage 2 (or 3).\n- Each detail must state clear ownership boundaries (avoid overlapping edits) and verifiable completion criteria.\n- agent must be chosen strictly from the available Agent IDs below; distribute roles across different agents when practical.",
+      projectName ? `Project: ${projectName}` : "",
+      cwd ? `Working directory: ${cwd}` : "",
+      `Available Agent IDs (agent field must match): ${agentsDesc || "claude"}`,
+      roleDesc ? `Current team roles:\n${roleDesc}` : "",
+      ctx ? `Parent context:\n${ctx}` : "",
+      memoryBrief ? `Memory brief (pitfalls & preferences):\n${memoryBrief}` : "",
+      `Goal:\n${String(goal || "").trim()}`,
+    ].filter(Boolean).join("\n\n");
+  }
   return [
     "你是项目工作台的任务拆解副驾。请根据项目目标，拆解出 2 到 5 个可委派给不同 Agent 的清晰子任务，只输出一个合法 JSON 对象，第一个字符必须是 {，最后一个字符必须是 }，不要输出 Markdown 解释或多余文字。",
     'JSON 格式：{"summary":"一句话项目目标","subtasks":[{"title":"简洁可执行子任务标题（不超过36字）","role":"角色名","agent":"agent_id","stage":1,"detail":"范围边界与验收标准（不超过100字）"}]}',
@@ -196,6 +211,11 @@ export function buildCopilotPlanPrompt({ goal = "", projectName = "", cwd = "", 
 }
 
 export function buildCopilotFixPrompt(previous = "", { availableAgents = [], goal = "" } = {}) {
+  if (currentLanguage() === "en") {
+    const agents = availableAgents.length ? `\nAvailable Agent IDs: ${availableAgents.join(", ")}` : "";
+    const goalHint = String(goal || "").trim() ? `\nGoal reference: ${truncate(String(goal).replace(/\s+/g, " ").trim(), 160)}` : "";
+    return `Your previous output was not valid JSON. Output a single valid JSON object only (first char {, last char }), with no extra text.\nFormat: {"summary":"one-line goal","subtasks":[{"title":"subtask title","role":"role label","agent":"agent_id","stage":1,"detail":"scope and acceptance criteria"}]}${agents}${goalHint}\n\nPrevious output:\n${String(previous || "").slice(0, 800)}`;
+  }
   const agents = availableAgents.length ? `\n可用 Agent ID（agent 字段必须从中选择）：${availableAgents.join(", ")}` : "";
   const goalHint = String(goal || "").trim() ? `\n任务目标参考：${truncate(String(goal).replace(/\s+/g, " ").trim(), 160)}` : "";
   return `你上一次的输出不是合法 JSON。请严格重新输出一个合法 JSON 对象，第一个字符必须是 {，最后一个字符必须是 }，不要任何解释文字。\n格式：{"summary":"一句话项目目标","subtasks":[{"title":"子任务标题","role":"角色名","agent":"agent_id","stage":1,"detail":"范围边界与验收标准"}]}${agents}${goalHint}\n\n上一次输出：\n${String(previous || "").slice(0, 800)}`;

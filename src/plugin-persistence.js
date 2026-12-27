@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { normalizeLoadedSettings } from "./constants.js";
 import { agentDeckHomeDir, isTempPath, isTestRuntime, pathKey, writeAtomicSync } from "./infra/platform.js";
+import { currentLanguage } from "./i18n.js";
 import { LOCAL_CONFIG_KEYS, RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
 import { syncModelGroups } from "./model-groups.js";
 import { projectKey, readSidebarProjectDetail, sidebarProjectKey } from "./project-folders.js";
@@ -418,9 +419,25 @@ export function initLocalStateDb(plugin, rawData = null) {
   }
 
   tracking._needsSharedSave = Boolean(rawData && hasLegacySplitKeys(rawData));
+  syncResolvedUiLanguage(plugin, currentLanguage());
   tracking._lastSavedSharedJson = rawData && typeof rawData === "object" ? stableJson(rawData) : "";
   delegation.jobs = isPlainObject(host.settings.jobs) ? host.settings.jobs : (host.settings.jobs = {});
   return db;
+}
+
+export function syncResolvedUiLanguage(plugin, lang = currentLanguage()) {
+  const { tracking } = resolveKernelContext(plugin);
+  const db = tracking?.localStateDb;
+  const vaultKey = tracking?._vaultStateKey;
+  if (!db?.isOpen?.() || !vaultKey) return false;
+  const clean = String(lang || "").trim();
+  if (!clean) return false;
+  try {
+    db.setLocalConfig(vaultKey, { resolvedUiLanguage: clean });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function saveRuntimeState(plugin, keys = RUNTIME_STATE_KEYS) {

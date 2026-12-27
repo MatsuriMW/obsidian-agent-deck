@@ -5,6 +5,7 @@
 import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths } from "../memory-store.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { cx } from "./lang.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -389,82 +390,101 @@ export function inspectGitWorktree(cwd, { maxFiles = 20, timeoutMs = 2000 } = {}
 
 export function formatHandoffSection(
   parsed = null,
-  { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null } = {},
+  { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null, lang = "zh" } = {},
 ) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const hasParsed = Boolean(parsed?.hasHandoff);
   const refs = Array.isArray(answerRefs) ? answerRefs.filter(Boolean) : [];
   if (!hasParsed && !prevAgent && !prevCwd && !latestConclusion && !refs.length && !(gitState && gitState.totalDirty > 0)) return "";
 
-  const lines = ["任务交接上下文（请基于已有进度与产物继续，勿从零重做）："];
+  const lines = [t("任务交接上下文（请基于已有进度与产物继续，勿从零重做）：", "Task Handoff Context (continue from existing progress and deliverables; do not restart from scratch):")];
   if (prevAgent || prevState) {
-    const bits = [prevAgent ? `上一棒：${prevAgent}` : "", prevState ? `停下状态：${prevState}` : ""].filter(Boolean);
+    const bits = [
+      prevAgent ? t(`上一棒：${prevAgent}`, `Previous agent: ${prevAgent}`) : "",
+      prevState ? t(`停下状态：${prevState}`, `Stopped state: ${prevState}`) : "",
+    ].filter(Boolean);
     lines.push(`- ${bits.join(" · ")}`);
   }
   const effectiveCwd = parsed?.cwd || prevCwd;
-  if (effectiveCwd) lines.push(`- 工作目录：\`${effectiveCwd}\``);
-  if (parsed?.version) lines.push(`- 版本 / 分支：${parsed.version}`);
+  if (effectiveCwd) lines.push(t(`- 工作目录：\`${effectiveCwd}\``, `- Working directory: \`${effectiveCwd}\``));
+  if (parsed?.version) lines.push(t(`- 版本 / 分支：${parsed.version}`, `- Version / branch: ${parsed.version}`));
   if (gitState) {
-    lines.push(`- Git 状态：分支 \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${gitState.isWorktree ? "（git worktree）" : ""}`);
+    const wt = gitState.isWorktree ? t("（git worktree）", " (git worktree)") : "";
+    lines.push(t(
+      `- Git 状态：分支 \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${wt}`,
+      `- Git status: branch \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${wt}`,
+    ));
     if (gitState.totalDirty > 0) {
-      lines.push(`- 未提交改动（${gitState.totalDirty} 项，请直接在当前目录基础上继续，勿丢弃已有改动）：`);
+      lines.push(t(
+        `- 未提交改动（${gitState.totalDirty} 项，请直接在当前目录基础上继续，勿丢弃已有改动）：`,
+        `- Uncommitted changes (${gitState.totalDirty} files; continue on top of them and do not discard):`,
+      ));
       for (const item of gitState.dirtyFiles || []) lines.push(`  - \`${item}\``);
       if (gitState.totalDirty > (gitState.dirtyFiles?.length || 0)) {
-        lines.push(`  - …其余 ${gitState.totalDirty - gitState.dirtyFiles.length} 项`);
+        const more = gitState.totalDirty - gitState.dirtyFiles.length;
+        lines.push(t(`  - …其余 ${more} 项`, `  - …${more} more`));
       }
     } else {
-      lines.push("- 工作区状态：干净（无未提交改动）");
+      lines.push(t("- 工作区状态：干净（无未提交改动）", "- Working tree: clean"));
     }
   }
 
   const checked = verified || (parsed?.deliverables?.length ? { items: parsed.deliverables.map((d) => ({ ...d, status: "unverified" })), readyCount: 0, totalLocal: 0, deliveryStatus: "reply-only" } : null);
   if (checked?.items?.length) {
     const statusText = checked.totalLocal > 0
-      ? `已落盘 ${checked.readyCount}/${checked.totalLocal}`
-      : (checked.externalCount > 0 ? `外链 ${checked.externalCount} 项` : "仅回复（未登记可校验路径）");
-    lines.push(`- 产物交付状态：${statusText}`);
+      ? t(`已落盘 ${checked.readyCount}/${checked.totalLocal}`, `${checked.readyCount}/${checked.totalLocal} on disk`)
+      : (checked.externalCount > 0 ? t(`外链 ${checked.externalCount} 项`, `${checked.externalCount} external link(s)`) : t("仅回复（未登记可校验路径）", "Reply only (no verifiable path)"));
+    lines.push(t(`- 产物交付状态：${statusText}`, `- Deliverables: ${statusText}`));
     for (const item of checked.items) {
-      const verTag = item.version ? `（${item.version}）` : "";
+      const verTag = item.version ? (isEn ? ` (${item.version})` : `（${item.version}）`) : "";
       if (item.status === "ready") {
         const meta = item.isDirectory
-          ? `目录${item.mtimeIso ? `，更新于 ${item.mtimeIso}` : ""}`
-          : `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `，更新于 ${item.mtimeIso}` : ""}`;
-        lines.push(`  - [已就绪] ${item.label}${verTag}：\`${item.resolvedPath || item.path}\`（${meta}）`);
+          ? t(`目录${item.mtimeIso ? `，更新于 ${item.mtimeIso}` : ""}`, `dir${item.mtimeIso ? `, updated ${item.mtimeIso}` : ""}`)
+          : t(`${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `，更新于 ${item.mtimeIso}` : ""}`, `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `, updated ${item.mtimeIso}` : ""}`);
+        lines.push(t(`  - [已就绪] ${item.label}${verTag}：\`${item.resolvedPath || item.path}\`（${meta}）`, `  - [ready] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (${meta})`));
       } else if (item.status === "empty") {
-        lines.push(`  - [空文件] ${item.label}${verTag}：\`${item.resolvedPath || item.path}\`（0 B，请核对是否未写入完成）`);
+        lines.push(t(`  - [空文件] ${item.label}${verTag}：\`${item.resolvedPath || item.path}\`（0 B，请核对是否未写入完成）`, `  - [empty] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (0 B; verify write completed)`));
       } else if (item.status === "missing") {
-        lines.push(`  - [缺失] ${item.label}${verTag}：\`${item.resolvedPath || item.path}\`（磁盘未找到，勿假定已完成）`);
+        lines.push(t(`  - [缺失] ${item.label}${verTag}：\`${item.resolvedPath || item.path}\`（磁盘未找到，勿假定已完成）`, `  - [missing] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (not found on disk; do not assume complete)`));
       } else if (item.status === "external") {
-        lines.push(`  - [外链] ${item.label}${verTag}：${item.path}`);
+        lines.push(t(`  - [外链] ${item.label}${verTag}：${item.path}`, `  - [external] ${item.label}${verTag}: ${item.path}`));
       } else {
-        lines.push(`  - [待核实] ${item.raw}`);
+        lines.push(t(`  - [待核实] ${item.raw}`, `  - [unverified] ${item.raw}`));
       }
     }
   } else if (hasParsed || prevAgent) {
-    lines.push("- 产物交付状态：仅回复（未登记产物）");
+    lines.push(t("- 产物交付状态：仅回复（未登记产物）", "- Deliverables: reply only (none listed)"));
   }
 
   if (parsed?.constraints?.length) {
-    lines.push("- 硬约束：");
+    lines.push(t("- 硬约束：", "- Hard constraints:"));
     for (const c of parsed.constraints) lines.push(`  - ${c}`);
   }
   if (parsed?.rejectedApproaches?.length) {
-    lines.push("- 已否定方案（勿重试）：");
+    lines.push(t("- 已否定方案（勿重试）：", "- Rejected approaches (do not retry):"));
     for (const r of parsed.rejectedApproaches) lines.push(`  - ${r}`);
   }
   if (parsed?.done?.length) {
-    lines.push(`- 已完成：${parsed.done.join("；")}`);
+    lines.push(t(`- 已完成：${parsed.done.join("；")}`, `- Completed: ${parsed.done.join("; ")}`));
   }
   if (parsed?.checks?.length) {
-    lines.push(`- 已跑验证：${parsed.checks.join("；")}`);
+    lines.push(t(`- 已跑验证：${parsed.checks.join("；")}`, `- Checks: ${parsed.checks.join("; ")}`));
   }
   if (parsed?.next?.length) {
-    lines.push(`- 待办 / 下一棒：${parsed.next.join("；")}`);
+    lines.push(t(`- 待办 / 下一棒：${parsed.next.join("；")}`, `- Next steps: ${parsed.next.join("; ")}`));
   }
   if (latestConclusion) {
-    lines.push(`- 上一棒结论摘要：${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`);
+    lines.push(t(
+      `- 上一棒结论摘要：${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`,
+      `- Previous summary: ${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`,
+    ));
   }
   if (refs.length) {
-    lines.push(`- 完整回答归档：${refs.map((r) => `\`${r}\``).join("、")}`);
+    lines.push(t(
+      `- 完整回答归档：${refs.map((r) => `\`${r}\``).join("、")}`,
+      `- Full reply archives: ${refs.map((r) => `\`${r}\``).join(", ")}`,
+    ));
   }
   return lines.join("\n");
 }

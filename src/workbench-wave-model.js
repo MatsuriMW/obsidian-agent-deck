@@ -1,6 +1,7 @@
 // Pure state, report, prompt, and note-mutation helpers for workbench collaboration waves.
 
 import { AGENTS, truncate } from "./constants.js";
+import { currentLanguage } from "./i18n.js";
 import * as J from "./journal.js";
 import { QUOTA_ERROR_RE } from "./llm.js";
 import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
@@ -310,10 +311,46 @@ export function collectWaveWorkerReports(wave, { jobs = {}, metaMap = null, note
 }
 
 export function buildStewardPrompt({ wave, reports = [], projectName = "", availableAgents = [] } = {}) {
+  const isEn = currentLanguage() === "en";
   const agentsList = availableAgents.length
     ? availableAgents.map((id) => `${id} (${AGENTS[id]?.name || id})`).join(", ")
     : "claude";
   const round = Math.max(1, Number(wave?.round) || 1);
+  if (isEn) {
+    const statusLabelsEn = new Map([
+      ["done", "Completed"],
+      ["error", "Failed"],
+      ["cancelled", "Cancelled"],
+      ["running", "Running"],
+    ]);
+    const workerSectionsEn = reports.map((r) => {
+      const lines = [`### Worker ${r.index}: ${r.title} (@${r.agent}) — ${statusLabelsEn.get(r.state) || r.state}`];
+      if (r.error) lines.push(`- Error: ${r.error}`);
+      const archiveRef = r.answerAbsPath || r.answerLink;
+      if (archiveRef) lines.push(`- Full archive (read directly): ${archiveRef}`);
+      if (r.output) lines.push(`- Output:\n${r.output}`);
+      else if (!r.error) lines.push("- Output: (No text output; verify actual working tree changes.)");
+      return lines.join("\n");
+    }).join("\n\n");
+    return [
+      `You are the Steward (Coordinator) Agent for this multi-agent wave (round ${round}). Workers have finished this round; collect results, verify what actually landed, and decide the next step.`,
+      projectName || wave?.projectName ? `Project: ${projectName || wave.projectName}` : "",
+      wave?.cwd ? `Working directory: ${wave.cwd}` : "",
+      wave?.goal ? `Overall goal:\n${wave.goal}` : "",
+      workerSectionsEn ? `Worker results:\n\n${workerSectionsEn}` : "",
+      [
+        "Follow these steps and report back:",
+        "1. Check actual files/changes against the goal (use git status / git diff --stat in git repos), verify consistency, missing items, conflicts, or unclosed failures, and finish any direct integration checks or small fixes.",
+        "2. Provide a concise Round Review & Summary (completed work, key files/artifacts, remaining risks or blockers).",
+        "3. End with a JSON code block describing the next decision (at most 6 nextTasks; agent must come from available Agent IDs):",
+        `Available Agent IDs: ${agentsList}`,
+        '```json\n{"status":"done|continue|needs-review","summary":"one-line summary of this round","nextTasks":[{"title":"next concrete subtask title (<=28 chars)","agent":"agent_id","detail":"acceptance criteria or note (<=80 chars)"}]}\n```',
+        '- Set `"status": "done"` and `"nextTasks": []` if the overall goal is complete.',
+        '- Set `"status": "continue"` and list `"nextTasks"` if another wave or failure fix is needed.',
+        '- Set `"status": "needs-review"` if user approval, design choice, or manual sign-off is required.',
+      ].join("\n"),
+    ].filter(Boolean).join("\n\n");
+  }
   const statusLabels = new Map([
     ["done", "已完成"],
     ["error", "执行失败"],

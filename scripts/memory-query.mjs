@@ -2697,7 +2697,7 @@ function parsePluginConfigFile(filePath) {
     return null;
   }
 }
-function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
+function readLocalConfigOverlay(vault, { stateDbPath = "" } = {}) {
   const dbPath = String(stateDbPath || "").trim() || path3.join(agentDeckHomeDir(), "state.sqlite");
   if (!dbPath || !fs2.existsSync(dbPath)) return null;
   const sqlite = loadNodeSqlite();
@@ -2706,10 +2706,19 @@ function readLocalProjectFolders(vault, { stateDbPath = "" } = {}) {
   try {
     db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
     db.exec("PRAGMA busy_timeout = 1000;");
-    const row = db.prepare("SELECT value_json FROM local_config WHERE vault_key = ? AND key = 'projectFolders'").get(vaultStateKey(vault));
-    if (!row?.value_json) return null;
-    const parsed = JSON.parse(row.value_json);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    const rows = db.prepare("SELECT key, value_json FROM local_config WHERE vault_key = ? AND key IN ('projectFolders', 'resolvedUiLanguage')").all(vaultStateKey(vault));
+    if (!rows?.length) return null;
+    const out = {};
+    for (const row of rows) {
+      if (!row?.value_json) continue;
+      const parsed = JSON.parse(row.value_json);
+      if (row.key === "projectFolders" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        out.projectFolders = parsed;
+      } else if (row.key === "resolvedUiLanguage" && typeof parsed === "string" && parsed.trim()) {
+        out.resolvedUiLanguage = parsed.trim();
+      }
+    }
+    return Object.keys(out).length ? out : null;
   } catch {
     return null;
   } finally {
@@ -2751,10 +2760,17 @@ function readPluginConfig(vault, { configDir = "", stateDbPath = "", skipLocalOv
     }
   }
   if (!skipLocalOverlay) {
-    const localFolders = readLocalProjectFolders(cleanVault, { stateDbPath });
-    if (localFolders) {
-      const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders) ? cfg.projectFolders : {};
-      cfg = { ...cfg, projectFolders: { ...sharedFolders, ...localFolders } };
+    const overlay = readLocalConfigOverlay(cleanVault, { stateDbPath });
+    if (overlay) {
+      const next = { ...cfg };
+      if (overlay.projectFolders) {
+        const sharedFolders = cfg.projectFolders && typeof cfg.projectFolders === "object" && !Array.isArray(cfg.projectFolders) ? cfg.projectFolders : {};
+        next.projectFolders = { ...sharedFolders, ...overlay.projectFolders };
+      }
+      if (overlay.resolvedUiLanguage) {
+        next.resolvedUiLanguage = overlay.resolvedUiLanguage;
+      }
+      cfg = next;
     }
   }
   return cfg;
@@ -2834,6 +2850,19 @@ function isMainModule(metaUrl) {
   } catch {
     return false;
   }
+}
+
+// src/context-core/lang.js
+function normalizeContextLang(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+  if (!s || s === "auto") return "";
+  return s.startsWith("zh") ? "zh" : "en";
+}
+function resolveContextLang({ lang = "", config = null, env = process.env } = {}) {
+  return normalizeContextLang(lang) || normalizeContextLang(env?.AGENT_DECK_LANG) || normalizeContextLang(config?.uiLanguage) || normalizeContextLang(config?.resolvedUiLanguage) || "zh";
+}
+function cx(lang, zh, en) {
+  return lang === "en" ? en : zh;
 }
 
 // src/context-core/project-glossary.js
@@ -2959,20 +2988,23 @@ function matchGlossary(glossary, query = "") {
   }
   return [.../* @__PURE__ */ new Set([...canonical, ...[...aliases.values()].filter((owners) => owners.length === 1).flat()])];
 }
-function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4 } = {}) {
+function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4, lang = "zh" } = {}) {
   if (!glossary || !entries.length) return "";
-  const lines = [`\u9879\u76EE\u672F\u8BED\uFF08\u53C2\u8003\u6570\u636E\uFF09 \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`];
+  const isEn = lang === "en";
+  const lines = [cx(lang, `\u9879\u76EE\u672F\u8BED\uFF08\u53C2\u8003\u6570\u636E\uFF09 \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`, `Project Glossary (reference) \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`)];
   let size = lines[0].length;
   for (const entry of entries) {
     if (lines.length > limit) break;
-    const line = `- ${entry.term}${entry.aliases.length ? `\uFF08${entry.aliases.join("\u3001")}\uFF09` : ""}\uFF1A${entry.definition}${entry.source ? ` \xB7 ${publicSourceLink(entry.source)}` : ""}`;
+    const aliasText = entry.aliases.length ? isEn ? ` (${entry.aliases.join(", ")})` : `\uFF08${entry.aliases.join("\u3001")}\uFF09` : "";
+    const sep = isEn ? ": " : "\uFF1A";
+    const line = `- ${entry.term}${aliasText}${sep}${entry.definition}${entry.source ? ` \xB7 ${publicSourceLink(entry.source)}` : ""}`;
     if (size + line.length + 1 > maxChars) continue;
     lines.push(line);
     size += line.length + 1;
   }
   if (lines.length === 1) return "";
   const omitted = entries.length - (lines.length - 1);
-  const hint = `\uFF08\u53E6\u6709 ${omitted} \u6761\uFF0C\u89C1\u672F\u8BED\u8868\u3002\uFF09`;
+  const hint = cx(lang, `\uFF08\u53E6\u6709 ${omitted} \u6761\uFF0C\u89C1\u672F\u8BED\u8868\u3002\uFF09`, `(${omitted} more in glossary.)`);
   if (omitted && size + hint.length + 1 <= maxChars) lines.push(hint);
   return lines.join("\n");
 }
@@ -4831,27 +4863,31 @@ function buildMemoryProfile(entries = [], {
     nowMs
   });
 }
-function formatProfile(profile = {}, { projectName = "" } = {}) {
+function formatProfile(profile = {}, { projectName = "", lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const statics = Array.isArray(profile.staticEntries) ? profile.staticEntries : [];
   const dynamics = Array.isArray(profile.dynamicEntries) ? profile.dynamicEntries : [];
-  const head = projectName ? `\u7528\u6237\u8BB0\u5FC6\u753B\u50CF\uFF08\u9879\u76EE\u4F5C\u7528\u57DF\uFF1A${projectName}\uFF09` : "\u7528\u6237\u8BB0\u5FC6\u753B\u50CF";
+  const head = projectName ? t(`\u7528\u6237\u8BB0\u5FC6\u753B\u50CF\uFF08\u9879\u76EE\u4F5C\u7528\u57DF\uFF1A${projectName}\uFF09`, `User Memory Profile (project scope: ${projectName})`) : t("\u7528\u6237\u8BB0\u5FC6\u753B\u50CF", "User Memory Profile");
   if (!statics.length && !dynamics.length) {
     return `${head}
-\uFF08\u6682\u65E0\u5DF2\u6807\u8BB0 always_inject \u4E14\u5DF2\u786E\u8BA4\u7684\u5E38\u9A7B\u6761\u76EE\uFF0C\u4E14\u8FD1 14 \u5929\u6682\u65E0\u6D3B\u8DC3\u8BB0\u5FC6\uFF1B\u53EF\u5728\u8BB0\u5FC6\u5BA1\u9605\u6216 frontmatter \u6DFB\u52A0 always_inject: true\uFF09`;
+${t("\uFF08\u6682\u65E0\u5DF2\u6807\u8BB0 always_inject \u4E14\u5DF2\u786E\u8BA4\u7684\u5E38\u9A7B\u6761\u76EE\uFF0C\u4E14\u8FD1 14 \u5929\u6682\u65E0\u6D3B\u8DC3\u8BB0\u5FC6\uFF1B\u53EF\u5728\u8BB0\u5FC6\u5BA1\u9605\u6216 frontmatter \u6DFB\u52A0 always_inject: true\uFF09", "(No confirmed always_inject static entries and no active memories in the last 14 days; add always_inject: true in memory review or frontmatter.)")}`;
   }
   const rows = [head];
   if (statics.length) {
-    rows.push("", `\u5E38\u9A7B\u504F\u597D\u4E0E\u539F\u5219\uFF08Static \xB7 ${statics.length} \u6761\uFF09\uFF1A`);
+    rows.push("", t(`\u5E38\u9A7B\u504F\u597D\u4E0E\u539F\u5219\uFF08Static \xB7 ${statics.length} \u6761\uFF09\uFF1A`, `Static Preferences & Principles (${statics.length}):`));
     for (const e of statics) {
       const proj = e.project ? ` [${e.project}]` : "";
-      rows.push(`- [${e.type || e.kind}]${proj} ${e.text} (${e.id})`);
+      const kindLbl = isEn ? e.kind || e.type : e.type || e.kind;
+      rows.push(`- [${kindLbl}]${proj} ${e.text} (${e.id})`);
     }
   }
   if (dynamics.length) {
-    rows.push("", `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08Dynamic \xB7 \u8FD1 14 \u5929 \xB7 ${dynamics.length} \u6761\uFF09\uFF1A`);
+    rows.push("", t(`\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08Dynamic \xB7 \u8FD1 14 \u5929 \xB7 ${dynamics.length} \u6761\uFF09\uFF1A`, `Recent Active Context (last 14 days \xB7 ${dynamics.length}):`));
     for (const e of dynamics) {
       const proj = e.project ? ` [${e.project}]` : "";
-      rows.push(`- ${e.date || ""} [${e.type || e.kind}]${e.verified ? " \u2713" : ""}${proj} ${e.text} (${e.id})`);
+      const kindLbl = isEn ? e.kind || e.type : e.type || e.kind;
+      rows.push(`- ${e.date || ""} [${kindLbl}]${e.verified ? " \u2713" : ""}${proj} ${e.text} (${e.id})`);
     }
   }
   return rows.join("\n");
@@ -5280,7 +5316,9 @@ function withBudget(blocks, maxOutput = MAX_OUTPUT) {
   }
   return out.join("\n");
 }
-function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {}) {
+function formatIndex(entries = [], { kind = "", project = "", limit = 30, lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const filtered = activeMemories(entries).filter((e) => {
@@ -5306,26 +5344,40 @@ function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {})
     }
   }
   const head = [
-    `\u5171 ${filtered.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u786E\u8BA4 ${verified} \u6761\uFF09`,
-    `\u5206\u5E03\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`
+    t(`\u5171 ${filtered.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u786E\u8BA4 ${verified} \u6761\uFF09`, `${filtered.length} active memories (${verified} verified)`),
+    t(
+      `\u5206\u5E03\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`,
+      `By kind: lesson ${byKind.lesson} \xB7 preference ${byKind.preference} \xB7 fact ${byKind.fact} \xB7 pattern ${byKind.pattern}`
+    )
   ];
   if (projects.size) {
-    head.push(`\u9879\u76EE\uFF1A${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join("\u3001")}`);
+    head.push(t(
+      `\u9879\u76EE\uFF1A${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join("\u3001")}`,
+      `Projects: ${[...projects.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([p, c]) => `${p}(${c})`).join(", ")}`
+    ));
   }
   if (conceptCounts.size) {
-    head.push(`\u9AD8\u9891\u6982\u5FF5\uFF1A${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+    head.push(t(
+      `\u9AD8\u9891\u6982\u5FF5\uFF1A${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`,
+      `Top concepts: ${[...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`
+    ));
   }
   const sorted = [...filtered].sort((a, b) => (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || String(b.date).localeCompare(String(a.date)));
   const rows = sorted.slice(0, Math.max(1, limit)).map((e) => {
     const tLevel = e.trust || deriveTrustLevel(e);
-    const mark = isMemoryStale(e) ? "\u26A0 " : tLevel === "human-reviewed" ? "\u2713 " : tLevel === "machine-confirmed" ? "[\u673A] " : tLevel === "ai-derived" ? "[AI] " : "";
+    const mark = isMemoryStale(e) ? "\u26A0 " : tLevel === "human-reviewed" ? "\u2713 " : tLevel === "machine-confirmed" ? isEn ? "[M] " : "[\u673A] " : tLevel === "ai-derived" ? "[AI] " : "";
     const proj = e.project ? `[${e.project}] ` : "";
-    return `- ${e.date || "\u2014"} [${e.type || e.kind}] ${mark}${proj}${e.text} (${e.name})`;
+    const kindLbl = isEn ? e.kind || e.type : e.type || e.kind;
+    return `- ${e.date || "\u2014"} [${kindLbl}] ${mark}${proj}${e.text} (${e.name})`;
   });
-  if (sorted.length > rows.length) rows.push(`\uFF08\u5DF2\u7701\u7565 ${sorted.length - rows.length} \u6761\uFF0C\u7528 search \u5173\u952E\u8BCD\u6216 --project/--kind \u7F29\u5C0F\u8303\u56F4\uFF09`);
+  if (sorted.length > rows.length) {
+    const more = sorted.length - rows.length;
+    rows.push(t(`\uFF08\u5DF2\u7701\u7565 ${more} \u6761\uFF0C\u7528 search \u5173\u952E\u8BCD\u6216 --project/--kind \u7F29\u5C0F\u8303\u56F4\uFF09`, `(${more} omitted; narrow with search query or --project/--kind)`));
+  }
   return withBudget([...head, "", ...rows]);
 }
-function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
+function formatStats(entries = [], { vault = "", archivedCount = 0, lang = "zh" } = {}) {
+  const t = (zh, en) => cx(lang, zh, en);
   const byState = { \u6709\u6548: 0, \u5DF2\u62D2\u7EDD: 0, \u5DF2\u88AB\u66FF\u4EE3: 0 };
   const byKind = { lesson: 0, preference: 0, fact: 0, pattern: 0 };
   const byProv = { user: 0, ai: 0, mixed: 0, other: 0 };
@@ -5352,14 +5404,26 @@ function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
       else byProv.other++;
     }
   }
-  const archPart = archivedCount ? ` \xB7 \u5DF2\u5F52\u6863 ${archivedCount} \u6761` : "";
-  const propPart = proposedCount ? `\uFF08\u542B\u5F85\u5BA1\u63D0\u6848 ${proposedCount}\uFF09` : "";
+  const archPart = archivedCount ? t(` \xB7 \u5DF2\u5F52\u6863 ${archivedCount} \u6761`, ` \xB7 archived ${archivedCount}`) : "";
+  const propPart = proposedCount ? t(`\uFF08\u542B\u5F85\u5BA1\u63D0\u6848 ${proposedCount}\uFF09`, ` (${proposedCount} proposed)`) : "";
   return [
-    `\u8BB0\u5FC6\u5E93\u7EDF\u8BA1\uFF1A\u5171 ${entries.length} \u6761`,
-    `\u72B6\u6001\uFF1A\u6709\u6548 ${byState.\u6709\u6548}${propPart} \xB7 \u5DF2\u62D2\u7EDD ${byState.\u5DF2\u62D2\u7EDD} \xB7 \u5DF2\u88AB\u66FF\u4EE3 ${byState.\u5DF2\u88AB\u66FF\u4EE3}`,
-    `\u6709\u6548\u5206\u7C7B\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`,
-    `\u6765\u6E90\u5206\u5E03\uFF1A\u7528\u6237\u65E5\u5FD7 ${byProv.user} \xB7 AI \u63D0\u70BC ${byProv.ai} \xB7 \u6DF7\u5408 ${byProv.mixed} \xB7 \u5BFC\u5165/\u624B\u52A8 ${byProv.other}`,
-    `\u8D28\u91CF\uFF1A\u5DF2\u786E\u8BA4 ${verified}/${byState.\u6709\u6548} \xB7 \u8FC7\u590D\u6838\u671F ${staleCount} \u6761 \xB7 \u5E93\u5185\u53EF\u8865\u951A ${unanchoredVault} \u6761 \xB7 \u5916\u90E8\u5BFC\u5165\u514D\u8865\u951A ${externalImport} \u6761${archPart}`
+    t(`\u8BB0\u5FC6\u5E93\u7EDF\u8BA1\uFF1A\u5171 ${entries.length} \u6761`, `Memory stats: ${entries.length} total`),
+    t(
+      `\u72B6\u6001\uFF1A\u6709\u6548 ${byState.\u6709\u6548}${propPart} \xB7 \u5DF2\u62D2\u7EDD ${byState.\u5DF2\u62D2\u7EDD} \xB7 \u5DF2\u88AB\u66FF\u4EE3 ${byState.\u5DF2\u88AB\u66FF\u4EE3}`,
+      `Status: active ${byState.\u6709\u6548}${propPart} \xB7 rejected ${byState.\u5DF2\u62D2\u7EDD} \xB7 superseded ${byState.\u5DF2\u88AB\u66FF\u4EE3}`
+    ),
+    t(
+      `\u6709\u6548\u5206\u7C7B\uFF1A\u9879\u76EE\u7ECF\u9A8C ${byKind.lesson} \xB7 \u504F\u597D ${byKind.preference} \xB7 \u4E8B\u5B9E ${byKind.fact} \xB7 \u5F85\u9A8C\u8BC1\u89C4\u5F8B ${byKind.pattern}`,
+      `Active kinds: lesson ${byKind.lesson} \xB7 preference ${byKind.preference} \xB7 fact ${byKind.fact} \xB7 pattern ${byKind.pattern}`
+    ),
+    t(
+      `\u6765\u6E90\u5206\u5E03\uFF1A\u7528\u6237\u65E5\u5FD7 ${byProv.user} \xB7 AI \u63D0\u70BC ${byProv.ai} \xB7 \u6DF7\u5408 ${byProv.mixed} \xB7 \u5BFC\u5165/\u624B\u52A8 ${byProv.other}`,
+      `Provenance: user ${byProv.user} \xB7 ai ${byProv.ai} \xB7 mixed ${byProv.mixed} \xB7 import/manual ${byProv.other}`
+    ),
+    t(
+      `\u8D28\u91CF\uFF1A\u5DF2\u786E\u8BA4 ${verified}/${byState.\u6709\u6548} \xB7 \u8FC7\u590D\u6838\u671F ${staleCount} \u6761 \xB7 \u5E93\u5185\u53EF\u8865\u951A ${unanchoredVault} \u6761 \xB7 \u5916\u90E8\u5BFC\u5165\u514D\u8865\u951A ${externalImport} \u6761${archPart}`,
+      `Quality: verified ${verified}/${byState.\u6709\u6548} \xB7 stale ${staleCount} \xB7 unanchored ${unanchoredVault} \xB7 external ${externalImport}${archPart}`
+    )
   ].join("\n");
 }
 function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], supersedes = [], conflictsWith = [], conflicts_with = [], eventDate = "", tags = [], source = "agent-mcp", force = false, configDir = "" } = {}) {
@@ -6769,74 +6833,93 @@ function inspectGitWorktree(cwd, { maxFiles = 20, timeoutMs = 2e3 } = {}) {
     totalDirty: dirtyRows.length
   };
 }
-function formatHandoffSection(parsed = null, { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null } = {}) {
+function formatHandoffSection(parsed = null, { verified = null, prevAgent = "", prevCwd = "", prevState = "", latestConclusion = "", answerRefs = [], gitState = null, lang = "zh" } = {}) {
+  const isEn = lang === "en";
+  const t = (zh, en) => cx(lang, zh, en);
   const hasParsed = Boolean(parsed?.hasHandoff);
   const refs = Array.isArray(answerRefs) ? answerRefs.filter(Boolean) : [];
   if (!hasParsed && !prevAgent && !prevCwd && !latestConclusion && !refs.length && !(gitState && gitState.totalDirty > 0)) return "";
-  const lines = ["\u4EFB\u52A1\u4EA4\u63A5\u4E0A\u4E0B\u6587\uFF08\u8BF7\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u4E0E\u4EA7\u7269\u7EE7\u7EED\uFF0C\u52FF\u4ECE\u96F6\u91CD\u505A\uFF09\uFF1A"];
+  const lines = [t("\u4EFB\u52A1\u4EA4\u63A5\u4E0A\u4E0B\u6587\uFF08\u8BF7\u57FA\u4E8E\u5DF2\u6709\u8FDB\u5EA6\u4E0E\u4EA7\u7269\u7EE7\u7EED\uFF0C\u52FF\u4ECE\u96F6\u91CD\u505A\uFF09\uFF1A", "Task Handoff Context (continue from existing progress and deliverables; do not restart from scratch):")];
   if (prevAgent || prevState) {
-    const bits = [prevAgent ? `\u4E0A\u4E00\u68D2\uFF1A${prevAgent}` : "", prevState ? `\u505C\u4E0B\u72B6\u6001\uFF1A${prevState}` : ""].filter(Boolean);
+    const bits = [
+      prevAgent ? t(`\u4E0A\u4E00\u68D2\uFF1A${prevAgent}`, `Previous agent: ${prevAgent}`) : "",
+      prevState ? t(`\u505C\u4E0B\u72B6\u6001\uFF1A${prevState}`, `Stopped state: ${prevState}`) : ""
+    ].filter(Boolean);
     lines.push(`- ${bits.join(" \xB7 ")}`);
   }
   const effectiveCwd = parsed?.cwd || prevCwd;
-  if (effectiveCwd) lines.push(`- \u5DE5\u4F5C\u76EE\u5F55\uFF1A\`${effectiveCwd}\``);
-  if (parsed?.version) lines.push(`- \u7248\u672C / \u5206\u652F\uFF1A${parsed.version}`);
+  if (effectiveCwd) lines.push(t(`- \u5DE5\u4F5C\u76EE\u5F55\uFF1A\`${effectiveCwd}\``, `- Working directory: \`${effectiveCwd}\``));
+  if (parsed?.version) lines.push(t(`- \u7248\u672C / \u5206\u652F\uFF1A${parsed.version}`, `- Version / branch: ${parsed.version}`));
   if (gitState) {
-    lines.push(`- Git \u72B6\u6001\uFF1A\u5206\u652F \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${gitState.isWorktree ? "\uFF08git worktree\uFF09" : ""}`);
+    const wt = gitState.isWorktree ? t("\uFF08git worktree\uFF09", " (git worktree)") : "";
+    lines.push(t(
+      `- Git \u72B6\u6001\uFF1A\u5206\u652F \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${wt}`,
+      `- Git status: branch \`${gitState.branch || "HEAD"}\`${gitState.head ? ` @ \`${gitState.head}\`` : ""}${wt}`
+    ));
     if (gitState.totalDirty > 0) {
-      lines.push(`- \u672A\u63D0\u4EA4\u6539\u52A8\uFF08${gitState.totalDirty} \u9879\uFF0C\u8BF7\u76F4\u63A5\u5728\u5F53\u524D\u76EE\u5F55\u57FA\u7840\u4E0A\u7EE7\u7EED\uFF0C\u52FF\u4E22\u5F03\u5DF2\u6709\u6539\u52A8\uFF09\uFF1A`);
+      lines.push(t(
+        `- \u672A\u63D0\u4EA4\u6539\u52A8\uFF08${gitState.totalDirty} \u9879\uFF0C\u8BF7\u76F4\u63A5\u5728\u5F53\u524D\u76EE\u5F55\u57FA\u7840\u4E0A\u7EE7\u7EED\uFF0C\u52FF\u4E22\u5F03\u5DF2\u6709\u6539\u52A8\uFF09\uFF1A`,
+        `- Uncommitted changes (${gitState.totalDirty} files; continue on top of them and do not discard):`
+      ));
       for (const item of gitState.dirtyFiles || []) lines.push(`  - \`${item}\``);
       if (gitState.totalDirty > (gitState.dirtyFiles?.length || 0)) {
-        lines.push(`  - \u2026\u5176\u4F59 ${gitState.totalDirty - gitState.dirtyFiles.length} \u9879`);
+        const more = gitState.totalDirty - gitState.dirtyFiles.length;
+        lines.push(t(`  - \u2026\u5176\u4F59 ${more} \u9879`, `  - \u2026${more} more`));
       }
     } else {
-      lines.push("- \u5DE5\u4F5C\u533A\u72B6\u6001\uFF1A\u5E72\u51C0\uFF08\u65E0\u672A\u63D0\u4EA4\u6539\u52A8\uFF09");
+      lines.push(t("- \u5DE5\u4F5C\u533A\u72B6\u6001\uFF1A\u5E72\u51C0\uFF08\u65E0\u672A\u63D0\u4EA4\u6539\u52A8\uFF09", "- Working tree: clean"));
     }
   }
   const checked = verified || (parsed?.deliverables?.length ? { items: parsed.deliverables.map((d) => ({ ...d, status: "unverified" })), readyCount: 0, totalLocal: 0, deliveryStatus: "reply-only" } : null);
   if (checked?.items?.length) {
-    const statusText = checked.totalLocal > 0 ? `\u5DF2\u843D\u76D8 ${checked.readyCount}/${checked.totalLocal}` : checked.externalCount > 0 ? `\u5916\u94FE ${checked.externalCount} \u9879` : "\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u53EF\u6821\u9A8C\u8DEF\u5F84\uFF09";
-    lines.push(`- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A${statusText}`);
+    const statusText = checked.totalLocal > 0 ? t(`\u5DF2\u843D\u76D8 ${checked.readyCount}/${checked.totalLocal}`, `${checked.readyCount}/${checked.totalLocal} on disk`) : checked.externalCount > 0 ? t(`\u5916\u94FE ${checked.externalCount} \u9879`, `${checked.externalCount} external link(s)`) : t("\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u53EF\u6821\u9A8C\u8DEF\u5F84\uFF09", "Reply only (no verifiable path)");
+    lines.push(t(`- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A${statusText}`, `- Deliverables: ${statusText}`));
     for (const item of checked.items) {
-      const verTag = item.version ? `\uFF08${item.version}\uFF09` : "";
+      const verTag = item.version ? isEn ? ` (${item.version})` : `\uFF08${item.version}\uFF09` : "";
       if (item.status === "ready") {
-        const meta = item.isDirectory ? `\u76EE\u5F55${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}` : `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`;
-        lines.push(`  - [\u5DF2\u5C31\u7EEA] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08${meta}\uFF09`);
+        const meta = item.isDirectory ? t(`\u76EE\u5F55${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`, `dir${item.mtimeIso ? `, updated ${item.mtimeIso}` : ""}`) : t(`${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `\uFF0C\u66F4\u65B0\u4E8E ${item.mtimeIso}` : ""}`, `${formatByteSize(item.sizeBytes)}${item.mtimeIso ? `, updated ${item.mtimeIso}` : ""}`);
+        lines.push(t(`  - [\u5DF2\u5C31\u7EEA] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08${meta}\uFF09`, `  - [ready] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (${meta})`));
       } else if (item.status === "empty") {
-        lines.push(`  - [\u7A7A\u6587\u4EF6] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF080 B\uFF0C\u8BF7\u6838\u5BF9\u662F\u5426\u672A\u5199\u5165\u5B8C\u6210\uFF09`);
+        lines.push(t(`  - [\u7A7A\u6587\u4EF6] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF080 B\uFF0C\u8BF7\u6838\u5BF9\u662F\u5426\u672A\u5199\u5165\u5B8C\u6210\uFF09`, `  - [empty] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (0 B; verify write completed)`));
       } else if (item.status === "missing") {
-        lines.push(`  - [\u7F3A\u5931] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08\u78C1\u76D8\u672A\u627E\u5230\uFF0C\u52FF\u5047\u5B9A\u5DF2\u5B8C\u6210\uFF09`);
+        lines.push(t(`  - [\u7F3A\u5931] ${item.label}${verTag}\uFF1A\`${item.resolvedPath || item.path}\`\uFF08\u78C1\u76D8\u672A\u627E\u5230\uFF0C\u52FF\u5047\u5B9A\u5DF2\u5B8C\u6210\uFF09`, `  - [missing] ${item.label}${verTag}: \`${item.resolvedPath || item.path}\` (not found on disk; do not assume complete)`));
       } else if (item.status === "external") {
-        lines.push(`  - [\u5916\u94FE] ${item.label}${verTag}\uFF1A${item.path}`);
+        lines.push(t(`  - [\u5916\u94FE] ${item.label}${verTag}\uFF1A${item.path}`, `  - [external] ${item.label}${verTag}: ${item.path}`));
       } else {
-        lines.push(`  - [\u5F85\u6838\u5B9E] ${item.raw}`);
+        lines.push(t(`  - [\u5F85\u6838\u5B9E] ${item.raw}`, `  - [unverified] ${item.raw}`));
       }
     }
   } else if (hasParsed || prevAgent) {
-    lines.push("- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u4EA7\u7269\uFF09");
+    lines.push(t("- \u4EA7\u7269\u4EA4\u4ED8\u72B6\u6001\uFF1A\u4EC5\u56DE\u590D\uFF08\u672A\u767B\u8BB0\u4EA7\u7269\uFF09", "- Deliverables: reply only (none listed)"));
   }
   if (parsed?.constraints?.length) {
-    lines.push("- \u786C\u7EA6\u675F\uFF1A");
+    lines.push(t("- \u786C\u7EA6\u675F\uFF1A", "- Hard constraints:"));
     for (const c of parsed.constraints) lines.push(`  - ${c}`);
   }
   if (parsed?.rejectedApproaches?.length) {
-    lines.push("- \u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u52FF\u91CD\u8BD5\uFF09\uFF1A");
+    lines.push(t("- \u5DF2\u5426\u5B9A\u65B9\u6848\uFF08\u52FF\u91CD\u8BD5\uFF09\uFF1A", "- Rejected approaches (do not retry):"));
     for (const r of parsed.rejectedApproaches) lines.push(`  - ${r}`);
   }
   if (parsed?.done?.length) {
-    lines.push(`- \u5DF2\u5B8C\u6210\uFF1A${parsed.done.join("\uFF1B")}`);
+    lines.push(t(`- \u5DF2\u5B8C\u6210\uFF1A${parsed.done.join("\uFF1B")}`, `- Completed: ${parsed.done.join("; ")}`));
   }
   if (parsed?.checks?.length) {
-    lines.push(`- \u5DF2\u8DD1\u9A8C\u8BC1\uFF1A${parsed.checks.join("\uFF1B")}`);
+    lines.push(t(`- \u5DF2\u8DD1\u9A8C\u8BC1\uFF1A${parsed.checks.join("\uFF1B")}`, `- Checks: ${parsed.checks.join("; ")}`));
   }
   if (parsed?.next?.length) {
-    lines.push(`- \u5F85\u529E / \u4E0B\u4E00\u68D2\uFF1A${parsed.next.join("\uFF1B")}`);
+    lines.push(t(`- \u5F85\u529E / \u4E0B\u4E00\u68D2\uFF1A${parsed.next.join("\uFF1B")}`, `- Next steps: ${parsed.next.join("; ")}`));
   }
   if (latestConclusion) {
-    lines.push(`- \u4E0A\u4E00\u68D2\u7ED3\u8BBA\u6458\u8981\uFF1A${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`);
+    lines.push(t(
+      `- \u4E0A\u4E00\u68D2\u7ED3\u8BBA\u6458\u8981\uFF1A${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`,
+      `- Previous summary: ${String(latestConclusion).replace(/\s+/g, " ").trim().slice(0, 400)}`
+    ));
   }
   if (refs.length) {
-    lines.push(`- \u5B8C\u6574\u56DE\u7B54\u5F52\u6863\uFF1A${refs.map((r) => `\`${r}\``).join("\u3001")}`);
+    lines.push(t(
+      `- \u5B8C\u6574\u56DE\u7B54\u5F52\u6863\uFF1A${refs.map((r) => `\`${r}\``).join("\u3001")}`,
+      `- Full reply archives: ${refs.map((r) => `\`${r}\``).join(", ")}`
+    ));
   }
   return lines.join("\n");
 }
@@ -7595,6 +7678,7 @@ function buildZeroHitRecovery({
   hitStats = null,
   findVaultNotes = null,
   toolsMode = "all",
+  lang = "zh",
   nowMs = Date.now()
 }) {
   const relaxedCounts = {};
@@ -7636,42 +7720,60 @@ function buildZeroHitRecovery({
     } catch {
     }
   }
-  const lines = [`\u6CA1\u6709\u5339\u914D\u300C${query}\u300D\u7684\u8BB0\u5FC6\uFF08\u5F53\u524D\u7B5B\u9009\u6C60 ${pool.length} \u6761\uFF09\u3002`];
+  const t = (zh, en) => cx(lang, zh, en);
+  const lines = [t(
+    `\u6CA1\u6709\u5339\u914D\u300C${query}\u300D\u7684\u8BB0\u5FC6\uFF08\u5F53\u524D\u7B5B\u9009\u6C60 ${pool.length} \u6761\uFF09\u3002`,
+    `No memories matched "${query}" (${pool.length} in current filter pool).`
+  )];
   const relaxLabels = {
-    dropProject: "\u53BB\u6389 project \u8FC7\u6EE4",
-    dropKind: "\u53BB\u6389 kind \u8FC7\u6EE4",
-    dropDomain: "\u53BB\u6389 domain \u8FC7\u6EE4",
-    dropTrust: "\u653E\u5BBD trust/verified_only",
-    includeStale: "\u5305\u542B\u8FC7\u590D\u6838\u671F (include_stale: true)",
-    includeInactive: "\u5305\u542B\u5386\u53F2\u5DF2\u66FF\u4EE3/\u5F52\u6863 (include_inactive: true)",
-    includeProposed: "\u5305\u542B\u5F85\u5BA1\u63D0\u6848 (include_proposed: true)"
+    dropProject: t("\u53BB\u6389 project \u8FC7\u6EE4", "drop project filter"),
+    dropKind: t("\u53BB\u6389 kind \u8FC7\u6EE4", "drop kind filter"),
+    dropDomain: t("\u53BB\u6389 domain \u8FC7\u6EE4", "drop domain filter"),
+    dropTrust: t("\u653E\u5BBD trust/verified_only", "relax trust/verified_only"),
+    includeStale: t("\u5305\u542B\u8FC7\u590D\u6838\u671F (include_stale: true)", "include stale entries (include_stale: true)"),
+    includeInactive: t("\u5305\u542B\u5386\u53F2\u5DF2\u66FF\u4EE3/\u5F52\u6863 (include_inactive: true)", "include superseded/archived entries (include_inactive: true)"),
+    includeProposed: t("\u5305\u542B\u5F85\u5BA1\u63D0\u6848 (include_proposed: true)", "include proposed entries (include_proposed: true)")
   };
   const helpfulRelax = Object.entries(relaxedCounts).filter(([, n]) => n > 0);
   if (helpfulRelax.length) {
-    lines.push("\u53EF\u653E\u5BBD\u6761\u4EF6\u53EC\u56DE\uFF1A");
-    for (const [key, n] of helpfulRelax) lines.push(`- ${relaxLabels[key] || key} \u2192 ${n} \u6761`);
+    lines.push(t("\u53EF\u653E\u5BBD\u6761\u4EF6\u53EC\u56DE\uFF1A", "Relax filters to recover:"));
+    for (const [key, n] of helpfulRelax) lines.push(t(`- ${relaxLabels[key] || key} \u2192 ${n} \u6761`, `- ${relaxLabels[key] || key} \u2192 ${n}`));
   }
   if (topConcepts.length) {
-    lines.push(`\u9AD8\u9891\u6982\u5FF5\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+    lines.push(t(
+      `\u9AD8\u9891\u6982\u5FF5\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`,
+      `Top concepts: ${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`
+    ));
   }
   if (vaultHints.length) {
-    lines.push(`\u5168\u5E93\u7B14\u8BB0\u7EBF\u7D22\uFF08\u53EF\u6539\u7528 vault_read\uFF09\uFF1A${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("\u3001")}`);
+    lines.push(t(
+      `\u5168\u5E93\u7B14\u8BB0\u7EBF\u7D22\uFF08\u53EF\u6539\u7528 vault_read\uFF09\uFF1A${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join("\u3001")}`,
+      `Related vault notes (try vault_read): ${vaultHints.map((v) => `[[${v.name}]] (${v.path})`).join(", ")}`
+    ));
   } else if (toolsMode !== "memory-only") {
-    lines.push('\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u3001\u67E5 `context_brief(mode="index")`\uFF0C\u6216\u7528 `vault_find` \u641C\u624B\u5199\u7B14\u8BB0\u539F\u6587\u3002');
+    lines.push(t(
+      '\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u3001\u67E5 `context_brief(mode="index")`\uFF0C\u6216\u7528 `vault_find` \u641C\u624B\u5199\u7B14\u8BB0\u539F\u6587\u3002',
+      'Tip: try different keywords, call `context_brief(mode="index")`, or search user notes with `vault_find`.'
+    ));
   } else {
-    lines.push('\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u6216\u8C03\u7528 `context_brief(mode="index")` \u67E5\u770B\u5168\u90E8\u4E3B\u9898\u3002');
+    lines.push(t(
+      '\u63D0\u793A\uFF1A\u53EF\u5C1D\u8BD5\u6539\u5199\u5173\u952E\u8BCD\u6216\u8C03\u7528 `context_brief(mode="index")` \u67E5\u770B\u5168\u90E8\u4E3B\u9898\u3002',
+      'Tip: try different keywords or call `context_brief(mode="index")` to browse all topics.'
+    ));
   }
   return { text: lines.join("\n"), relaxedCounts, topConcepts, vaultHints };
 }
-function compactBullet(entry, { why = [] } = {}) {
+function compactBullet(entry, { why = [], lang = "zh" } = {}) {
+  const isEn = lang === "en";
   const proj = entry.project ? ` [${entry.project}]` : "";
-  const badge = entry.verified ? "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
+  const badge = entry.verified ? isEn ? " (verified)" : "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
   const src = (entry.sources || []).map(sourceLink).find(Boolean);
-  const srcHint = src ? ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
-  const whyHint = why.length ? `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
-  return `- ${entry.type || entry.kind}${badge}${proj}\uFF1A${entry.text}${whyHint}${srcHint} (${entry.id})`;
+  const srcHint = src ? isEn ? ` \xB7 source: ${src}` : ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
+  const whyHint = why.length ? isEn ? ` (matched: ${why.slice(0, 3).join(", ")})` : `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
+  const kindLbl = isEn ? entry.kind || entry.type : entry.type || entry.kind;
+  return isEn ? `- ${kindLbl}${badge}${proj}: ${entry.text}${whyHint}${srcHint} (${entry.id})` : `- ${kindLbl}${badge}${proj}\uFF1A${entry.text}${whyHint}${srcHint} (${entry.id})`;
 }
-function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } = {}) {
+function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "", lang = "zh" } = {}) {
   let proposals = [];
   if (taskRef) {
     proposals = listHandoffProposals(vault, { taskRef, configDir });
@@ -7695,16 +7797,21 @@ function loadLatestTaskState(vault, { taskRef = "", cwd = "", configDir = "" } =
   const verified = verifyDeliverables(parsed.deliverables, { cwd: effectiveCwd, vaultPath: vault });
   const realVault = realPathSafe(vault);
   const gitState = effectiveCwd && !isPathContainedIn(realVault, realPathSafe(effectiveCwd), { caseInsensitive: process.platform === "win32" }) ? inspectGitWorktree(effectiveCwd) : null;
-  const header = `\u5F53\u524D\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`;
+  const header = cx(
+    lang,
+    `\u5F53\u524D\u4EFB\u52A1\u68C0\u67E5\u70B9\uFF1A\`${latest.taskId || latest.taskRef}\`\uFF08revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath}\uFF09`,
+    `Current task checkpoint: \`${latest.taskId || latest.taskRef}\` (revision=${latest.revision} \xB7 status=${latest.status} \xB7 ${latest.relPath})`
+  );
   const body = formatHandoffSection(parsed, {
     verified,
     prevAgent: latest.agent || "",
     prevCwd: effectiveCwd,
-    gitState
+    gitState,
+    lang
   });
   return { text: [header, body].filter(Boolean).join("\n"), checkpoint: latest, gitState };
 }
-function packSectionsWithBudget(sections, budgetChars) {
+function packSectionsWithBudget(sections, budgetChars, lang = "zh") {
   const out = [];
   let used = 0;
   let truncated = false;
@@ -7721,7 +7828,7 @@ function packSectionsWithBudget(sections, budgetChars) {
     truncated = true;
     const remaining = budgetChars - used - (out.length ? 2 : 0) - 42;
     if (remaining >= 120) {
-      out.push(sec.slice(0, remaining).trimEnd() + "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09");
+      out.push(sec.slice(0, remaining).trimEnd() + cx(lang, "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09", "\n\u2026(truncated by budget_chars)"));
       used = budgetChars;
       omittedCount += sections.length - i - 1;
     } else {
@@ -7740,6 +7847,9 @@ function assembleContextBrief(vault, opts = {}) {
   const budgetChars = clampBudgetChars(opts.budgetChars, DEFAULT_BRIEF_BUDGET);
   const nowMs = opts.nowMs || Date.now();
   const configDir = opts.configDir || "";
+  const cfgForLang = vault && fs10.existsSync(vault) ? readPluginConfig(vault, { configDir }) : null;
+  const lang = resolveContextLang({ lang: opts.lang || "", config: cfgForLang, env: process.env });
+  const t = (zh, en) => cx(lang, zh, en);
   const scopeInfo = resolveContextScope(vault, {
     cwd: opts.cwd || "",
     project: opts.project || "",
@@ -7811,9 +7921,9 @@ function assembleContextBrief(vault, opts = {}) {
       };
     }
     const glossary2 = loadProjectGlossary(vault, project, { configDir });
-    const rawText = opts.history ? formatGlossaryHistory(glossary2, entries, opts.query || "") : formatProjectGlossary(glossary2, matchGlossary(glossary2, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30 });
-    const text = rawText || "\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u5339\u914D\u7684\u53EF\u8BFB\u672F\u8BED\u3002";
-    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + "\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09" : text;
+    const rawText = opts.history ? formatGlossaryHistory(glossary2, entries, opts.query || "") : formatProjectGlossary(glossary2, matchGlossary(glossary2, opts.query || ""), { maxChars: budgetChars, limit: Number(opts.limit) || 30, lang });
+    const text = rawText || t("\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u5339\u914D\u7684\u53EF\u8BFB\u672F\u8BED\u3002", "No matching readable glossary terms for this project.");
+    const clipped = text.length > budgetChars ? text.slice(0, budgetChars - 18) + t("\n\u2026\uFF08\u5DF2\u6309 budget_chars \u622A\u65AD\uFF09", "\n\u2026(truncated by budget_chars)") : text;
     return {
       ok: true,
       scope: scopeInfo,
@@ -7831,9 +7941,10 @@ function assembleContextBrief(vault, opts = {}) {
     const idxText = formatIndex(active, {
       kind: opts.kind || "",
       project: scopeInfo.projectName,
-      limit: Number(opts.limit) || 30
+      limit: Number(opts.limit) || 30,
+      lang
     });
-    const statText = formatStats(entries, { vault, archivedCount });
+    const statText = formatStats(entries, { vault, archivedCount, lang });
     const combined = withBudget([idxText, "", statText], budgetChars);
     return {
       ok: true,
@@ -7861,7 +7972,7 @@ function assembleContextBrief(vault, opts = {}) {
       return {
         ok: true,
         scope: scopeInfo,
-        text: "\u8BB0\u5FC6\u5E93\u5F53\u524D\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6761\u76EE\u3002",
+        text: t("\u8BB0\u5FC6\u5E93\u5F53\u524D\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6761\u76EE\u3002", "No matching entries in memory."),
         truncated: false,
         omittedCount: 0,
         hitIds: [],
@@ -7894,7 +8005,7 @@ function assembleContextBrief(vault, opts = {}) {
   const sections = { handoff: "", profile: "", glossary: "", memories: "", topicMap: "" };
   const orderedBlocks = [];
   if ((opts.taskRef || opts.cwd) && scopeInfo.vaultScope !== "shared" && (opts.toolsMode || "all") !== "memory-only") {
-    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir });
+    const taskState = loadLatestTaskState(vault, { taskRef: opts.taskRef || "", cwd: opts.cwd || "", configDir, lang });
     if (taskState.text) {
       sections.handoff = taskState.text;
       orderedBlocks.push(taskState.text);
@@ -7911,7 +8022,7 @@ function assembleContextBrief(vault, opts = {}) {
     nowMs
   });
   if (profile.staticEntries.length || profile.dynamicEntries.length) {
-    const profText = formatProfile(profile, { projectName: scopeInfo.projectName });
+    const profText = formatProfile(profile, { projectName: scopeInfo.projectName, lang });
     sections.profile = profText;
     orderedBlocks.push(profText);
     for (const id of [...profile.staticIds, ...profile.dynamicIds]) {
@@ -7921,7 +8032,7 @@ function assembleContextBrief(vault, opts = {}) {
   const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   if (glossary?.entries?.length) {
     const matched = matchGlossary(glossary, opts.query || "");
-    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6 });
+    const gText = formatProjectGlossary(glossary, matched, { maxChars: Math.min(700, Math.floor(budgetChars * 0.25)), limit: 6, lang });
     if (gText) {
       sections.glossary = gText;
       orderedBlocks.push(gText);
@@ -7956,7 +8067,10 @@ function assembleContextBrief(vault, opts = {}) {
     });
     if (hits.length) {
       queryResultCount = hits.length;
-      const mLines = [`\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08${hits.length} \u6761\uFF09\uFF1A`, ...hits.map((h) => compactBullet(h.entry, { why: h.why }))];
+      const mLines = [
+        t(`\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08${hits.length} \u6761\uFF09\uFF1A`, `Relevant memories (${hits.length}):`),
+        ...hits.map((h) => compactBullet(h.entry, { why: h.why, lang }))
+      ];
       sections.memories = mLines.join("\n");
       orderedBlocks.push(sections.memories);
       for (const h of hits) {
@@ -7985,6 +8099,7 @@ function assembleContextBrief(vault, opts = {}) {
         hitStats: mergedHitStats,
         findVaultNotes: opts.findVaultNotes || null,
         toolsMode: opts.toolsMode || "all",
+        lang,
         nowMs
       });
       sections.memories = recovery.text;
@@ -7995,14 +8110,20 @@ function assembleContextBrief(vault, opts = {}) {
   const staleCount = active.filter((e) => isMemoryStale(e, nowMs)).length;
   const topConcepts = collectTopConcepts(active, 10);
   const mapLines = [
-    `\u8BB0\u5FC6\u5730\u56FE\uFF1A\u5171 ${active.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u4EBA\u5DE5\u786E\u8BA4 ${verifiedCount} \u6761${staleCount ? `\uFF0C\u8FC7\u590D\u6838\u671F ${staleCount} \u6761` : ""}\uFF09${scopeInfo.projectName ? ` \xB7 \u5F53\u524D\u9879\u76EE\uFF1A${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 \u9886\u57DF\uFF1A${scopeInfo.domainName}` : ""}`
+    t(
+      `\u8BB0\u5FC6\u5730\u56FE\uFF1A\u5171 ${active.length} \u6761\u6709\u6548\u8BB0\u5FC6\uFF08\u5DF2\u4EBA\u5DE5\u786E\u8BA4 ${verifiedCount} \u6761${staleCount ? `\uFF0C\u8FC7\u590D\u6838\u671F ${staleCount} \u6761` : ""}\uFF09${scopeInfo.projectName ? ` \xB7 \u5F53\u524D\u9879\u76EE\uFF1A${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 \u9886\u57DF\uFF1A${scopeInfo.domainName}` : ""}`,
+      `Memory map: ${active.length} active (${verifiedCount} verified${staleCount ? `, ${staleCount} stale` : ""})${scopeInfo.projectName ? ` \xB7 project: ${scopeInfo.projectName}` : ""}${scopeInfo.domainName ? ` \xB7 domain: ${scopeInfo.domainName}` : ""}`
+    )
   ];
   if (topConcepts.length) {
-    mapLines.push(`\u53EF\u67E5\u4E3B\u9898\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`);
+    mapLines.push(t(
+      `\u53EF\u67E5\u4E3B\u9898\uFF1A${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`,
+      `Topics: ${topConcepts.map(([c, n]) => `[[${c}]](${n})`).join(" \xB7 ")}`
+    ));
   }
   sections.topicMap = mapLines.join("\n");
   orderedBlocks.push(sections.topicMap);
-  const packed = packSectionsWithBudget(orderedBlocks, budgetChars);
+  const packed = packSectionsWithBudget(orderedBlocks, budgetChars, lang);
   return {
     ok: true,
     scope: scopeInfo,
@@ -9606,17 +9727,19 @@ function saveHookState(stateId, state, opts = {}) {
   pruneHookStateDir(dir, now);
   return filePath;
 }
-function compactMemoryBullet(entry, { why = [] } = {}) {
+function compactMemoryBullet(entry, { why = [], lang = "zh" } = {}) {
+  const isEn = lang === "en";
   const proj = entry.project ? ` [${entry.project}]` : "";
-  const verified = entry.verified ? "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
+  const verified = entry.verified ? isEn ? " (verified)" : "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "";
   const src = (entry.sources || []).map(sourceLink).find(Boolean);
-  const srcHint = src ? ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
-  const whyHint = why.length ? `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
-  return `- ${entry.type || entry.kind}${verified}${proj}\uFF1A${entry.text}${whyHint}${srcHint}`;
+  const srcHint = src ? isEn ? ` \xB7 source: ${src}` : ` \xB7 \u6765\u6E90\uFF1A${src}` : "";
+  const whyHint = why.length ? isEn ? ` (matched: ${why.slice(0, 3).join(", ")})` : `\uFF08\u547D\u4E2D\uFF1A${why.slice(0, 3).join("\u3001")}\uFF09` : "";
+  const kindLbl = isEn ? entry.kind || entry.type : entry.type || entry.kind;
+  return isEn ? `- ${kindLbl}${verified}${proj}: ${entry.text}${whyHint}${srcHint}` : `- ${kindLbl}${verified}${proj}\uFF1A${entry.text}${whyHint}${srcHint}`;
 }
-function recallBlock(header, entries, maxChars, { injectedIds = /* @__PURE__ */ new Set() } = {}) {
+function recallBlock(header, entries, maxChars, { injectedIds = /* @__PURE__ */ new Set(), lang = "zh" } = {}) {
   if (maxChars <= header.length) return { text: "", ids: [] };
-  const formatLine = (entry) => compactMemoryBullet(entry, { why: entry.why });
+  const formatLine = (entry) => compactMemoryBullet(entry, { why: entry.why, lang });
   const lines = [header];
   const ids = [];
   let size = header.length;
@@ -9629,7 +9752,7 @@ function recallBlock(header, entries, maxChars, { injectedIds = /* @__PURE__ */ 
     size += line.length + 1;
   }
   const omitted = entries.length - (lines.length - 1);
-  const hint = `\uFF08${omitted} \u6761\u53D7\u9884\u7B97\u9650\u5236\uFF0C\u53EF\u6309\u9700\u68C0\u7D22\u3002\uFF09`;
+  const hint = cx(lang, `\uFF08${omitted} \u6761\u53D7\u9884\u7B97\u9650\u5236\uFF0C\u53EF\u6309\u9700\u68C0\u7D22\u3002\uFF09`, `(${omitted} omitted due to budget; search if needed.)`);
   if (omitted && lines.length > 1 && size + 1 + hint.length <= maxChars) lines.push(hint);
   return { text: lines.length > 1 ? lines.join("\n") : "", ids };
 }
@@ -9652,7 +9775,9 @@ function runSessionStartRecall({
   }
   const scopeInfo = resolveContextScope(vault, { cwd, taskRef: taskId, configDir });
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const pluginCfg = readPluginConfig(vault, { configDir });
+  const lang = resolveContextLang({ config: pluginCfg, env: process.env });
+  const baseStats = pluginCfg?.dream?.hitStats || null;
   const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
   const dedupKey = scopeInfo.taskId || sessionId || "";
   const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
@@ -9668,14 +9793,24 @@ function runSessionStartRecall({
     nowMs
   });
   const staticBlock = recallBlock(
-    "\u5E38\u9A7B\u4E2A\u4EBA\u753B\u50CF\u4E0E\u504F\u597D\uFF08[\u8BB0\u5FC6] \u81EA\u52A8\u6CE8\u5165\uFF1B\u4E0E\u672C\u6B21\u660E\u786E\u6307\u4EE4\u51B2\u7A81\u65F6\u4EE5\u672C\u6B21\u4E3A\u51C6\uFF09\uFF1A",
+    cx(
+      lang,
+      "\u5E38\u9A7B\u4E2A\u4EBA\u753B\u50CF\u4E0E\u504F\u597D\uFF08[\u8BB0\u5FC6] \u81EA\u52A8\u6CE8\u5165\uFF1B\u4E0E\u672C\u6B21\u660E\u786E\u6307\u4EE4\u51B2\u7A81\u65F6\u4EE5\u672C\u6B21\u4E3A\u51C6\uFF09\uFF1A",
+      "Static user profile & preferences (auto-injected [memory]; current instructions take precedence):"
+    ),
     profile.staticEntries,
-    620
+    620,
+    { lang }
   );
   const dynamicBlock = recallBlock(
-    `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08\u8FD1 14 \u5929\u6C89\u6DC0${scopeInfo.projectName ? ` \xB7 \u9879\u76EE ${scopeInfo.projectName}` : ""}\uFF09\uFF1A`,
+    cx(
+      lang,
+      `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08\u8FD1 14 \u5929\u6C89\u6DC0${scopeInfo.projectName ? ` \xB7 \u9879\u76EE ${scopeInfo.projectName}` : ""}\uFF09\uFF1A`,
+      `Recent active context (last 14 days${scopeInfo.projectName ? ` \xB7 project ${scopeInfo.projectName}` : ""}):`
+    ),
     profile.dynamicEntries,
-    420
+    420,
+    { lang }
   );
   const memoryIds = [...staticBlock.ids, ...dynamicBlock.ids];
   if (dedupKey) {
@@ -9729,7 +9864,9 @@ function runPromptRecall({
   const stateOpts = { stateDir, homeDir, nowMs, scope: recallScope(vault, configDir, scopeInfo.projectName, scopeInfo.taskId) };
   const state = dedupKey ? loadHookState(dedupKey, stateOpts) : emptyHookState(nowMs);
   const active = activeMemories(loadMemories(vault, { configDir }).entries);
-  const baseStats = readPluginConfig(vault, { configDir })?.dream?.hitStats || null;
+  const pluginCfg = readPluginConfig(vault, { configDir });
+  const lang = resolveContextLang({ config: pluginCfg, env: process.env });
+  const baseStats = pluginCfg?.dream?.hitStats || null;
   const hitStats = mergeHitStats(baseStats, readExternalHitStats(vault, { indexDir }));
   let aliasMap = null;
   try {
@@ -9739,7 +9876,7 @@ function runPromptRecall({
   }
   const glossary = scopeInfo.projectName ? loadProjectGlossary(vault, scopeInfo.projectName, { configDir }) : null;
   aliasMap = withGlossaryAliases(aliasMap, glossary);
-  const terms2 = formatProjectGlossary(glossary, matchGlossary(glossary, cleanPrompt), { maxChars: Math.min(420, maxChars) });
+  const terms2 = formatProjectGlossary(glossary, matchGlossary(glossary, cleanPrompt), { maxChars: Math.min(420, maxChars), lang });
   const hits = searchMemories(active, cleanPrompt, maxHits, {
     project: scopeInfo.projectName,
     domainName: scopeInfo.domainName,
@@ -9752,10 +9889,14 @@ function runPromptRecall({
   });
   if (hits.length || terms2) {
     const { text: memoryText, ids: memoryIds } = recallBlock(
-      "\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08\u6309\u5F53\u524D\u95EE\u9898\u53EC\u56DE\uFF0C\u5F71\u54CD\u5224\u65AD\u65F6\u6807\u51FA [\u8BB0\u5FC6]\uFF09\uFF1A",
+      cx(
+        lang,
+        "\u76F8\u5173\u957F\u671F\u8BB0\u5FC6\uFF08\u6309\u5F53\u524D\u95EE\u9898\u53EC\u56DE\uFF0C\u5F71\u54CD\u5224\u65AD\u65F6\u6807\u51FA [\u8BB0\u5FC6]\uFF09\uFF1A",
+        "Relevant memories (recalled for this prompt; cite [memory] if used):"
+      ),
       hits.map(({ entry, why }) => ({ ...entry, why })),
       maxChars - (terms2 ? terms2.length + 2 : 0),
-      { injectedIds: new Set(state.injectedIds) }
+      { injectedIds: new Set(state.injectedIds), lang }
     );
     const text = [terms2, memoryText].filter(Boolean).join("\n\n");
     if (dedupKey && text) {
@@ -9785,7 +9926,11 @@ function runPromptRecall({
   if (dedupKey && !state.discoverySent && !state.profileSent) {
     state.discoverySent = true;
     saveHookState(dedupKey, state, stateOpts);
-    const tip = "\u63D0\u793A\uFF1A\u5F53\u524D\u5DE5\u4F5C\u533A\u5DF2\u8FDE\u63A5 agent-deck-memory\uFF0C\u5F00\u5DE5\u53EF\u8C03\u7528 context_brief \u62C9\u9F50\u4EA4\u63A5\u6001\u4E0E\u957F\u671F\u8BB0\u5FC6\uFF0C\u6216\u6309\u9700\u67E5\u7B14\u8BB0\u539F\u6587\u3002";
+    const tip = cx(
+      lang,
+      "\u63D0\u793A\uFF1A\u5F53\u524D\u5DE5\u4F5C\u533A\u5DF2\u8FDE\u63A5 agent-deck-memory\uFF0C\u5F00\u5DE5\u53EF\u8C03\u7528 context_brief \u62C9\u9F50\u4EA4\u63A5\u6001\u4E0E\u957F\u671F\u8BB0\u5FC6\uFF0C\u6216\u6309\u9700\u67E5\u7B14\u8BB0\u539F\u6587\u3002",
+      "Tip: agent-deck-memory is connected for this workspace. Call context_brief to load handoff state and relevant memories, or inspect notes on demand."
+    );
     recordMcpCall({
       source: "hook",
       client,
@@ -9949,6 +10094,7 @@ function run(argv, { start } = {}) {
     hash: "",
     indexDir: "",
     configDir: "",
+    lang: "",
     fulltext: true,
     allowWrite: false,
     includeAiLogs: false,
@@ -9998,6 +10144,7 @@ function run(argv, { start } = {}) {
     else if (a === "--until") flags.until = rest[++i] || "";
     else if (a === "--kind") flags.kind = rest[++i] || "";
     else if (a === "--project") flags.project = rest[++i] || "";
+    else if (a === "--lang") flags.lang = rest[++i] || "";
     else if (a === "--verified") flags.verified = true;
     else if (a === "--include-stale") flags.includeStale = true;
     else if (a === "--trust") flags.trust = rest[++i] || "";
@@ -10244,11 +10391,12 @@ function run(argv, { start } = {}) {
       budgetChars: flags.budgetChars || void 0,
       configDir: flags.configDir,
       indexDir: flags.indexDir,
+      lang: flags.lang,
       indexOpts,
       aliasMapLoader: () => loadVaultAliasMap(vault, indexOpts),
       findVaultNotes: (q, k) => vaultFind(vault, q, { k, indexOpts })
     });
-    if (!brief.ok) return { code: 1, out: brief.error || "\u4E0A\u4E0B\u6587\u88C5\u914D\u5931\u8D25" };
+    if (!brief.ok) return { code: 1, out: brief.error || cx(resolveContextLang({ lang: flags.lang, env: process.env }), "\u4E0A\u4E0B\u6587\u88C5\u914D\u5931\u8D25", "Context assembly failed") };
     return { code: 0, out: flags.json ? JSON.stringify(brief, null, 2) : brief.text };
   }
   if (verb === "task-checkpoint") {
@@ -10377,16 +10525,19 @@ function run(argv, { start } = {}) {
     ...withSource ? { sourceExcerpt: resolveMemorySourceExcerpt(vault, entry, { indexOpts }) } : {}
   });
   if (verb === "index") {
-    return { code: 0, out: formatIndex(pool, { kind: flags.kind, project: flags.project, limit: flags.k === 5 ? 30 : flags.k }) };
+    const cliLang = resolveContextLang({ lang: flags.lang, config: readPluginConfig(vault, { configDir: flags.configDir }), env: process.env });
+    return { code: 0, out: formatIndex(pool, { kind: flags.kind, project: flags.project, limit: flags.k === 5 ? 30 : flags.k, lang: cliLang }) };
   }
   const hitStats = readPluginConfig(vault, { configDir: flags.configDir })?.dream?.hitStats || null;
   if (verb === "profile") {
     const profile = buildMemoryProfile(pool, { projectName: flags.project, isCodeProject: flags.isCodeProject, hitStats });
-    return { code: 0, out: formatProfile(profile, { projectName: flags.project }) };
+    const cliLang = resolveContextLang({ lang: flags.lang, config: readPluginConfig(vault, { configDir: flags.configDir }), env: process.env });
+    return { code: 0, out: formatProfile(profile, { projectName: flags.project, lang: cliLang }) };
   }
   if (verb === "stats") {
     const archivedCount = flags.scope === "shared" ? 0 : countArchivedMemories(vault, { configDir: flags.configDir });
-    return { code: 0, out: formatStats(entries, { vault, archivedCount }) };
+    const cliLang = resolveContextLang({ lang: flags.lang, config: readPluginConfig(vault, { configDir: flags.configDir }), env: process.env });
+    return { code: 0, out: formatStats(entries, { vault, archivedCount, lang: cliLang }) };
   }
   if (verb === "memory-inspect") {
     const target = args.join(" ").trim();
@@ -10546,4 +10697,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 31;
+export const ASSET_VERSION = 32;

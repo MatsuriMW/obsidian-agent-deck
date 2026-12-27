@@ -533,8 +533,12 @@ export function createContextBundle(plugin, {
     ? promptSuffix.trim()
     : (c.promptSuffix && c.promptSuffix.trim() ? c.promptSuffix.trim() : "");
   const confirmFirst = skipConfirmFirst
-    ? DIRECT_EXECUTE
-    : (c.confirmFirst !== false ? String(c.confirmFirstPrompt ?? CONFIRM_FIRST).trim() : "");
+    ? t(DIRECT_EXECUTE)
+    : (c.confirmFirst !== false
+      ? ((c.confirmFirstPrompt == null || String(c.confirmFirstPrompt).trim() === CONFIRM_FIRST)
+        ? t(CONFIRM_FIRST)
+        : String(c.confirmFirstPrompt).trim())
+      : "");
   const bundle = {
     prefix: {
       promptPrefix: c.promptPrefix && c.promptPrefix.trim() ? c.promptPrefix.trim() : "",
@@ -555,7 +559,7 @@ export function createContextBundle(plugin, {
       progressNote,
       replyText: "",
       promptSuffix: suffix,
-      sourceLine: file?.path ? `（来自 Obsidian：${file.path}）` : "",
+      sourceLine: file?.path ? t("（来自 Obsidian：{path}）", { path: file.path }) : "",
       confirmFirst,
     },
     refs: [...(refs || [])],

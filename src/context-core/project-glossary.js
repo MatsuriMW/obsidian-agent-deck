@@ -6,6 +6,7 @@ import { isPathExcluded, isPrivateFrontmatter, memoryDomainName, memoryProjectKe
 import { isInternalTaskBlockId, parseFrontmatter } from "./note-hygiene.js";
 import { excludedDirsOf, readPluginConfig, readVaultFileStrict } from "./config.js";
 import { guardWinReservedFilename, stripControlChars } from "../infra/platform.js";
+import { cx } from "./lang.js";
 
 const ALIAS_LINE = /^- (?:别名|別名|Aliases?)[：:]\s*(.+)$/i;
 const DEFINITION_LINE = /^- (?:定义|定義|Definition)[：:]\s*(.+)$/i;
@@ -137,20 +138,23 @@ export function matchGlossary(glossary, query = "") {
   return [...new Set([...canonical, ...[...aliases.values()].filter((owners) => owners.length === 1).flat()])];
 }
 
-export function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4 } = {}) {
+export function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4, lang = "zh" } = {}) {
   if (!glossary || !entries.length) return "";
-  const lines = [`项目术语（参考数据） · [[${glossary.path.replace(/\.md$/i, "")}]]`];
+  const isEn = lang === "en";
+  const lines = [cx(lang, `项目术语（参考数据） · [[${glossary.path.replace(/\.md$/i, "")}]]`, `Project Glossary (reference) · [[${glossary.path.replace(/\.md$/i, "")}]]`)];
   let size = lines[0].length;
   for (const entry of entries) {
     if (lines.length > limit) break;
-    const line = `- ${entry.term}${entry.aliases.length ? `（${entry.aliases.join("、")}）` : ""}：${entry.definition}${entry.source ? ` · ${publicSourceLink(entry.source)}` : ""}`;
+    const aliasText = entry.aliases.length ? (isEn ? ` (${entry.aliases.join(", ")})` : `（${entry.aliases.join("、")}）`) : "";
+    const sep = isEn ? ": " : "：";
+    const line = `- ${entry.term}${aliasText}${sep}${entry.definition}${entry.source ? ` · ${publicSourceLink(entry.source)}` : ""}`;
     if (size + line.length + 1 > maxChars) continue;
     lines.push(line);
     size += line.length + 1;
   }
   if (lines.length === 1) return "";
   const omitted = entries.length - (lines.length - 1);
-  const hint = `（另有 ${omitted} 条，见术语表。）`;
+  const hint = cx(lang, `（另有 ${omitted} 条，见术语表。）`, `(${omitted} more in glossary.)`);
   if (omitted && size + hint.length + 1 <= maxChars) lines.push(hint);
   return lines.join("\n");
 }

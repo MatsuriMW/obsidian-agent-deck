@@ -1,7 +1,7 @@
 // In-place Fractal Task Board model, Markdown extraction, card mutations, and sibling context.
 
 import { AGENTS, truncate } from "./constants.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 import { activeJob } from "./workflow.js";
 import * as J from "./journal.js";
 import { frontmatterEnd, parseMirrorRef } from "./core/outline.js";
@@ -565,15 +565,16 @@ export function buildBoardSiblingContext(model, activeCardLine = -1, { upstreamR
     }
     return title;
   };
+  const isEn = currentLanguage() === "en";
   const lines = [];
   for (const col of model.columns) {
     for (const card of col.cards) {
       if (card.line === activeCardLine) continue;
       const who = card.agent ? ` (${AGENTS[card.agent]?.short || card.agent})` : "";
       const title = sanitizeBoardTitle(card.title);
-      const tag = card.stage && card.stage !== stage ? `第 ${card.stage} 批` : col.id.toUpperCase();
+      const tag = card.stage && card.stage !== stage ? (isEn ? `Batch ${card.stage}` : `第 ${card.stage} 批`) : col.id.toUpperCase();
       const scope = (card.scopeTokens?.length ? card.scopeTokens : extractScopeTokens(`${card.title || ""} ${card.detail || ""}`)).slice(0, 3);
-      const scopeNote = scope.length ? ` [涉及：${scope.join(", ")}]` : "";
+      const scopeNote = scope.length ? (isEn ? ` [Scope: ${scope.join(", ")}]` : ` [涉及：${scope.join(", ")}]`) : "";
       lines.push(`- [${tag}] ${title}${who}${scopeNote}`);
       if (lines.length >= 10) break;
     }
@@ -582,27 +583,29 @@ export function buildBoardSiblingContext(model, activeCardLine = -1, { upstreamR
   const sections = [];
   if (lines.length) {
     const cleanTitle = sanitizeBoardTitle(model.title);
-    const stageTag = totalStages > 1 ? ` · 第 ${stage}/${totalStages} 批` : "";
+    const stageTag = totalStages > 1 ? (isEn ? ` · Batch ${stage}/${totalStages}` : ` · 第 ${stage}/${totalStages} 批`) : "";
     sections.push(`${t("同看板协同分工（母任务：{title}）：", { title: cleanTitle + stageTag })}\n${lines.join("\n")}\n${t("你只负责当前子任务，请严格限定在自身范围与验收标准内，不要改动其他并行队员负责的内容。")}`);
   }
   if (Array.isArray(upstreamReports) && upstreamReports.length) {
     const prevLines = upstreamReports.slice(0, 8).map((r) => {
       const who = r.agent ? (AGENTS[r.agent]?.short || r.agent) : "Agent";
-      const status = r.state === "done" ? "已完成" : (r.state === "error" ? "失败" : r.state || "");
+      const status = isEn
+        ? (r.state === "done" ? "done" : (r.state === "error" ? "failed" : r.state || ""))
+        : (r.state === "done" ? "已完成" : (r.state === "error" ? "失败" : r.state || ""));
       const summary = truncate(String(r.output || r.error || "").replace(/\s+/g, " ").trim(), 600);
       const archiveRef = r.answerAbsPath || r.answerLink;
-      const link = archiveRef ? `（完整归档：${archiveRef}）` : "";
+      const link = archiveRef ? (isEn ? ` (Full archive: ${archiveRef})` : `（完整归档：${archiveRef}）`) : "";
       const parsedHandoff = r.blockText ? parseTaskHandoff(r.blockText) : null;
       const delivs = r.deliverables?.length ? r.deliverables : (parsedHandoff?.deliverables || []).map((d) => d.label || d.path || d.raw);
       const checks = r.checks?.length ? r.checks : (parsedHandoff?.checks || []);
       const next = r.next?.length ? r.next : (parsedHandoff?.next || []);
       const handoffBits = [
-        delivs?.length ? `产物：${delivs.slice(0, 3).join(", ")}` : "",
-        checks?.length ? `验证：${checks.slice(0, 2).join("；")}` : "",
-        next?.length ? `待办：${next.slice(0, 2).join("；")}` : "",
-      ].filter(Boolean).join("；");
+        delivs?.length ? (isEn ? `Deliverables: ${delivs.slice(0, 3).join(", ")}` : `产物：${delivs.slice(0, 3).join(", ")}`) : "",
+        checks?.length ? (isEn ? `Checks: ${checks.slice(0, 2).join("; ")}` : `验证：${checks.slice(0, 2).join("；")}`) : "",
+        next?.length ? (isEn ? `Next: ${next.slice(0, 2).join("; ")}` : `待办：${next.slice(0, 2).join("；")}`) : "",
+      ].filter(Boolean).join(isEn ? "; " : "；");
       const handoffTail = handoffBits ? ` [${truncate(handoffBits, 240)}]` : "";
-      return `- ${sanitizeBoardTitle(r.title)} (${who}, ${status})${link}${handoffTail}${summary ? `：${summary}` : ""}`;
+      return `- ${sanitizeBoardTitle(r.title)} (${who}, ${status})${link}${handoffTail}${summary ? (isEn ? `: ${summary}` : `：${summary}`) : ""}`;
     });
     sections.push(`${t("前序阶段已完成产出摘要（可直接衔接，勿重复造轮子）：")}\n${prevLines.join("\n")}`);
   }
