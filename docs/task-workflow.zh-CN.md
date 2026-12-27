@@ -37,6 +37,10 @@
 
 ## 近期交付基线
 
+### 1.28.1 · 英文上下文流修复、模块拆分与 Shift-Left 门禁固化（2026-12-27）
+
+- 交付 PR #76–#78：固化 CRDT 结合律修复、`!isTempPath` 与可选链门禁，清理 5 份已落地路线图与死导出（`knip` `210` → `125`）并刷新 v1.28.0 规范（#76）；拆分 `host-guards`、`view-shell`、`project-board-layout` 并消除 `session-paths` esbuild 告警（#77）；移除 `constants.js` 全部 40 处模块级 `t(...)` 并加 `checkNoModuleLevelI18n()`，全面本地化委派/结论/MCP/CLI/Hook（`cli v32`、`mcp v31`、`resolvedUiLanguage` 派生镜像、`AcpRunner` 透传 `AGENT_DECK_LANG`），关闭 Issue #71（#78）。验证范围：macOS 全量门禁（93 套 + `eval` + `bench` + `knip 125/125`）、双端 CI（`ubuntu-latest` 真 TLC + `windows-latest`）及 macOS Obsidian `马自立` 热重载验收；Windows GUI、Outline Journal、物理移动端与英文 Obsidian 实机 UI 待测。
+
 ### 1.28.0 · 多设备与 Obsidian Sync 隔离、工作树与续聊修复、Memory MCP v2 与 Recall Hook v3（2026-12-27）
 
 - 集中交付 PR #61–#74：多设备与 Obsidian Sync 隔离（`state.sqlite` v2 `local_config` + `device_id`、`0600` 备份、规范 JSON 去抖与原地热重载、`sharedByName`、`usage-devices/<deviceId>.json` 分片、`readPluginConfig` 叠加 `projectFolders`、`onlyOwnedIds` 保护，#74）；bare-mirror 与临时工作树线索归并及 `formatCrossDayAlias()` 自愈（#73）；Memory MCP v2（#67）、Recall Hook v3（#68）、任务检查点 CAS 与 TLA+（#65）、DSH YAML / 记忆 ID / `listMcpClients`（#69、#70、#72）及工程门禁加固（#61–#64、#66）。
@@ -45,10 +49,6 @@
 ### 1.27.11 · 进程树安全回收、agy 160 KB 防护、ACP 看门狗、JSONL/Fuzz 门禁与文案统一（2026-12-26）
 
 - 集中交付 PR #54–#60：加固 JSONL token 与空元素守卫并将 Fuzz/基准七问接入 `verify-loop`（#54–#56）；`spawnCli` / `killChildProcess` 升级 POSIX 进程树快照与 `SIGKILL` 回收，扩展 `redactSecrets`、新增 `scrubConflictingAuthEnv` 与 4 层 `cause` `classifyLlmError` 并接入 `runJournalModel`（#57）；`agy` 原生探测单源收口并补齐 UTF-8 阈值与 160 KB 预算守卫（#58）；`AcpRunner` 过滤空心跳、记录非零 `exit_code`、取消 `elicitation/create` 并改为审批暂停看门狗，修复审批入口超时竞态（#59）；统一侧栏与菜单栏「现在」分组切换为「项目 / 状态 / 列表」（#60）。已过 macOS 全量门禁（90 套 + `eval` + `bench` + Swift 检查）、双端 CI（含 `windows-latest`、真 TLC）及 Obsidian `demo-vault` 与主库热重载实测（含 `agy` 短请求）；Windows 桌面真机、Linux `setsid`、Outline Journal 与移动端实机待测。
-
-### 1.27.10 · 补齐 lint 运算符守卫、color-mix 回退与徽标垂直居中（2026-12-25）
-
-- 交付 PR #53：`checkTestHygiene()` 的 `AssignmentExpression` 补齐 `node.operator === "="` 守卫并新增 `+=` 正反回归用例；`.ad-mobile-banner` 与 `.ad-update-banner` 通过 `@supports` 恢复 `background: var(--ad-surface)` 回退（`esbuild` 扁平展开为独立规则块，无重复属性）；`.ad-round-badge__num` 改为 `inline-flex` 居中并加 `height: 1em`。已过 macOS 全量门禁、双端 CI（含 `windows-latest`、真 TLC）与 Gemini 审阅；Obsidian 社区审查 `1.27.9` 已 `Completed`（0 Error），Windows 真机与旧引擎 WebView 待测。
 
 ## 当前未测空白（待后续实机验证）
 
