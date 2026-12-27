@@ -377,3 +377,78 @@ test("syncUpdateBanner uses todayWall when falling back and absorbs historySeedB
   assert.equal(shellPrecomputed.bannerSlot.children.length, 0);
   assert.equal(shellPrecomputed.updateKey, "0|0|");
 });
+
+test("isActiveEditorInSourceMode reads nested Obsidian getViewState() even when sidebar is active", async () => {
+  const { isActiveEditorInSourceMode, renderSidebarOnboardingCard } = await loadPluginBundle(
+    "export { isActiveEditorInSourceMode, renderSidebarOnboardingCard } from './src/ui/sidebar/onboarding-card.js';",
+  );
+  const { MarkdownView } = await loadPluginBundle("export { MarkdownView } from 'obsidian';");
+
+  let viewState = { type: "markdown", state: { file: "2026-12-27.md", mode: "source", source: true } };
+  const mdLeaf = {
+    view: Object.assign(Object.create(MarkdownView.prototype), {
+      getViewType: () => "markdown",
+      getState: () => ({ ...viewState.state }),
+    }),
+    getViewState: () => viewState,
+    setViewState: async (next) => { viewState = next; },
+  };
+  const sidebarLeaf = {
+    view: { getViewType: () => "agent-deck-view" },
+    getViewState: () => ({ type: "agent-deck-view", state: {} }),
+  };
+  const app = {
+    workspace: {
+      activeLeaf: sidebarLeaf,
+      getMostRecentLeaf: () => sidebarLeaf,
+      getLeavesOfType: (type) => (type === "markdown" ? [mdLeaf] : []),
+    },
+  };
+
+  assert.equal(isActiveEditorInSourceMode(app), true, "nested state.mode=source & state.source=true must trigger rescue");
+
+  const parent = makeFakeEl("div");
+  const plugin = {
+    app,
+    settings: { ui: { onboarding: createFreshOnboardingState(1000) } },
+    isMobile: false,
+  };
+  renderSidebarOnboardingCard(parent, plugin, {
+    track: "with-history",
+    state: plugin.settings.ui.onboarding,
+    detectedAgents: ["claude"],
+    recent: [{ sid: "s1", agent: "claude" }],
+    today: { wall: 5 },
+    isSourceMode: true,
+  });
+  const fixBtn = parent.all().find((el) => el.tag === "button" && el.text === "切换实时预览");
+  assert.ok(fixBtn, "expected Live Preview rescue button");
+  await fixBtn.onclick();
+  assert.equal(viewState.state.source, false);
+  assert.equal(viewState.state.mode, "source");
+  assert.equal(isActiveEditorInSourceMode(app), false, "source=false (Live Preview) must hide rescue");
+});
+
+test("with-history card hides '0 sessions' copy and empty 'Review recent chat' button when recent is empty", async () => {
+  const { renderSidebarOnboardingCard } = await loadPluginBundle(
+    "export { renderSidebarOnboardingCard } from './src/ui/sidebar/onboarding-card.js';",
+  );
+  const parent = makeFakeEl("div");
+  const plugin = {
+    app: {},
+    settings: { ui: { onboarding: createFreshOnboardingState(1000) } },
+    isMobile: false,
+  };
+  renderSidebarOnboardingCard(parent, plugin, {
+    track: "with-history",
+    state: plugin.settings.ui.onboarding,
+    detectedAgents: ["claude"],
+    recent: [],
+    today: { wall: 12 },
+  });
+  const allText = parent.all().map((el) => el.text).join(" ");
+  assert.equal(allText.includes("0 场对话"), false);
+  assert.ok(allText.includes("今日已有 AI 协作记录"));
+  assert.equal(parent.all().some((el) => el.tag === "button" && el.text === "回看最近对话"), false);
+  assert.equal(parent.all().some((el) => el.tag === "button" && el.text === "把今天的对话记进今日日记"), true);
+});
