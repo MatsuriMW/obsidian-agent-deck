@@ -106,18 +106,18 @@ export function ensureSidebarShell(view, root) {
   return { shell: view._shell, remounted: true };
 }
 
-export function syncUpdateBanner(view, shell) {
+export function syncUpdateBanner(view, shell, precomputedTrack = null) {
   const p = view.plugin;
   const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
   const ctx = resolveKernelContext(p);
   const isMobile = ctx.host.isMobile;
   const mobileFlag = isMobile ? 1 : 0;
-  const detectedIds = Object.entries(ctx.tracking.detectedHarnesses?.()?.detected || {}).filter(([, ok]) => ok).map(([id]) => id);
-  const obTrack = classifyOnboardingTrack({
+  const obTrack = precomputedTrack ?? classifyOnboardingTrack({
     state: p.settings?.ui?.onboarding,
-    detectedAgents: detectedIds,
+    detectedAgents: Object.entries(ctx.tracking.detectedHarnesses?.()?.detected || {}).filter(([, ok]) => ok).map(([id]) => id),
     recentCount: (p.recentSessions?.({ days: view.recentDays?.() || 7, limit: 10 }) || []).length,
     liveCount: (p.liveSessions?.({ hours: 6 }) || []).length,
+    todayWall: p.store?.get?.(dayKeyToday(ctx.host.settings))?.wall || 0,
     isMobile,
     isDesktopHost: isDesktopHost(p.app),
   });

@@ -665,8 +665,14 @@ export async function promptJournalPolicyIfNeeded(plugin, { day = "", targetPath
     const tplFile = tplPath ? resolveVaultTemplateFile(ctx.host.app, tplPath) : null;
     if (tplFile) {
       let raw = "";
-      try { raw = await ctx.host.app.vault.read(tplFile); } catch { raw = ""; }
-      if (canAutoAdoptObsidianTemplate(ctx.host.app, raw)) {
+      let readOk = false;
+      try {
+        raw = await ctx.host.app.vault.read(tplFile);
+        readOk = typeof raw === "string";
+      } catch {
+        readOk = false;
+      }
+      if (readOk && canAutoAdoptObsidianTemplate(ctx.host.app, raw)) {
         const next = await ctx.journal.updateJournalPolicy({
           ...policy,
           mode: "auto",

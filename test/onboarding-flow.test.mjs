@@ -17,7 +17,37 @@ import {
 import {
   templateContainsTemplaterSyntax,
   canAutoAdoptObsidianTemplate,
+  getSharedJournalPromptState,
 } from "../src/journal-policy.js";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
+
+function makeFakeEl(tag = "div", opts = {}) {
+  const classes = new Set(String(opts.cls || "").split(/\s+/).filter(Boolean));
+  const el = {
+    tag,
+    cls: opts.cls || "",
+    text: opts.text || "",
+    textContent: opts.text || "",
+    attr: { ...(opts.attr || {}) },
+    children: [],
+    onclick: null,
+    classList: {
+      add: (...xs) => xs.forEach((x) => classes.add(x)),
+      remove: (...xs) => xs.forEach((x) => classes.delete(x)),
+      contains: (x) => classes.has(x),
+    },
+    addClass(...xs) { xs.forEach((x) => classes.add(x)); el.cls = [...classes].join(" "); },
+    removeClass(...xs) { xs.forEach((x) => classes.delete(x)); el.cls = [...classes].join(" "); },
+    setText(v) { el.text = v; el.textContent = v; },
+    setAttribute(k, v) { el.attr[k] = String(v); },
+    createEl(t, o = {}) { const c = makeFakeEl(t, o); el.children.push(c); return c; },
+    createDiv(o = {}) { return el.createEl("div", o); },
+    createSpan(o = {}) { return el.createEl("span", o); },
+    empty() { el.children = []; },
+    all() { return [el, ...el.children.flatMap((c) => c.all())]; },
+  };
+  return el;
+}
 
 test("Two-Phone Test: onboarding tracks diverge immediately across history, ready, and web-only users", () => {
   const fresh = createFreshOnboardingState(1000);
@@ -165,4 +195,185 @@ test("Plain Obsidian daily template auto-adopts cleanly while Templater syntax s
   assert.equal(canAutoAdoptObsidianTemplate(mkApp({}), "# <% tp.date.now() %>\n"), false);
   assert.equal(canAutoAdoptObsidianTemplate(mkApp({ "templater-obsidian": {} }), "# {{date}}\n"), false);
   assert.equal(canAutoAdoptObsidianTemplate(mkApp({ "nautilus-spiral": {} }), "# {{date}}\n"), false);
+});
+
+test("promptJournalPolicyIfNeeded fails closed when template read fails and auto-adopts plain template when read succeeds", async () => {
+  const { promptJournalPolicyIfNeeded } = await loadPluginBundle("export { promptJournalPolicyIfNeeded } from './src/journal-actions.js';");
+  const tplFile = { path: "Templates/Daily.md", extension: "md" };
+
+  const makePlugin = ({ readImpl, vaultName }) => {
+    const saved = [];
+    const app = {
+      vault: {
+        getName: () => vaultName,
+        getAbstractFileByPath: (p) => (p === "Templates/Daily.md" ? tplFile : null),
+        read: readImpl,
+      },
+      internalPlugins: {
+        getPluginById: (id) => (id === "daily-notes" ? { enabled: true, instance: { options: { template: "Templates/Daily.md", folder: "Journal" } } } : null),
+      },
+      plugins: { plugins: {} },
+    };
+    return {
+      app,
+      settings: { journalPolicy: { configured: false } },
+      saved,
+      notice() {},
+      getJournalPolicy: () => ({ configured: false }),
+      updateJournalPolicy: async (next) => { saved.push(next); return next; },
+    };
+  };
+
+  // Fail-closed path: vault.read rejects -> must NOT auto-adopt, must fall back to setup modal
+  let failReadCalls = 0;
+  const failPlugin = makePlugin({
+    vaultName: "__test_ob_read_fail__",
+    readImpl: async () => { failReadCalls += 1; throw new Error("EIO"); },
+  });
+  const shared = getSharedJournalPromptState(failPlugin.app);
+  shared.modalPromise = Promise.resolve({ saved: false, fellBackToModal: true });
+  try {
+    const res = await promptJournalPolicyIfNeeded(failPlugin, { day: "2026-12-27", targetPath: "Journal/2026-12-27.md", caller: "autolog" });
+    assert.equal(failReadCalls, 1, "expected template read attempt");
+    assert.equal(failPlugin.saved.length, 0, "must not auto-adopt when template read throws");
+    assert.equal(res?.fellBackToModal, true);
+  } finally {
+    delete globalThis.__obSharedJournalPromptState?.__test_ob_read_fail__;
+  }
+
+  // Happy path: plain template reads cleanly -> auto-adopts
+  const okPlugin = makePlugin({
+    vaultName: "__test_ob_read_ok__",
+    readImpl: async () => "# {{date}}\n## Notes\n",
+  });
+  const okShared = getSharedJournalPromptState(okPlugin.app);
+  okShared.modalPromise = Promise.resolve({ saved: false, fellBackToModal: true });
+  try {
+    const okRes = await promptJournalPolicyIfNeeded(okPlugin, { day: "2026-12-27", targetPath: "Journal/2026-12-27.md", caller: "autolog" });
+    assert.equal(okPlugin.saved.length, 1);
+    assert.equal(okRes.adoptedTemplate, "Templates/Daily.md");
+  } finally {
+    delete globalThis.__obSharedJournalPromptState?.__test_ob_read_ok__;
+  }
+});
+
+test("onboarding card logs journal milestone only on real write without double-counting autolog", async () => {
+  const { renderSidebarOnboardingCard } = await loadPluginBundle(
+    "export { renderSidebarOnboardingCard } from './src/ui/sidebar/onboarding-card.js';",
+  );
+  const { dayKeyToday, journalPath } = await loadPluginBundle(
+    "export { dayKeyToday, journalPath } from './src/constants.js';",
+  );
+
+  const runClick = async ({ rescanImpl, fileExists = true }) => {
+    const state = createFreshOnboardingState(1000);
+    const settings = { journalFolder: "Journal", ui: { onboarding: { ...state } } };
+    const todayPath = journalPath({}, settings, dayKeyToday(settings));
+    const plugin = {
+      app: {
+        vault: { getAbstractFileByPath: (p) => (fileExists && p === todayPath ? { path: todayPath } : null) },
+        workspace: { getLeaf: () => ({ openFile: async () => {} }) },
+      },
+      settings,
+      isMobile: false,
+      rescanAndLog: rescanImpl,
+      saveSettings: async () => {},
+      refreshUI() {},
+    };
+    const parent = makeFakeEl("div");
+    renderSidebarOnboardingCard(parent, plugin, {
+      track: "with-history",
+      state: settings.ui.onboarding,
+      detectedAgents: ["claude"],
+      recent: [{ sid: "s1", agent: "claude" }],
+      today: { wall: 10 },
+    });
+    const btn = parent.all().find((el) => el.tag === "button" && el.text === "把今天的对话记进今日日记");
+    assert.ok(btn, "expected primary log-to-journal button");
+    await btn.onclick();
+    return settings.ui.onboarding;
+  };
+
+  // Case 1: rescanAndLog produced no write -> milestone stays untouched
+  const noWrite = await runClick({ rescanImpl: async () => ({ updated: false, changes: 0, error: "" }) });
+  assert.equal(noWrite.firstOutcomeAt, 0);
+  assert.equal(noWrite.secondActionAt, 0);
+
+  // Case 2: autolog already recorded logged_journal (even after >1500ms) -> no duplicate second action
+  const autologDone = await runClick({
+    rescanImpl: async function () {
+      const ob = recordOnboardingAction(this.settings.ui.onboarding, "logged_journal", 3000);
+      this.settings.ui.onboarding = ob.next;
+      return { updated: true, changes: 1, error: "" };
+    },
+  });
+  assert.equal(autologDone.firstOutcomeKind, "logged_journal");
+  assert.equal(autologDone.firstOutcomeAt, 3000);
+  assert.equal(autologDone.secondActionAt, 0);
+  assert.equal(autologDone.completedAt, 0);
+
+  // Case 3: rescanAndLog updated journal without autolog recording -> fallback records once
+  const fallbackDone = await runClick({
+    rescanImpl: async () => ({ updated: true, changes: 0, error: "" }),
+  });
+  assert.equal(fallbackDone.firstOutcomeKind, "logged_journal");
+  assert.ok(fallbackDone.firstOutcomeAt > 0);
+  assert.equal(fallbackDone.secondActionAt, 0);
+});
+
+test("renderSidebarOnboardingCard suppresses desktop host even when opts.track is omitted", async () => {
+  const { renderSidebarOnboardingCard } = await loadPluginBundle(
+    "export { renderSidebarOnboardingCard } from './src/ui/sidebar/onboarding-card.js';",
+  );
+  const parent = makeFakeEl("div");
+  const plugin = {
+    app: { isDesktopHost: true },
+    settings: { ui: { onboarding: createFreshOnboardingState(1000) } },
+    isMobile: false,
+  };
+  const card = renderSidebarOnboardingCard(parent, plugin, {
+    state: plugin.settings.ui.onboarding,
+    detectedAgents: ["claude"],
+    recent: [],
+    today: { wall: 0 },
+  });
+  assert.equal(card, null);
+  assert.equal(parent.children.length, 0);
+});
+
+test("syncUpdateBanner uses todayWall when falling back and absorbs historySeedBanner on with-history track", async () => {
+  const { syncUpdateBanner } = await loadPluginBundle(
+    "export { syncUpdateBanner } from './src/ui/sidebar/view-shell.js';",
+  );
+  const { dayKeyToday } = await loadPluginBundle("export { dayKeyToday } from './src/constants.js';");
+
+  const makeView = () => {
+    const todayKey = dayKeyToday({});
+    return {
+      plugin: {
+        app: { hostBridge: { managesPluginUpdates: true } },
+        manifest: { version: "1.28.1" },
+        settings: { ui: { onboarding: createFreshOnboardingState(1000), historySeedBanner: { days: 7 } } },
+        isMobile: false,
+        detectedHarnesses: () => ({ detected: { claude: true } }),
+        recentSessions: () => [],
+        liveSessions: () => [],
+        store: { get: (k) => (k === todayKey ? { wall: 15 } : null) },
+      },
+      recentDays: () => 7,
+      render() {},
+    };
+  };
+
+  // Fallback path (precomputedTrack omitted)
+  const shellFallback = { bannerSlot: makeFakeEl("div"), updateKey: null };
+  syncUpdateBanner(makeView(), shellFallback);
+  assert.equal(shellFallback.bannerSlot.children.length, 0, "historySeedBanner absorbed when todayWall > 0");
+  assert.equal(shellFallback.updateKey, "0|0|");
+
+  // Unified precomputedTrack path
+  const shellPrecomputed = { bannerSlot: makeFakeEl("div"), updateKey: null };
+  syncUpdateBanner(makeView(), shellPrecomputed, "with-history");
+  assert.equal(shellPrecomputed.bannerSlot.children.length, 0);
+  assert.equal(shellPrecomputed.updateKey, "0|0|");
 });

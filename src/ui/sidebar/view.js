@@ -190,7 +190,7 @@ export class AgentDeckView extends ItemView {
 
   _ensureShell(root) { return ensureSidebarShell(this, root); }
 
-  _syncUpdateBanner(shell) { return syncUpdateBanner(this, shell); }
+  _syncUpdateBanner(shell, obTrack = null) { return syncUpdateBanner(this, shell, obTrack); }
 
   _ensureDashSlots(shell) { return ensureDashSlots(this, shell); }
 
@@ -217,14 +217,31 @@ export class AgentDeckView extends ItemView {
     const dash = shell.dash;
     if (!this._composing && shell.input.value !== this.search) shell.input.value = this.search;
 
-    this._syncUpdateBanner(shell);
-
     const p = this.plugin;
     const now = Date.now();
     const mode = this.search.trim() ? "search" : (this.sidebarMode() === "projects" ? "projects" : "dash");
     const days = mode === "projects" ? this.projectsDays() : this.recentDays();
     const allLive = p.liveSessions({ hours: 6 });
     const recent = p.recentSessions({ days, limit: 1000 });
+    const effCtx = resolveKernelContext(p);
+    const effCfg = withEffectiveDayCutoff(effCtx.host?.app, effCtx.host?.settings, effCtx.tracking?._standaloneDayCutoff);
+    const todayKey = dayKeyToday(effCfg);
+    const today = p.store.get(todayKey);
+    const detectedMap = effCtx.tracking.detectedHarnesses?.()?.detected || {};
+    const detectedAgents = Object.entries(detectedMap).filter(([, ok]) => ok).map(([id]) => id);
+    const detectedAny = detectedAgents.length > 0;
+    const obState = p.settings?.ui?.onboarding || null;
+    const obTrack = classifyOnboardingTrack({
+      state: obState,
+      detectedAgents,
+      recentCount: recent.length,
+      liveCount: allLive.length,
+      todayWall: today?.wall || 0,
+      isMobile: Boolean(effCtx.host.isMobile),
+      isDesktopHost: isDesktopHost(effCtx.host.app),
+      now,
+    });
+    this._syncUpdateBanner(shell, obTrack);
     this._liveFrame = allLive;
     this._syncHostBar(shell, allLive, recent);
     try {
@@ -271,29 +288,11 @@ export class AgentDeckView extends ItemView {
 
       patchStyleVar(dash, "--ad-slack", this._bottomSlack > 0 ? `${this._bottomSlack}px` : "0px");
       const slots = this._ensureDashSlots(shell);
-      const effCtx = resolveKernelContext(p);
-      const effCfg = withEffectiveDayCutoff(effCtx.host?.app, effCtx.host?.settings, effCtx.tracking?._standaloneDayCutoff);
-      const todayKey = dayKeyToday(effCfg);
-      const today = p.store.get(todayKey);
       const live = this.hostFilter === "all" ? allLive : allLive.filter((x) => matchesHostFilter(x, this.hostFilter));
       const running = live.filter((x) => ["run", "starting", "running"].includes(x.state) || (x.agent && x.state === "busy"));
       const waiting = live.filter((x) => isWaitingSession(x, now));
 
       const isCompletelyEmpty = !today?.wall && !recent.length && !allLive.length;
-      const detectedMap = effCtx.tracking.detectedHarnesses?.()?.detected || {};
-      const detectedAgents = Object.entries(detectedMap).filter(([, ok]) => ok).map(([id]) => id);
-      const detectedAny = detectedAgents.length > 0;
-      const obState = p.settings?.ui?.onboarding || null;
-      const obTrack = classifyOnboardingTrack({
-        state: obState,
-        detectedAgents,
-        recentCount: recent.length,
-        liveCount: allLive.length,
-        todayWall: today?.wall || 0,
-        isMobile: Boolean(effCtx.host.isMobile),
-        isDesktopHost: isDesktopHost(effCtx.host.app),
-        now,
-      });
       const showLegacyEmpty = shouldShowLegacyEmptyOnboarding({
         isCompletelyEmpty,
         isMobile: Boolean(effCtx.host.isMobile),

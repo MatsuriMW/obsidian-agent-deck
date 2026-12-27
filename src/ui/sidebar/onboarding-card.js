@@ -10,7 +10,7 @@ import {
 } from "../../core/onboarding-model.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { isMarkdownView } from "../../host/host-bridge.js";
+import { isDesktopHost, isMarkdownView } from "../../host/host-bridge.js";
 import { setLucide } from "../icons.js";
 import { QuickCaptureModal } from "./staged-queue-ui.js";
 
@@ -135,6 +135,7 @@ export function renderSidebarOnboardingCard(parent, plugin, opts = null) {
     recentCount: recent.length,
     todayWall: today?.wall || 0,
     isMobile: ctx.host.isMobile,
+    isDesktopHost: isDesktopHost(ctx.host.app),
   });
   if (track === "hidden") return null;
 
@@ -227,14 +228,21 @@ export function renderSidebarOnboardingCard(parent, plugin, opts = null) {
   if (track === "with-history") {
     if (today?.wall > 0) {
       addBtn(t("把今天的对话记进今日日记"), true, async () => {
-        await ctx.tracking.rescanAndLog?.();
+        const prevOb = ctx.host?.settings?.ui?.onboarding;
+        const prevFirst = prevOb?.firstOutcomeAt || 0;
+        const prevSecond = prevOb?.secondActionAt || 0;
+        const res = await ctx.tracking.rescanAndLog?.();
         const target = journalPath(ctx.host.app, ctx.host.settings, dayKeyToday(ctx.host.settings));
         const file = ctx.host.app?.vault?.getAbstractFileByPath?.(target);
         if (file) {
           const leaf = ctx.host.app.workspace.getLeaf(false);
           await leaf.openFile(file, { state: { mode: "source", source: false } });
         }
-        recordOnboardingMilestone(plugin, "logged_journal");
+        const curOb = ctx.host?.settings?.ui?.onboarding;
+        const autologRecorded = (curOb?.firstOutcomeAt || 0) !== prevFirst || (curOb?.secondActionAt || 0) !== prevSecond;
+        if (file && res?.updated && !autologRecorded) {
+          recordOnboardingMilestone(plugin, "logged_journal");
+        }
       });
       addBtn(t("回看最近对话"), false, () => {
         const s = recent[0];
