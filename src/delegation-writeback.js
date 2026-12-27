@@ -58,7 +58,7 @@ export function handleDelegatorSession(delegator, job, sid) {
   delegator.refreshUI();
 }
 
-export async function ensureJournalMirrorForJob(delegator, job) {
+async function ensureJournalMirrorForJob(delegator, job) {
   if (!job?.noteDispatch || job.handoff || !job.path || !job.blockId) return false;
   if (delegator.settings?.noteDispatchMirror === false || delegator.settings?.noteDispatchJournal === true) return false;
   if (!job.scheduledAt && delegator.settings?.journalAutoWrite === false) return false;

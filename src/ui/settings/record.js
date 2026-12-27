@@ -141,7 +141,7 @@ function renderJournalArchiveCard(tab, body, s, p) {
       ],
       policy.templateSource || "obsidian",
       (v) => {
-        p.updateJournalPolicy?.({ templateSource: v, configured: true }).then(() => tab.display());
+        Promise.resolve(p.updateJournalPolicy?.({ templateSource: v, configured: true })).then(() => tab.display());
       },
     );
     if (policy.templateSource === "file") {
@@ -157,7 +157,7 @@ function renderJournalArchiveCard(tab, body, s, p) {
         const pick = row.createEl("button", { cls: "ad-btn", text: t("选择文件"), attr: { type: "button" } });
         pick.onclick = () => {
           new VaultMarkdownPickerModal(tab.app, (file) => {
-            p.updateJournalPolicy?.({ templatePath: file.path, configured: true }).then(() => tab.display());
+            Promise.resolve(p.updateJournalPolicy?.({ templatePath: file.path, configured: true })).then(() => tab.display());
           }).open();
         };
       });
@@ -184,7 +184,7 @@ function renderJournalArchiveCard(tab, body, s, p) {
       { id: "placeholder", label: t("模板里的 {{ai}} 位置") },
     ],
     policy.aiPlacement || "bottom",
-    (v) => { p.updateJournalPolicy?.({ aiPlacement: v, configured: true }).then(() => tab.display()); },
+    (v) => { Promise.resolve(p.updateJournalPolicy?.({ aiPlacement: v, configured: true })).then(() => tab.display()); },
   );
   if (policy.aiPlacement === "after-heading") {
     tab.rowText(

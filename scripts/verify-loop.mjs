@@ -499,10 +499,27 @@ export function planVerification({
       matchedSrcFiles.add(file);
     }
 
-    if (file === "src/local-state-db.js") {
+    if (file === "src/local-state-db.js" || file === "src/plugin-persistence.js" || file === "src/usage-store.js") {
+      testSuites.add("test/multi-device-sync.test.mjs");
       testSuites.add("test/local-state-db.test.mjs");
-      testSuites.add("test/windows-compat.test.mjs");
+      testSuites.add("test/fast-check-properties.test.mjs");
+      if (file === "src/local-state-db.js") {
+        testSuites.add("test/windows-compat.test.mjs");
+        testSuites.add("test/path-layer-properties.test.mjs");
+      }
+      matchedSrcFiles.add(file);
+    }
+
+    if (file === "src/host/session-paths.js") {
+      testSuites.add("test/project-folders.test.mjs");
       testSuites.add("test/path-layer-properties.test.mjs");
+      matchedSrcFiles.add(file);
+    }
+
+    if (file === "src/journal-core.js" || file === "src/journal-session-state.js" || file === "src/journal-ordering.js") {
+      testSuites.add("test/autolog.test.mjs");
+      testSuites.add("test/organize-journal.test.mjs");
+      testSuites.add("test/fast-check-properties.test.mjs");
       matchedSrcFiles.add(file);
     }
 
@@ -561,11 +578,16 @@ export function planVerification({
       needsDeployCheck = true;
     } else if (file === "scripts/run-tests.mjs" || file === "package.json" || file === "package-lock.json" || file === "knip.json") {
       needsArch = true;
+    } else if (file === "tsconfig.json") {
+      needsLint = true;
     }
 
     if (
       file.startsWith("docs/wiki/")
       || file.startsWith("docs/specs/")
+      || file === "docs/README.md"
+      || file === "docs/task-workflow.zh-CN.md"
+      || file === "docs/feature-map.json"
       || file.startsWith("assets/")
       || /^README[^/]*\.md$/.test(file)
       || file === "AGENTS.md"

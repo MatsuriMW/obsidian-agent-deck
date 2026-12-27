@@ -395,7 +395,7 @@ export class ArchiveTargetModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
-export class ApiConsentModal extends ConfirmDialogModal {
+class ApiConsentModal extends ConfirmDialogModal {
   constructor(app, message, resolve) {
     super(app, {
       title: t("要调用 API 吗"),
@@ -409,7 +409,7 @@ export class ApiConsentModal extends ConfirmDialogModal {
   }
 }
 
-export class JournalMarkerModal extends ConfirmDialogModal {
+class JournalMarkerModal extends ConfirmDialogModal {
   constructor(app, { mode, firstTime, notes }, resolve) {
     const rebuild = mode === "rebuild";
     const hints = [];

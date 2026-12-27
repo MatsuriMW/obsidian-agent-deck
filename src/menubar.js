@@ -168,7 +168,7 @@ export class MenuBarBridge {
     if (compiled) await resolveKernelContext(this.plugin).host.saveSettings();
     if (!this.enabled) return;
     if (this._timers.disposed) this._timers = new ManagedTimers();
-    await this.ipc?.start?.().catch(() => false);
+    await Promise.resolve(this.ipc?.start?.()).catch(() => false);
     await this.update(true);
     if (compiled || !(await this.isAliveAsync())) this.launch();
     this._timers.clear(this.timer);

@@ -6,7 +6,7 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const escapeRegExp = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function routableAgents() {
+function routableAgents() {
   return AGENT_ORDER.filter((id) => hasAgentCapability(id, "delegate") || hasAgentCapability(id, "terminalHandoff"));
 }
 

@@ -75,19 +75,6 @@ export function normalizeCustomAcpEntry(raw, { platform = process.platform } = {
   };
 }
 
-export function listCustomAcpAgents(settings) {
-  const raw = Array.isArray(settings?.customAcpAgents) ? settings.customAcpAgents : [];
-  const seen = new Set();
-  const out = [];
-  for (const item of raw) {
-    const norm = normalizeCustomAcpEntry(item);
-    if (!norm || seen.has(norm.id)) continue;
-    seen.add(norm.id);
-    out.push(norm);
-  }
-  return out;
-}
-
 export function syncCustomAcpRegistry(entries = []) {
   for (const id of REGISTERED_CUSTOM_IDS) {
     delete AGENTS[id];

@@ -1,6 +1,6 @@
 # Agent Deck 跨 Agent 项目管理与 Multi-Agent Workbench 融合规范（Living Spec）
 
-> 基线：**v1.27.3**（2026-12-21）｜ 状态：已落地
+> 基线：**v1.28.0**（2026-12-27）｜ 状态：已落地
 > 适用仓库：`obsidian-agent-deck`（不改动 `nautilus-spiral`）
 > 管辖模块：`src/project-attention-model.js`、`src/project-rules.js`、`src/project-task-model.js`、`src/project-task-index.js`、`src/project-task-actions.js`、`src/ui/project-attention-ruler.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-stages,project-create-modal,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
 > 范围：定义 Agent Deck 项目任务看板与侧栏项目文件夹视图的交互与数据契约，守住 **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。

@@ -628,18 +628,3 @@ export function renderJournal(plan, { done = true, active = true, skip = null, l
   const out = `${parts.join('\n\n').replace(/\n*$/, '')}\n`;
   return plan.crlf ? out.replace(/\n/g, '\r\n') : out;
 }
-
-// Collapse blank runs outside code fences only: a code sample may legitimately
-// contain two empty lines in a row, so it must not be normalised.
-export function squeezeBlank(text) {
-  const lines = text.split('\n');
-  const fence = J.fencedLines(lines);
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].trim() && !fence.has(i)) {
-      if (!out.length || !out[out.length - 1].trim()) continue;
-    }
-    out.push(lines[i]);
-  }
-  return out.join('\n');
-}

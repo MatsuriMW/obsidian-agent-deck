@@ -46,11 +46,7 @@ export function loadNodeSqlite() {
   return cachedNodeSqlite;
 }
 
-export function resetNodeSqliteCache() {
-  cachedNodeSqlite = undefined;
-}
-
-export function hasNonEmptyWal(dbPath) {
+function hasNonEmptyWal(dbPath) {
   const candidates = [dbPath];
   try {
     const real = fs.realpathSync(dbPath);

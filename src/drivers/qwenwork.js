@@ -17,7 +17,7 @@ import {
   parseStandardJsonlConversation,
 } from "./jsonl-helpers.js";
 
-export function qwenHomeDir(homeDir = os.homedir(), env = process.env) {
+function qwenHomeDir(homeDir = os.homedir(), env = process.env) {
   return env.QWENWORK_HOME ? expandHome(env.QWENWORK_HOME, homeDir) : path.join(homeDir, ".qwenworkcn");
 }
 

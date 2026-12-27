@@ -3,7 +3,7 @@
 import fs from "fs";
 import path from "path";
 import { normalizeLoadedSettings } from "./constants.js";
-import { agentDeckHomeDir, isTestRuntime, pathKey, writeAtomicSync } from "./infra/platform.js";
+import { agentDeckHomeDir, isTempPath, isTestRuntime, pathKey, writeAtomicSync } from "./infra/platform.js";
 import { LOCAL_CONFIG_KEYS, RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
 import { syncModelGroups } from "./model-groups.js";
 import { projectKey, readSidebarProjectDetail, sidebarProjectKey } from "./project-folders.js";
@@ -366,7 +366,7 @@ export function initLocalStateDb(plugin, rawData = null) {
   if (!host?.settings) return null;
   const customPath = String(tracking._stateDbPath || "").trim();
   const shouldOpen = Boolean(customPath)
-    || (!isTestRuntime() && Boolean(host.vaultPath) && fs.existsSync(host.vaultPath));
+    || (!isTestRuntime() && Boolean(host.vaultPath) && !isTempPath(host.vaultPath) && fs.existsSync(host.vaultPath));
   if (!shouldOpen) return null;
   const dbPath = customPath || path.join(agentDeckHomeDir(), "state.sqlite");
   const db = openLocalStateDb(dbPath);

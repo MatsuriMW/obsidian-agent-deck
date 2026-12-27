@@ -127,7 +127,7 @@ export function showUndoToast(toastEl, timers, prevTimerId, { message, onUndo, d
 /**
  * Render draggable 6-view tab strip.
  */
-export function buildBoardTabBar(tabBarEl, {
+function buildBoardTabBar(tabBarEl, {
   order,
   getMeta,
   tabDragMime = "application/x-agent-deck-board-tab",
@@ -179,7 +179,7 @@ export function buildBoardTabBar(tabBarEl, {
 /**
  * Open overflow menu for view-level secondary controls.
  */
-export function openBoardOverflowMenu(event, {
+function openBoardOverflowMenu(event, {
   viewMode = "",
   onSelectEstimate,
   includeExternal = true,
@@ -229,7 +229,7 @@ export function openBoardOverflowMenu(event, {
 }
 
 /** Resolve canonical persistence key for a project's saved board layout. */
-export function resolveProjectLayoutKey(project) {
+function resolveProjectLayoutKey(project) {
   if (!project) return "";
   if (project.isAll || project.id === ALL_PROJECTS_ID) return ALL_PROJECTS_ID;
   if (project.cwd) return sidebarProjectKey({ cwd: project.cwd, id: project.id, name: project.name });
@@ -238,7 +238,7 @@ export function resolveProjectLayoutKey(project) {
 }
 
 /** Look up a project's saved board layout with legacy id fallback. */
-export function findSavedProjectLayout(pb, project) {
+function findSavedProjectLayout(pb, project) {
   const layouts = pb?.projectLayouts;
   if (!layouts || !project) return null;
   const key = resolveProjectLayoutKey(project);
@@ -249,7 +249,7 @@ export function findSavedProjectLayout(pb, project) {
 }
 
 /** Capture current active board layout state for saving on the current project. */
-export function captureBoardLayout(board, pb) {
+function captureBoardLayout(board, pb) {
   const eff = typeof board._effectiveLayout === "function" ? board._effectiveLayout(pb) : pb;
   return normalizeProjectBoardLayout({
     viewMode: board._viewMode,
@@ -266,7 +266,7 @@ export function captureBoardLayout(board, pb) {
 }
 
 /** Apply a layout snapshot to live board controls & state without persisting global defaults. */
-export function applyBoardLayoutState(board, layout, { preserveViewMode = false } = {}) {
+function applyBoardLayoutState(board, layout, { preserveViewMode = false } = {}) {
   const norm = normalizeProjectBoardLayout(layout);
   if (!preserveViewMode) board._viewMode = norm.viewMode;
   board._timelineOrder = norm.timelineOrder;
@@ -301,7 +301,7 @@ export function syncProjectLayoutButton(board, project, pb) {
 }
 
 /** Sync busy state on both header and focus refresh buttons. */
-export function syncBoardRefreshBusyUI(board, busy) {
+function syncBoardRefreshBusyUI(board, busy) {
   for (const [btn, icon] of [
     [board._refreshStatusBtn, board._refreshStatusIcon],
     [board._focusRefreshBtn, board._focusRefreshIcon],
@@ -816,7 +816,7 @@ export function renderBoardRulerSection(board, project, itemsScoped, profilesByK
   });
 }
 
-export function renderBoardLogsStrip(logsEl, app, logNotes = [], show = false) {
+function renderBoardLogsStrip(logsEl, app, logNotes = [], show = false) {
   if (!logsEl) return;
   logsEl.empty();
   if (show && logNotes.length) {
@@ -919,7 +919,7 @@ export function applyBoardColumnOrder(board, order = BOARD_COLUMN_IDS) {
   }
 }
 
-export function getBoardViewTabMeta(id) {
+function getBoardViewTabMeta(id) {
   switch (id) {
     case "decision": return { id, label: t("待决策") };
     case "progress": return { id, label: t("进行中") };

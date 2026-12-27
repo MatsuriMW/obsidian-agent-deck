@@ -57,9 +57,6 @@ export function grokBotDataDir(homeDir = os.homedir(), platform = process.platfo
 export const grokBotPersistenceDir = (homeDir = os.homedir(), platform = process.platform, env = process.env) =>
   path.join(grokBotDataDir(homeDir, platform, env), "sand-client-persistence");
 
-export const grokBotDesktopStatusPath = (homeDir = os.homedir(), platform = process.platform, env = process.env) =>
-  path.join(grokBotDataDir(homeDir, platform, env), "desktop-status.json");
-
 function safeReadJsonSync(filePath) {
   try {
     return JSON.parse(fs.readFileSync(filePath, "utf8"));

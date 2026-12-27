@@ -7,7 +7,7 @@ import { cleanUserPrompt } from "./core/prompt-text.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export const BACKGROUND_INLINE_LIMIT = 1200;
+const BACKGROUND_INLINE_LIMIT = 1200;
 
 const RESERVED_ANSWER_PATHS = new WeakMap();
 

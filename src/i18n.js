@@ -75,10 +75,6 @@ export function setLanguage(lang = "auto") {
   return currentLanguage();
 }
 
-export function preferredLanguage() {
-  return preferred;
-}
-
 export function exportLocaleTemplate(localesDir = "") {
   const dir = String(localesDir || "").trim() || resolveDataPaths({}).localesDir;
   const out = {
@@ -91,7 +87,7 @@ export function exportLocaleTemplate(localesDir = "") {
   return JSON.stringify(out, null, 2) + "\n";
 }
 
-export function detectLanguage() {
+function detectLanguage() {
   try {
     const forced = typeof process !== "undefined" && process.env && process.env.AGENT_DECK_LANG;
     if (forced) {

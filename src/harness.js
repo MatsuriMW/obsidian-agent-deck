@@ -105,7 +105,7 @@ const MAX_LINKED_NOTES = 3;
 const LINK_EXCERPT_MAX_LINES = 12;
 const LINK_EXCERPT_MAX_CHARS = 600;
 const DEFAULT_LINK_EXCERPT_TOKENS = 220;
-export const DEFAULT_PERIPHERAL_TOKEN_BUDGET = 950;
+const DEFAULT_PERIPHERAL_TOKEN_BUDGET = 950;
 const CJK_CHAR_RE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
 /** Lightweight CJK/Latin weighted token estimator (CJK ~1.25, ASCII ~0.28). */

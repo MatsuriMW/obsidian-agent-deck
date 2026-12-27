@@ -145,7 +145,7 @@ export function sidebarProjectKeyVariants(key, folder = {}) {
 }
 
 /** Locate `[storedKey, detail]` inside `sidebarProjects.details`, honoring Windows drive/slash casing and `/private` aliases. */
-export function findSidebarProjectDetailEntry(key, folder, details = {}) {
+function findSidebarProjectDetailEntry(key, folder, details = {}) {
   if (!details || typeof details !== "object") return null;
   for (const candidate of sidebarProjectKeyVariants(key, folder)) {
     if (Object.hasOwn(details, candidate) && details[candidate]) return [candidate, details[candidate]];

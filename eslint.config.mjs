@@ -13,6 +13,14 @@ const COMMON_RESTRICTED_SYNTAX = [
     selector: "MemberExpression:matches([property.name=/^(localStorage|sessionStorage)$/],[property.value=/^(localStorage|sessionStorage)$/])",
     message: "Do not use localStorage/sessionStorage; use Obsidian plugin data APIs or getLanguage() for UI locale.",
   },
+  {
+    selector: "ChainExpression > CallExpression[optional=false][callee.type='MemberExpression'][callee.optional=false][callee.property.name=/^(then|catch|finally)$/][callee.object.type='CallExpression']",
+    message: "Do not chain .then()/.catch()/.finally() directly on an optional call chain (throws TypeError if callee returns undefined); wrap with Promise.resolve(...).catch(...) or use ?.catch?.(...).",
+  },
+  {
+    selector: "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(then|catch|finally)$/][callee.object.type='ChainExpression']",
+    message: "Do not chain .then()/.catch()/.finally() directly on a parenthesized optional chain; wrap with Promise.resolve(...).catch(...).",
+  },
 ];
 
 const HOST_ADAPTER_SYNTAX_GUARDS = [

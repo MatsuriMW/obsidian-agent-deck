@@ -111,7 +111,7 @@ export class TodoDestinationModal extends Modal {
 }
 
 /** Open TodoDestinationModal for an unbound project TODO submission. */
-export function openTodoDestinationModal(app, opts) {
+function openTodoDestinationModal(app, opts) {
   const modal = new TodoDestinationModal(app, opts);
   modal.open();
   return modal;

@@ -29,6 +29,12 @@
     "src/memory-store.js",
     "src/memory-graph.js",
     "src/workflow.js",
-    "src/staged-queue.js"
+    "src/staged-queue.js",
+    "src/local-state-db.js",
+    "src/plugin-persistence.js",
+    "src/usage-store.js",
+    "src/host/session-paths.js",
+    "src/journal-core.js",
+    "src/journal-ordering.js"
   ]
 }

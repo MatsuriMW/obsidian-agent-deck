@@ -11,7 +11,7 @@ export function normalizeMultiline(raw, maxLen = 0) {
   return maxLen > 0 && out.length > maxLen ? `${out.slice(0, maxLen - 3)}...` : out;
 }
 
-export const PAYLOAD_WRAPPER_LINE_RE = /^\s*(?:本次任务的完整载荷（含上下文与来源）：|本次任务按这份已确认的草稿执行：|下面是被截断的摘要；两者冲突时以文件为准。|Full payload for this task \(context and sources included\):|Run this task from the approved draft:|The summary below may be truncated; where they disagree, the file wins\.)/;
+const PAYLOAD_WRAPPER_LINE_RE = /^\s*(?:本次任务的完整载荷（含上下文与来源）：|本次任务按这份已确认的草稿执行：|下面是被截断的摘要；两者冲突时以文件为准。|Full payload for this task \(context and sources included\):|Run this task from the approved draft:|The summary below may be truncated; where they disagree, the file wins\.)/;
 const CONTEXT_SUMMARY_HEAD_RE = /^\s*\[(?:上下文摘要|Context Summary)\](?:\r?\n|$)/;
 const CODEX_FILES_MENTIONED_RE = /^\s*Files mentioned by the user:\s*(?:##\s*\S+\s*)*/i;
 const CODEX_FILES_MENTIONED_HEAD_RE = /^\s*##\s*\S+\s*$/;

@@ -670,7 +670,7 @@ export function paginateSummaryList(items = [], { maxVisible = 5, expanded = fal
 }
 
 /** Normalize persisted primary tab order without duplicates. */
-export function normalizeBoardTabOrder(raw = []) {
+function normalizeBoardTabOrder(raw = []) {
   const validPrimary = new Set(PRIMARY_BOARD_TABS);
   const picked = Array.isArray(raw) ? raw.filter((id) => validPrimary.has(id)) : [];
   return [...new Set([...picked, ...PRIMARY_BOARD_TABS])];

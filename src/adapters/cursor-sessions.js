@@ -56,7 +56,7 @@ const cursorHookScriptPath = (homeDir = "") => path.join(cursorHooksDir(homeDir)
 export const cursorHooksJsonPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "hooks.json");
 export const cursorTrackingDbPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "ai-tracking", "ai-code-tracking.db");
 
-export function cursorHooksJsonPaths(homeDir = os.homedir()) {
+function cursorHooksJsonPaths(homeDir = os.homedir()) {
   const paths = [cursorHooksJsonPath(homeDir)];
   for (const dir of [".grokbuild", ".grok-build"]) {
     if (fs.existsSync(path.join(homeDir, dir))) paths.push(path.join(homeDir, dir, "hooks.json"));

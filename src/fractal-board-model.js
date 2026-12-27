@@ -9,7 +9,7 @@ import { taskMention, stripTaskMention } from "./task-mentions.js";
 import { normalizeJobState } from "./session-groups.js";
 import { parseTaskHandoff } from "./context-core/task-handoff.js";
 
-export const REDISPATCHABLE_TASK_KEYWORDS = new Set([
+const REDISPATCHABLE_TASK_KEYWORDS = new Set([
   "ERRORED", "FAILED", "CANCELED", "CANCELLED", "NEEDOK",
   "HITLIMIT", "PAUSED", "SUSPENDED", "WAITING", "WAIT", "TOREVIEW",
 ]);

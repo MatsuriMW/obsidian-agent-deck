@@ -61,13 +61,12 @@ export const LINK_RE = /^\s*[-*+]\s+🔗/;
 export const RESULT_RE = /^\s*[-*+]\s+(?:💬|(?:第\d+轮|Round\s+\d+)[：:])/;
 export const CLOCK_RE = /^\s*[-*+]\s+⏱/;
 export const QUESTION_RE = /^\s*[-*+]\s+❓/;
-export const PLAN_RE = /^\s*[-*+]\s+📋/;
 export const BTW_RE = /^\s*[-*+]\s+💡\s*(?:旁问|Side Q)[：:]/;
 export const CONTEXT_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/;
 export const RECORD_ICON_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/;
 // 本插件写下的记录行（和 ai-records.js 的 AI_RECORD_RE 一致），⏱ 也在其中
 export const RECORD_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
-export const GENERATED_OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[[^\]|\n]*(?:\/(?:归档\/对话|流转\/派发|派发|Answers|Conversations)\/)[^\]|\n]+(?:\|[^\]\n]*)?\]\]/;
+const GENERATED_OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[[^\]|\n]*(?:\/(?:归档\/对话|流转\/派发|派发|Answers|Conversations)\/)[^\]|\n]+(?:\|[^\]\n]*)?\]\]/;
 export function isGeneratedOutputLine(line) {
   return GENERATED_OUTPUT_LINE_RE.test(String(line || ""));
 }
@@ -294,8 +293,8 @@ export function clockLine(indent, segs, who, tok = 0, ellipsis = false) {
 
 function stripCrossDayAliasPrefixes(raw) {
   let s = String(raw || "").trim();
-  for (let i = 0; i < 6; i++) {
-    const next = s
+  for (let i = 0; i < 8; i++) {
+    const next = stripTaskKeyword(s, { allowBullet: true })
       .replace(/^\[#[ABC]\]\s*/i, "")
       .replace(TIME_SPAN_PREFIX_RE, "")
       .replace(/^🤖\s*/u, "")
@@ -308,7 +307,7 @@ function stripCrossDayAliasPrefixes(raw) {
 
 /** Single-source sanitizer for cross-day continuation wikilink aliases (no robot icon, priority tag, time span, or block ID). */
 export function formatCrossDayAlias(rawTitle = "") {
-  const pre = stripCrossDayAliasPrefixes(stripTaskKeyword(stripBlockId(String(rawTitle || "")), { allowBullet: true }));
+  const pre = stripCrossDayAliasPrefixes(stripBlockId(String(rawTitle || "")));
   const cleanAlias = stripCrossDayAliasPrefixes(stripInlineTitleMarkup(pre))
     .replace(/\|/g, "·")
     .replace(/[\r\n[\]]/g, " ")
@@ -580,7 +579,7 @@ export function flipToDone(raw, taskStatuses) {
 // 一行任务是不是已经做完：关键词（DONE / CANCELLED / FAILED）或复选框 [x] 都算。
 export const isDoneLine = (raw, taskStatuses) => DONE_KWS.includes(kwLine(raw, taskStatuses)?.kw || '');
 
-export const PAUSED_KWS = ["PAUSED", "SUSPENDED", "WAITING", "WAIT"];
+const PAUSED_KWS = ["PAUSED", "SUSPENDED", "WAITING", "WAIT"];
 export const isPausedLine = (raw, taskStatuses) => PAUSED_KWS.includes(kwLine(raw, taskStatuses)?.kw || "");
 
 const STATUS_REWRITE_TOKEN_RE = /^(todo4AI|[A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)(\s+)?/;

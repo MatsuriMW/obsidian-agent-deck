@@ -95,7 +95,7 @@ function ingestTraeLine(ctx, line, fc, touched) {
 
 const CUSTOM_INGESTORS = new Map();
 
-export const BUILTIN_AGENT_INGESTORS = {
+const BUILTIN_AGENT_INGESTORS = {
   claude: ingestClaudeLine,
   qoder: ingestClaudeLine,
   qwenwork: ingestClaudeLine,

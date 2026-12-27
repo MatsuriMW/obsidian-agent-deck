@@ -34,7 +34,7 @@ export function setupRibbon(plugin) {
 export function applyUiSettings(plugin) {
   const host = resolveKernelContext(plugin).host;
   resolveKernelContext(plugin).ui.setupRibbon();
-  if (!host.isMobile && host.settings.showMenuBar !== false) resolveKernelContext(plugin).ui.menubar?.start().catch((e) => console.error("[agent-deck] menubar", e));
+  if (!host.isMobile && host.settings.showMenuBar !== false) Promise.resolve(resolveKernelContext(plugin).ui.menubar?.start?.()).catch((e) => console.error("[agent-deck] menubar", e));
   else resolveKernelContext(plugin).ui.menubar?.stop();
   resolveKernelContext(plugin).ui.refreshUI();
 }

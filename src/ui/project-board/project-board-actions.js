@@ -10,8 +10,8 @@ import { canOpenClient } from "../../workflow.js";
 
 const BOARD_CARD_MIME = "application/x-agent-deck-project-task";
 
-export const GRILL_ME_SUFFIX = "请先针对当前任务的关键假设、边界条件和实现细节逐个追问我（grill-me），每次只问 1 个核心问题，等我全部确认澄清后再给出最终执行方案。";
-export const ARTICULATE_SUFFIX = "请基于当前卡片内容帮我做结构化拓展与清晰表达（articulate）：拆解背景动机、可执行子步骤、潜在风险与验收标准，直接整理为清晰的 Markdown 要点。";
+const GRILL_ME_SUFFIX = "请先针对当前任务的关键假设、边界条件和实现细节逐个追问我（grill-me），每次只问 1 个核心问题，等我全部确认澄清后再给出最终执行方案。";
+const ARTICULATE_SUFFIX = "请基于当前卡片内容帮我做结构化拓展与清晰表达（articulate）：拆解背景动机、可执行子步骤、潜在风险与验收标准，直接整理为清晰的 Markdown 要点。";
 
 class CardTextPromptModal extends Modal {
   constructor(app, { title, label, placeholder = "", value = "", onSubmit }) {
@@ -127,7 +127,7 @@ export function renderBoardBulkBar(host, selectedTasks = [], {
 /**
  * Unified right-click context menu for every workbench card.
  */
-export function openBoardCardContextMenu(event, card, board) {
+function openBoardCardContextMenu(event, card, board) {
   const task = card?._task;
   if (!task || !board) return;
   event?.preventDefault?.();

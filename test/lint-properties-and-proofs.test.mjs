@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as arch from "../scripts/lint-arch.mjs";
 import * as design from "../scripts/lint-design.mjs";
@@ -657,11 +658,40 @@ test("lookbehind-free regex replacements preserve edge-case behavior", async () 
     extractWikilinkRefs(["[[a]] ![[b]] !![[c]]"], { embeds: true }).map((r) => r.target),
     ["a", "b", "c"],
   );
-
   assert.equal(stripSessionPathTokens("fooC:/tmp/bar"), "fooC:/tmp/bar");
   assert.equal(stripSessionPathTokens("foo C:/tmp/bar").trim(), "foo");
   assert.equal(stripSessionPathTokens("@C:\\foo ok").trim(), "ok");
   assert.equal(rawTerms("A股B站").has("a股"), true);
   assert.equal(rawTerms("A股B站").has("b站"), true);
   assert.equal(rawTerms("fooA股").has("a股"), false);
+});
+
+test("Shift-Left: checkTestHygiene catches unclosed SQLite handles and checkSpecAndVersionSync catches broken links across docs", () => {
+  const checkSql = (code) => arch.checkTestHygiene({ "sql.test.mjs": code });
+  const leakErrs = checkSql('test("leak", () => { const db = openLocalStateDb("/tmp/a.sqlite"); assert.ok(db); });');
+  assert.equal(leakErrs.length, 1);
+  assert.ok(leakErrs[0].includes(":L1 "), leakErrs[0]);
+  assert.equal(checkSql('test("discard", () => { initLocalStateDb(plugin, {}); });').length, 1);
+  assert.equal(checkSql('test("raw", () => { const db = new DatabaseSync("/tmp/a.sqlite"); db.exec("SELECT 1"); });').length, 1);
+  assert.deepEqual(checkSql('test("ok", () => { const db = openLocalStateDb("/tmp/a.sqlite"); try { assert.ok(db); } finally { db?.close?.(); } });'), []);
+  assert.deepEqual(checkSql('test("ok2", () => { const db = new DatabaseSync("/tmp/a.sqlite"); db.close(); });'), []);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-doc-sync-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "docs", "specs"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "src"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "src", "real.js"), "");
+    fs.writeFileSync(path.join(tmp, "AGENTS.md"), "`src/ghost.js`\n[broken](docs/missing.md)\n");
+    fs.writeFileSync(path.join(tmp, "docs", "README.md"), "[ok](specs/architecture-and-boundaries.md)\n");
+    fs.writeFileSync(path.join(tmp, "docs", "task-workflow.zh-CN.md"), "```md\n[ignored](nope.md)\n```\n");
+    fs.writeFileSync(path.join(tmp, "docs", "specs", "architecture-and-boundaries.md"), "`src/real.js`\n");
+    fs.writeFileSync(path.join(tmp, "docs", "specs", "data-and-markdown-contracts.md"), "");
+    const errs = arch.checkSpecAndVersionSync(tmp, ["real.js"], {});
+    assert.ok(errs.some((e) => e.includes("AGENTS.md") && e.includes("src/ghost.js")), errs.join("; "));
+    assert.ok(errs.some((e) => e.includes("AGENTS.md:2") && e.includes("docs/missing.md")), errs.join("; "));
+    assert.equal(errs.some((e) => e.includes("nope.md")), false, "fenced code links must be ignored");
+    assert.equal(errs.some((e) => e.includes("docs/README.md")), false, "valid relative link must pass");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

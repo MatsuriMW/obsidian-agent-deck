@@ -325,7 +325,6 @@ export const BUILTIN_AGENT_IDS = Object.freeze([...AGENT_ORDER]);
 export const BUILTIN_AGENT_SET = new Set(BUILTIN_AGENT_IDS);
 export const CUSTOM_AGENT_ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 
-export const AGENT_SHORT = (id) => (AGENTS[id] ? AGENTS[id].short : id || "Agent");
 export const agentShortLabel = (id) => t(AGENTS[id]?.short || id || "Agent");
 export const agentBlockPrefix = (id) => (AGENTS[id]?.blockPrefix || id || "ad");
 

@@ -111,7 +111,7 @@ export async function hasSqliteMagicHeaderAsync(dbPath) {
   } catch {
     return false;
   } finally {
-    await fh?.close().catch(() => {});
+    await Promise.resolve(fh?.close()).catch(() => {});
   }
 }
 

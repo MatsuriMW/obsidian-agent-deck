@@ -1,6 +1,6 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
-> 基线：**v1.27.3**（2026-12-21）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+> 基线：**v1.28.0**（2026-12-27）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/ui/workbench/`、`src/reply-*.js`、`src/ui/reply-inbox/`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（前稳后动）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理。
@@ -118,9 +118,9 @@ flowchart TB
 
 ## 写回契约
 
-- **预约派发**在领取时记录当次开启时间。读取日记后和准备完派发载荷后，都要核对开关、原任务和笔记可用性。关闭使未启动的旧预约失效，原任务仍可写时标为 `PAUSED`，允许手动派发。重开不补跑，已运行的任务继续。回归见 `test/scheduled-delegation.test.mjs`。
+- **预约派发**在领取时记录当次开启时间。读取日记后和准备完派发载荷后，都要核对开关、原任务和笔记可用性。关闭使未启动的旧预约失效，原任务仍可写时标为 `PAUSED`，允许手动派发。重开不补跑，已运行的任务继续。回归见 `test/staged-queue.test.mjs`。
 - **共享任务**同步跳过代码围栏，围栏外同一会话仍正常写回。归档按正文会话链接、同块有效记录和同笔记同块的 `taskBindings` 核对关联会话，其他笔记的同号块不参与。核验期间，只用已核验会话更新状态和合并计时，已归档会话仍贡献已核验时段，全部待核验则保留原值。关闭笔记在待核验时记录该状态，元数据恢复后即使与原值相同也要重新同步。任一关联会话待核验时暂缓自动归档。空闲超时也要检查关联会话。模型返回后再次核验，待核验时不复用旧的合并时段。核验完成后重新汇总，反复同步只保留一条计时。回归见 `test/reactivated-archived-sessions.test.mjs`。
-- **普通派发回写**以原文件和块号定位唯一正文任务，允许移动或改标题。已有块号失效、重复或只在围栏和注释里出现时，保留结果待重绑，不改状态、不插链接、不建镜像。仅从未有块号的旧任务可按原行逐字唯一匹配。绑定成功才登记，重复回调不重复插入。结果、提问和撤回只处理原任务。回归见 `test/background-output.test.mjs`。
+- **普通派发回写**以原文件和块号定位唯一正文任务，允许移动或改标题。已有块号失效、重复或只在围栏和注释里出现时，保留结果待重绑，不改状态、不插链接、不建镜像。仅从未有块号的旧任务可按原行逐字唯一匹配。绑定成功才登记，重复回调不重复插入。结果、提问和撤回只处理原任务。回归见 `test/delegation-workflow.test.mjs`。
 - **回复信箱**提交时在当前笔记中核实原问题、所属任务和来源会话。读写失败、问题已删除或已回答均不外发。只有本次写入成功才清理对应待答项并按用户意图续聊，发送前再次核对回答和会话。发送失败保留笔记中的回答，可主动发送已写回答。回归见 `test/reply-inbox.test.mjs`、`test/next-round-fixes.test.mjs`。
 - **日记归档**合并时只清理新归档的 AI 块，保留已有手写内容、示例块号、空行和换行格式。目标写入后源文变化则保留源文，重试不重复追加。仅更新源日记中块号一致的记录，记录无块号时按关联会话核对。标题相同或跨文件复用块号均不足以关闭其他任务。回归见 `test/journal-archive.test.mjs`、`test/reactivated-archived-sessions.test.mjs`。
 

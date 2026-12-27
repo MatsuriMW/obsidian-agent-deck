@@ -226,7 +226,7 @@ async function sqliteDbFingerprint(dbPath) {
     const { bytesRead } = await fh.read(buf, 0, 4, 24);
     if (bytesRead === 4) changeCounter = buf.toString("hex");
   } catch { /* ignore */ } finally {
-    await fh?.close().catch(() => {});
+    await Promise.resolve(fh?.close()).catch(() => {});
   }
   let walPart = "";
   const walPath = `${dbPath}-wal`;
@@ -247,7 +247,7 @@ async function sqliteDbFingerprint(dbPath) {
           sample = head.toString("hex");
         }
       } catch { /* ignore */ } finally {
-        await wfh?.close().catch(() => {});
+        await Promise.resolve(wfh?.close()).catch(() => {});
       }
       walPart = `|w:${wst.mtimeMs}:${wst.size}:${sample}`;
     } else {

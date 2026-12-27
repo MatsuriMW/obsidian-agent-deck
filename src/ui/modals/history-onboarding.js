@@ -26,7 +26,7 @@ export function describeHistoryEstimate(est) {
   return parts.join(" · ");
 }
 
-export function historyProgressText(progress) {
+function historyProgressText(progress) {
   if (progress?.phase === "files" && progress.total) return t("{done} / {total} 个日志", { done: progress.done + 1, total: progress.total });
   return t("正在读取数据库…");
 }
@@ -36,7 +36,7 @@ async function waitForIdleScan(tracking) {
 }
 
 /** Re-read one agent under its current scope: its parse cache is dropped first. */
-export async function backfillAgentHistory(plugin, agent, { onProgress } = {}) {
+async function backfillAgentHistory(plugin, agent, { onProgress } = {}) {
   const ctx = resolveKernelContext(plugin);
   await waitForIdleScan(ctx.tracking);
   if (ctx.host._unloaded) return null;
@@ -152,7 +152,7 @@ export async function maybePromptHistoryScopes(plugin, { ModalClass = HistorySco
   }
 }
 
-export class HistoryScopeModal extends Modal {
+class HistoryScopeModal extends Modal {
   constructor(app, plugin, estimates) {
     super(app);
     this.plugin = plugin;
