@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.28.1
+
+- **修复英文环境模块级冻结文案与上下文流中文泄漏（#78，Fixes #71）**。
+  - 移除 `src/constants.js` 全部 40 处模块加载期 `t(...)` 调用（避免在 `setHostLanguageDetector`/`setLanguage` 执行前冻结为中文），改由 `allModels()` 在运行时懒翻译；在 `scripts/lint-arch.mjs` 新增永久 Shift-Left 门禁 `checkNoModuleLevelI18n()` 与正反回归用例。
+  - 补齐 `MEMORY_KINDS`/`MEMORY_LABELS` 缺失词条及英文/繁体译文；收口委派、背景输出剥离、结论总结、规划、项目工作台与分形看板中的硬编码中文，保留 `confirmFirstPrompt = ""` 显式清空语义，并将 `AGENT_DECK_LANG` 同步透传至 CLI 与 `AcpRunner` 子进程。
+  - 新增纯 Node 语言解析模块 `src/context-core/lang.js` 与 `src/context-core/mcp-catalog.js`，本机 `state.sqlite` `local_config` 写入派生镜像键 `resolvedUiLanguage`（不污染同步 `data.json` 与 `LOCAL_CONFIG_KEYS`），将 `MEMORY_QUERY_ASSET_VERSION` 升至 `32`、`MEMORY_MCP_ASSET_VERSION` / `MCP_SERVER_VERSION` 升至 `31`。
+- **模块拆分与打包告警清零（#77）**。
+  - 拆分 4 个接近行数上限的模块：`src/host/host-guards.js`（由 `host-bridge.js` 提取并全量 re-export）、`src/ui/sidebar/view-shell.js`（由 `view.js` 提取）、`src/ui/project-board/project-board-layout.js`（由 `project-task-board.js` 提取为纯叶子模块，保持导入 DAG 深度 `<= 18`），并收口 `src/client-bridge.js` 重复上下文解析。
+  - 修复 `src/host/session-paths.js:390` `win32` 短路表达式，消除 esbuild `suspicious-logical-operator` 告警。
+- **Shift-Left 门禁固化、死导出清理与 CRDT 加固（#76）**。
+  - 修复 `mergeUsageDayRecords` 并半格结合律（`subtractSegs`、严格全序 `(isLocal, sessionTieKey)`、按 Agent 聚合残差），在 `initLocalStateDb()` 补齐 `!isTempPath(host.vaultPath)` 守卫，修复 16 处可选链 `.then/.catch` 包装与 `formatCrossDayAlias` 幂等性。
+  - 新增 ESLint 可选链 `.then/.catch/.finally` 禁用、SQLite 句柄泄露检查、全文档幽灵路径/断链检查、`tsconfig.json` 新增 6 个 `checkJs` 模块与 `fast-check` CRDT 属性证明；清理 5 份已落地路线图、83 个内部冗余导出与 12 个死函数（`knip` 棘轮 `210` → `125`），刷新全量 v1.28.0 规范并升级 `verify-loop.mjs`。
+
 ## 1.28.0
 
 - **多设备与 Obsidian Sync 隔离支持（#74）**。
