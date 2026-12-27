@@ -53,8 +53,8 @@
 | --- | --- | --- | --- |
 | `main.js` | `src/main.js` | `<= 4.2 MiB` | CJS 插件包，内嵌压缩的两份独立记忆脚本，启用时原子安装到插件目录 |
 | `styles.css` | `src/styles/index.css` | `<= 512 KiB` | Chrome 108 目标；严格遵循 `base → views → motion` 级联 |
-| `scripts/memory-query.mjs` | `src/context-core/cli.js` | `ASSET_VERSION = 31` | ESM CLI：`context-brief`、`memory-inspect`、`task-checkpoint`、`mcp-stats`、`memory`/`share-*`/`handoff-*`/`vault-*`/`mcp-*` 与 Hook |
-| `scripts/memory-mcp.mjs` | `src/context-core/lang.js`, `src/context-core/mcp-catalog.js`, `src/context-core/mcp.js` | `ASSET_VERSION = 30` | ESM stdio MCP v2（8/6 工具，`memory-only` 4/3，Annotations、`instructions`、CAS 与脱敏遥测） |
+| `scripts/memory-query.mjs` | `src/context-core/cli.js` | `ASSET_VERSION = 32` | ESM CLI：`context-brief`、`memory-inspect`、`task-checkpoint`、`mcp-stats`、`memory`/`share-*`/`handoff-*`/`vault-*`/`mcp-*` 与 Hook |
+| `scripts/memory-mcp.mjs` | `src/context-core/lang.js`, `src/context-core/mcp-catalog.js`, `src/context-core/mcp.js` | `ASSET_VERSION = 31` | ESM stdio MCP v2（8/6 工具，`memory-only` 4/3，Annotations、`instructions`、CAS 与脱敏遥测） |
 
 ## 2. 分层依赖规则（严格 DAG，0 循环依赖）
 
