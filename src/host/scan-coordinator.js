@@ -487,6 +487,7 @@ export async function rescanAndLog(plugin) {
     const changes = n ? t("整理进日记 {n} 处", { n }) : updated ? t("已更新日记里的会话记录") : t("没有新的会话内容需要整理");
     const status = error ? [n || updated ? changes : "", t("日记整理遇到问题：{error}", { error })].filter(Boolean).join("\n") : changes;
     resolveKernelContext(plugin).host.notice(summary + "\n" + status, 8000);
+    return { updated: Boolean(updated), changes: n, error: error || "" };
   } catch (e) {
     console.error("[agent-deck] rescan", e);
     resolveKernelContext(plugin).host.notice(t("日记整理遇到问题：{error}", { error: e?.message || e }), 8000);

@@ -656,9 +656,14 @@ test("Fresh install opens compact Starter Guide while upgrade opens What's New s
   plugin.settings.welcomeShowcaseVersion = "";
   const starterFile = M.starterPath("zh", plugin.settings);
   assert.equal(await plugin.maybeOpenWelcomeShowcase(), true);
-  assert.ok(env.files.has(starterFile), "fresh install creates starter guide");
-  assert.equal(plugin.settings.aiRecordViews[M.STARTER_RECORD_KEY], "table");
+  assert.equal(env.files.has(starterFile), false, "fresh install does not hijack tab by auto-creating starter guide");
+  assert.equal(plugin.settings.ui?.deferJournalSetupPrompt, true, "fresh install defers journal setup prompt");
+  assert.equal(plugin.settings.ui?.onboarding?.version, 1, "fresh install activates adaptive sidebar onboarding state");
   assert.equal(plugin.settings.welcomeShowcaseVersion, "1.27.6");
+  // Explicit command still creates and opens Starter Guide
+  assert.equal(await plugin.openStarterGuide({ force: true }), starterFile);
+  assert.ok(env.files.has(starterFile), "explicit openStarterGuide still creates starter guide");
+  assert.equal(plugin.settings.aiRecordViews[M.STARTER_RECORD_KEY], "table");
   // Existing user upgrading from an older version bumps seen version silently without hijacking tab
   plugin.settings.welcomeShowcaseVersion = "1.26.0";
   const showcaseFile = M.showcasePath("zh", plugin.settings);

@@ -13,6 +13,7 @@ import { updateNote } from "./note-updates.js";
 import { setTaskLineStatus } from "./ui/keyword/task-status.js";
 import { appendCaptureToJournal, extractStagedTasks, setAmbientSession, stagedQueueSignature } from "./staged-queue.js";
 import { BatchStagedModal, QuickCaptureModal } from "./ui/sidebar/staged-queue-ui.js";
+import { recordOnboardingAction } from "./core/onboarding-model.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -219,6 +220,15 @@ export async function captureToTodayJournal(plugin, content, { asTodo4Ai = false
     if (!file) return false;
   }
   await updateNote(plugin, today, (text) => appendCaptureToJournal(text, { content, asTodo4Ai }));
+  const hostSettings = resolveKernelContext(plugin).host?.settings;
+  if (hostSettings?.ui?.onboarding && !hostSettings.ui.onboarding.dismissed) {
+    const ob = recordOnboardingAction(hostSettings.ui.onboarding, asTodo4Ai ? "staged_task" : "captured_task");
+    if (ob.changed && ob.next) {
+      hostSettings.ui.onboarding = ob.next;
+      resolveKernelContext(plugin).host.saveSettings?.()?.catch?.(() => {});
+      resolveKernelContext(plugin).ui?.refreshUI?.();
+    }
+  }
   if (asTodo4Ai) {
     await refreshStagedQueue(plugin, { force: true });
     resolveKernelContext(plugin).host.notice(t("已加入待派发队列"), 3500);

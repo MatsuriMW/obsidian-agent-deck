@@ -21,6 +21,7 @@ import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from ".
 import { REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, starterPath, applyShowcaseDefaults, applyStarterDefaults, buildShowcaseMarkdown, buildStarterGuideMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
 import { activeJob } from "./workflow.js";
+import { createFreshOnboardingState } from "./core/onboarding-model.js";
 import { isActiveNowSession } from "./project-workbench.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -75,7 +76,18 @@ export async function maybeOpenWelcomeShowcase(plugin) {
   if (host._unloaded || plugin.settings.dataMigration) return false;
   const currentVersion = host.manifest?.version || SHOWCASE_VERSION;
   const prevSeen = String(host.settings?.welcomeShowcaseVersion || "").trim();
-  if (!prevSeen) return Boolean(await ui.openStarterGuide({ force: true }));
+  if (!prevSeen) {
+    host.settings.welcomeShowcaseVersion = currentVersion;
+    const settingsUi = (host.settings.ui ||= {});
+    if (!Object.hasOwn(settingsUi, "deferJournalSetupPrompt")) settingsUi.deferJournalSetupPrompt = true;
+    if (!host.isMobile && !isDesktopHost(host.app) && !settingsUi.onboarding) {
+      settingsUi.onboarding = createFreshOnboardingState();
+    }
+    await host.saveSettings?.();
+    try { ui.openPanelOnce?.(); } catch { /* ignore */ }
+    ui.refreshUI?.();
+    return true;
+  }
   if (!shouldOpenShowcaseForVersion(currentVersion, prevSeen)) return false;
   host.settings.welcomeShowcaseVersion = currentVersion;
   await host.saveSettings?.();

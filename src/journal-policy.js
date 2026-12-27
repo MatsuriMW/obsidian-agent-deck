@@ -111,6 +111,27 @@ export function detectObsidianDailyTemplate(app) {
   return tplPath;
 }
 
+export function templateContainsTemplaterSyntax(markdown) {
+  const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+  const fences = fencedLines(lines);
+  for (let i = 0; i < lines.length; i++) {
+    if (fences.has(i)) continue;
+    if (/<%[-_*]?/.test(lines[i])) return true;
+  }
+  return false;
+}
+
+export function canAutoAdoptObsidianTemplate(app, rawTemplateText = "") {
+  if (!app) return false;
+  const tplPath = detectObsidianDailyTemplate(app);
+  if (!tplPath) return false;
+  const plugins = app.plugins?.plugins || {};
+  const enabled = app.plugins?.enabledPlugins;
+  const hasActive = (id) => Boolean(plugins[id] || (typeof enabled?.has === "function" ? enabled.has(id) : false));
+  if (hasActive("templater-obsidian") || hasActive("nautilus-spiral")) return false;
+  return !templateContainsTemplaterSyntax(rawTemplateText);
+}
+
 export function shouldAskBeforeCreatingJournal(app) {
   if (!app) return false;
   if (detectObsidianDailyTemplate(app)) return true;
