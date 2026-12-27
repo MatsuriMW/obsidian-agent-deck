@@ -155,6 +155,17 @@
       "evalCoverage": false,
       "formalModel": null,
       "hostRuntimeVerify": "manual macOS Obsidian live reload + Windows CI"
+    },
+    {
+      "id": "adaptive-onboarding",
+      "title": "行为驱动自适应侧栏引导与纯 Obsidian 模板自动采用",
+      "owners": ["src/core/onboarding-model.js", "src/ui/sidebar/onboarding-card.js", "src/ui-lifecycle.js", "src/journal-policy.js"],
+      "cliEntry": null,
+      "invariants": ["零 Tab 劫持与零自动写库", "按有历史/可直接试/纯网页三轨自适应并保护老用户升级", "非 Templater 纯 Obsidian 模板自动采用，Templater 模板显式提示"],
+      "testSuites": ["test/onboarding-flow.test.mjs", "test/showcase-flows.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "manual macOS Obsidian live reload + Windows CI"
     }
   ]
 }

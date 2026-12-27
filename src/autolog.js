@@ -17,6 +17,7 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 import * as J from "./journal.js";
 import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
+import { recordOnboardingAction } from "./core/onboarding-model.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
 import {
   canWriteSession,
@@ -684,6 +685,14 @@ export class AutoLog {
         );
       } else {
         await this.p.saveSettings?.();
+      }
+      if (report.changes?.length && this.cfg.ui?.onboarding && !this.cfg.ui.onboarding.dismissed) {
+        const ob = recordOnboardingAction(this.cfg.ui.onboarding, "logged_journal");
+        if (ob.changed && ob.next) {
+          this.cfg.ui.onboarding = ob.next;
+          this.p.saveSettings?.()?.catch?.(() => {});
+          this.p.refreshUI?.();
+        }
       }
       if (report.seededAutoTitle) {
         this.p.refreshUI?.();

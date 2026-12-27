@@ -2,7 +2,9 @@
 
 import { dayKeyToday, journalPath } from "../../constants.js";
 import { getAvailableUpdate } from "../../core/update-check.js";
-import { hostManagesPluginUpdates } from "../../host/host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost } from "../../host/host-bridge.js";
+import { classifyOnboardingTrack } from "../../core/onboarding-model.js";
+import { recordOnboardingMilestone } from "./onboarding-card.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { ALL_PROJECTS_ID } from "../../project-attention-model.js";
@@ -107,9 +109,19 @@ export function ensureSidebarShell(view, root) {
 export function syncUpdateBanner(view, shell) {
   const p = view.plugin;
   const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
-  const isMobile = resolveKernelContext(p).host.isMobile;
+  const ctx = resolveKernelContext(p);
+  const isMobile = ctx.host.isMobile;
   const mobileFlag = isMobile ? 1 : 0;
-  const seedDays = p.settings?.ui?.historySeedBanner?.days || 0;
+  const detectedIds = Object.entries(ctx.tracking.detectedHarnesses?.()?.detected || {}).filter(([, ok]) => ok).map(([id]) => id);
+  const obTrack = classifyOnboardingTrack({
+    state: p.settings?.ui?.onboarding,
+    detectedAgents: detectedIds,
+    recentCount: (p.recentSessions?.({ days: view.recentDays?.() || 7, limit: 10 }) || []).length,
+    liveCount: (p.liveSessions?.({ hours: 6 }) || []).length,
+    isMobile,
+    isDesktopHost: isDesktopHost(p.app),
+  });
+  const seedDays = obTrack === "with-history" ? 0 : (p.settings?.ui?.historySeedBanner?.days || 0);
   const key = `${mobileFlag}|${seedDays}|${availableUpdate ? `${availableUpdate.latestVersion}|${availableUpdate.url}` : ""}`;
   if (shell.updateKey === key) return;
   shell.updateKey = key;
@@ -159,7 +171,10 @@ export function ensureDashSlots(view, shell) {
   organize.createSpan({ text: t("整理日志") });
   organize.onclick = async () => {
     organize.disabled = true;
-    try { await p.organizeJournal(); } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
+    try {
+      await p.organizeJournal();
+      recordOnboardingMilestone(p, "organize_journal");
+    } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
   };
   const todayBtn = journalBar.createEl("button", {
     cls: "ad-btn ad-btn--xs ad-journal-bar__tidy",
@@ -190,6 +205,7 @@ export function ensureDashSlots(view, shell) {
   more.onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
 
   const hero = body.createDiv({ cls: "ad-hero" });
+  const nudgeSlot = body.createDiv({ cls: "ad-slot ad-slot--nudge" });
   const quickCap = body.createEl("button", {
     cls: "ad-quickcap",
     attr: { type: "button", title: t("快速记录到今日日记，或添加待派发任务") },
@@ -250,6 +266,7 @@ export function ensureDashSlots(view, shell) {
 
   shell.dashSlots = {
     hero,
+    nudgeSlot,
     quickCapTag,
     nowHead,
     nowRangeItems,

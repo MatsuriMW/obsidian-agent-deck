@@ -53,6 +53,7 @@ export const nodeTestBatches = [
   [
     "e2e-refactor-flows.test.mjs",
     "next-round-fixes.test.mjs",
+    "onboarding-flow.test.mjs",
     "perf-resource-convergence.test.mjs",
     "project-attention-model.test.mjs",
     "project-feedback-e2e.test.mjs",

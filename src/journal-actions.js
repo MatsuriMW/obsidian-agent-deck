@@ -3,7 +3,15 @@ import { resolveDataPaths } from "./data-paths.js";
 import { archiveCompletedTo, archiveDate } from "./journal-archive.js";
 import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize-journal.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
-import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
+import {
+  DEFAULT_JOURNAL_POLICY,
+  canAutoAdoptObsidianTemplate,
+  detectObsidianDailyTemplate,
+  hasAiPlaceholder,
+  normalizeJournalPolicy,
+  resolveVaultTemplateFile,
+  shouldAskBeforeCreatingJournal,
+} from "./journal-policy.js";
 import { openSharedJournalSetupModal } from "./ui/modals/journal-setup-modal.js";
 import { activeJob } from "./workflow.js";
 import { dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
@@ -650,6 +658,34 @@ export async function promptJournalPolicyIfNeeded(plugin, { day = "", targetPath
       (m, ms) => ctx.host.notice(m, ms),
     );
     return { saved: true, policy: next, autoConfigured: true };
+  }
+  // Auto-adopt plain non-Templater Obsidian daily templates instead of ambushing users.
+  if (!policy.configured && caller !== "settings" && canAutoAdoptObsidianTemplate(ctx.host.app)) {
+    const tplPath = detectObsidianDailyTemplate(ctx.host.app);
+    const tplFile = tplPath ? resolveVaultTemplateFile(ctx.host.app, tplPath) : null;
+    if (tplFile) {
+      let raw = "";
+      try { raw = await ctx.host.app.vault.read(tplFile); } catch { raw = ""; }
+      if (canAutoAdoptObsidianTemplate(ctx.host.app, raw)) {
+        const next = await ctx.journal.updateJournalPolicy({
+          ...policy,
+          mode: "auto",
+          templateSource: "obsidian",
+          aiPlacement: hasAiPlaceholder(raw) ? "placeholder" : (policy.aiPlacement || "bottom"),
+          configured: true,
+        });
+        showInteractiveNotice(
+          t("已沿用你的 Obsidian 日记模板（{path}）", { path: tplPath }),
+          [{
+            label: t("修改规则"),
+            onClick: () => openSharedJournalSetupModal(plugin, { day: dayStr, targetPath: pathStr, caller: "notice", manualTrigger: true }),
+          }],
+          8000,
+          (m, ms) => ctx.host.notice(m, ms),
+        );
+        return { saved: true, policy: next, autoConfigured: true, adoptedTemplate: tplPath };
+      }
+    }
   }
   return openSharedJournalSetupModal(plugin, {
     day: dayStr,

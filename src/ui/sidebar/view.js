@@ -27,7 +27,10 @@ import {
 export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
-import { renderAmbientSection, renderCollapsedAgentsRow, renderRecentToolbar, renderSidebarOnboardingCard, renderStagedStrip } from "./staged-queue-ui.js";
+import { renderAmbientSection, renderCollapsedAgentsRow, renderRecentToolbar, renderStagedStrip } from "./staged-queue-ui.js";
+import { isActiveEditorInSourceMode, renderProgressiveNudge, renderResumeCue, renderSidebarOnboardingCard } from "./onboarding-card.js";
+import { classifyOnboardingTrack, computeProgressiveNudges, pickResumeHighlight, shouldShowLegacyEmptyOnboarding } from "../../core/onboarding-model.js";
+import { isDesktopHost } from "../../host/host-bridge.js";
 import { treePlan, treeOrder } from "../../core/session-tree.js";
 import { matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
@@ -277,19 +280,52 @@ export class AgentDeckView extends ItemView {
       const waiting = live.filter((x) => isWaitingSession(x, now));
 
       const isCompletelyEmpty = !today?.wall && !recent.length && !allLive.length;
-      const detectedAny = isCompletelyEmpty
-        ? Object.values(effCtx.tracking.detectedHarnesses?.()?.detected || {}).some(Boolean)
-        : false;
+      const detectedMap = effCtx.tracking.detectedHarnesses?.()?.detected || {};
+      const detectedAgents = Object.entries(detectedMap).filter(([, ok]) => ok).map(([id]) => id);
+      const detectedAny = detectedAgents.length > 0;
+      const obState = p.settings?.ui?.onboarding || null;
+      const obTrack = classifyOnboardingTrack({
+        state: obState,
+        detectedAgents,
+        recentCount: recent.length,
+        liveCount: allLive.length,
+        todayWall: today?.wall || 0,
+        isMobile: Boolean(effCtx.host.isMobile),
+        isDesktopHost: isDesktopHost(effCtx.host.app),
+        now,
+      });
+      const showLegacyEmpty = shouldShowLegacyEmptyOnboarding({
+        isCompletelyEmpty,
+        isMobile: Boolean(effCtx.host.isMobile),
+        isDesktopHost: isDesktopHost(effCtx.host.app),
+        onboardingTrack: obTrack,
+      });
+      const isSourceMode = obTrack !== "hidden" ? isActiveEditorInSourceMode(effCtx.host.app) : false;
+      const resumeHighlight = (!today?.wall && obTrack === "hidden" && !showLegacyEmpty)
+        ? pickResumeHighlight({ todayWall: today?.wall || 0, recentSessions: recent, now })
+        : null;
       const vsWeek = this.vsWeek(today);
-      const heroSig = isCompletelyEmpty
-        ? `onboard|${todayKey}|${detectedAny ? 1 : 0}`
-        : (today
-          ? `${todayKey}|${today.wall}|${today.out}|${today.calls}|${today.sessions}|${today.prompts}|${vsWeek}|${Math.floor(now / 60000)}|${Object.entries(today.proj || {}).map(([k, v]) => `${k}:${v.min}`).join(",")}|${Object.entries(today.by || {}).map(([k, v]) => `${k}:${v.wall}:${v.segs?.length || 0}`).join(",")}`
-          : `empty|${todayKey}`);
+      const heroSig = obTrack !== "hidden"
+        ? `ob|${obTrack}|${obState?.dismissed ? 1 : 0}|${obState?.firstOutcomeAt || 0}|${obState?.secondActionAt || 0}|${obState?.handoffCopied ? 1 : 0}|${detectedAgents.join(",")}|${recent.length}|${today?.wall || 0}|${isSourceMode ? 1 : 0}|${p.settings?.ui?.historySeedBanner?.days || 0}|${p.settings?.showMenuBar === false ? 0 : 1}`
+        : showLegacyEmpty
+          ? `onboard|${todayKey}|${detectedAny ? 1 : 0}`
+          : (today
+            ? `${todayKey}|${today.wall}|${today.out}|${today.calls}|${today.sessions}|${today.prompts}|${vsWeek}|${resumeHighlight?.sid || ""}|${Math.floor(now / 60000)}|${Object.entries(today.proj || {}).map(([k, v]) => `${k}:${v.min}`).join(",")}|${Object.entries(today.by || {}).map(([k, v]) => `${k}:${v.wall}:${v.segs?.length || 0}`).join(",")}`
+            : `empty|${todayKey}|${resumeHighlight?.sid || ""}`);
       if (slots.hero._adSig !== heroSig) {
         slots.hero._adSig = heroSig;
         slots.hero.empty();
-        if (isCompletelyEmpty) {
+        if (obTrack !== "hidden") {
+          renderSidebarOnboardingCard(slots.hero, p, {
+            track: obTrack,
+            state: obState,
+            detectedAgents,
+            recent,
+            today,
+            isSourceMode,
+            onRefresh: () => this.render(),
+          });
+        } else if (showLegacyEmpty) {
           renderSidebarOnboardingCard(slots.hero, p);
         } else {
           const nums = slots.hero.createDiv({ cls: "ad-hero__nums" });
@@ -299,9 +335,37 @@ export class AgentDeckView extends ItemView {
           if (today && today.wall) {
             this.dayTimeline(slots.hero, today);
             this.topProjects(slots.hero, today);
+          } else if (resumeHighlight) {
+            renderResumeCue(slots.hero, p, resumeHighlight);
           } else {
             slots.hero.createDiv({ cls: "ad-hero__hint", text: t("今天还没有会话") });
           }
+        }
+      }
+
+      if (slots.nudgeSlot) {
+        const projCounts = {};
+        for (const s of recent) {
+          const proj = String(s?.project || "").trim();
+          if (proj) projCounts[proj] = (projCounts[proj] || 0) + 1;
+        }
+        let activeDaysCount = 0;
+        for (let i = 0; i < 14; i++) {
+          const d = p.store?.get?.(dayKey(now - i * 864e5, effCfg));
+          if (d?.wall > 0) activeDaysCount += 1;
+        }
+        const dismissedNudges = obState?.dismissedNudges || p.settings?.ui?.dismissedNudges || [];
+        const nudge = computeProgressiveNudges({
+          onboardingActive: obTrack !== "hidden" || showLegacyEmpty,
+          projectSessionCounts: projCounts,
+          activeDaysCount,
+          dismissedNudges,
+        });
+        const nudgeSig = nudge ? `${nudge.id}|${nudge.project || ""}|${nudge.count || 0}|${nudge.days || 0}` : "";
+        if (slots.nudgeSlot._adSig !== nudgeSig) {
+          slots.nudgeSlot._adSig = nudgeSig;
+          slots.nudgeSlot.empty();
+          if (nudge) renderProgressiveNudge(slots.nudgeSlot, p, nudge, () => this.render());
         }
       }
 

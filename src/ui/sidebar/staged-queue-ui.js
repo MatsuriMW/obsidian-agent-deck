@@ -1,10 +1,11 @@
 // Staged queue ("待派发任务") strip, ambient group, and batch dispatch modal.
 
 import { Modal } from "obsidian";
-import { AGENTS, AGENT_ORDER, agentShortLabel, truncate } from "../../constants.js";
+import { AGENTS, AGENT_ORDER, agentShortLabel, dayKeyToday, journalPath, truncate } from "../../constants.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
+import { openSharedJournalSetupModal } from "../modals/journal-setup-modal.js";
 
 export function renderSegControl(parent, wrapCls, btnCls, items, activeId, onPick) {
   const wrap = parent.createDiv({ cls: `ad-seg ad-seg--sm${wrapCls ? ` ${wrapCls}` : ""}` });
@@ -259,11 +260,12 @@ export class BatchStagedModal extends Modal {
 }
 
 export class QuickCaptureModal extends Modal {
-  constructor(app, plugin, onSubmit = null, { initialText = "" } = {}) {
+  constructor(app, plugin, onSubmit = null, { initialText = "", placeholder = "" } = {}) {
     super(app);
     this.plugin = plugin;
     this.onSubmit = onSubmit;
     this.initialText = initialText;
+    this.placeholder = placeholder;
     this.submitting = false;
   }
 
@@ -280,9 +282,33 @@ export class QuickCaptureModal extends Modal {
 
     const input = contentEl.createEl("textarea", {
       cls: "ad-textarea ad-capture__input",
-      attr: { rows: "3", placeholder: t("输入想法或任务；换行自动存为缩进子项，可写 @agent…") },
+      attr: {
+        rows: "3",
+        placeholder: this.placeholder || t("输入想法或任务；换行自动存为缩进子项，可写 @agent…"),
+      },
     });
     if (this.initialText) input.value = this.initialText;
+
+    const ctx = resolveKernelContext(this.plugin);
+    let targetPath = "";
+    try { targetPath = journalPath(ctx.host.app, ctx.host.settings, dayKeyToday(ctx.host.settings)); } catch { targetPath = ""; }
+    if (targetPath) {
+      const targetRow = contentEl.createDiv({ cls: "ad-capture__target" });
+      targetRow.createSpan({ text: t("写入目标：{path}", { path: targetPath }) });
+      const ruleBtn = targetRow.createEl("button", {
+        cls: "ad-onboard-card__link",
+        text: t("修改规则"),
+        attr: { type: "button" },
+      });
+      ruleBtn.onclick = () => {
+        openSharedJournalSetupModal(this.plugin, {
+          day: dayKeyToday(ctx.host.settings),
+          targetPath,
+          caller: "quick-capture",
+          manualTrigger: true,
+        });
+      };
+    }
 
     const foot = contentEl.createDiv({ cls: "ad-modalfoot ad-capture__foot" });
     const cancel = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } });
@@ -376,44 +402,4 @@ export function renderCollapsedAgentsRow(parent, { hiddenCount = 0, expanded = f
   });
   btn.onclick = () => onToggle?.();
   return btn;
-}
-
-export function renderSidebarOnboardingCard(parent, plugin) {
-  if (!parent) return null;
-  const ctx = resolveKernelContext(plugin);
-  const detectedDelegable = Object.values(ctx.tracking.detectedHarnesses?.()?.detected || {}).some(Boolean);
-  const card = parent.createDiv({ cls: "ad-onboard-card" });
-  card.createDiv({
-    cls: "ad-onboard-card__title",
-    text: detectedDelegable ? t("准备好了，试发第一条任务吧") : t("还没有检测到本机 AI 客户端"),
-  });
-  card.createDiv({
-    cls: "ad-onboard-card__desc",
-    text: detectedDelegable
-      ? t("已检测到本机客户端。照常和 AI 对话会自动记回日记，也可以从这里快速试一条。")
-      : t("网页版聊天无法自动追踪。可以把日记里的任务复制成交接包贴到网页版，或安装本机客户端后自动记录。"),
-  });
-  const acts = card.createDiv({ cls: "ad-onboard-card__actions" });
-  const button = (text, cta, onClick) => {
-    const btn = acts.createEl("button", { cls: `ad-btn ad-btn--xs ${cta ? "ad-btn--cta" : "ad-btn--ghost"}`, text, attr: { type: "button" } });
-    btn.onclick = onClick;
-  };
-  if (detectedDelegable) {
-    button(t("发一条测试任务试试"), true, () => {
-      new QuickCaptureModal(ctx.host.app, plugin, (content, opts) => ctx.delegation.captureToTodayJournal(content, opts), {
-        initialText: t("用三句话介绍一下你能帮我做什么"),
-      }).open();
-    });
-    button(t("3 分钟上手指南"), false, () => ctx.ui.openStarterGuide?.({ force: true }));
-  } else {
-    button(t("复制交接包给网页版用"), true, () => {
-      const workspace = ctx.host.app?.workspace;
-      const file = workspace?.getActiveFile?.();
-      const editor = workspace?.activeEditor?.editor;
-      if (file && editor) ctx.delegation.copyTaskHandoffPack(file.path, editor.getCursor().line, { editor });
-      else ctx.host.notice(t("先在日记里写一条任务并把光标放上去，再点这里复制交接包，粘贴到网页版即可"), 6000);
-    });
-    button(t("查看安装 Claude Code / DeepSeek 指南"), false, () => ctx.ui.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Beginner-Guide"));
-  }
-  return card;
 }
