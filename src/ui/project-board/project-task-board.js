@@ -44,6 +44,7 @@ import {
   mountAltitudeControl,
   renderFocusReview,
 } from "./project-board-focus.js";
+import { buildBoardLayout } from "./project-board-layout.js";
 import {
   renderAgentBar,
   renderAgentsStage,
@@ -66,7 +67,6 @@ export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
 const COLUMN_TARGET_KW = { todo: "TODO", doing: "DOING", review: "NEEDOK", done: "DONE", paused: "PAUSED" };
 const DONE_PAGE_SIZE = 30;
 const projectSelection = resolveBoardProjectSelection;
-const boardColumns = getBoardColumns;
 
 // Board state shared by the workspace view and the embedded panel.
 function initBoardState(board, plugin, { selection = {}, viewMode = "board", embedded = false } = {}) {
@@ -392,181 +392,15 @@ export class ProjectTaskBoardView extends ItemView {
   }
 
   _createLayout() {
-    const root = this.contentEl;
-    root.empty();
-    root.addClass("ad-view", "ad-project-task-board");
-    if (this._embedded) root.addClass("is-embedded");
-
-    const sticky = root.createDiv({ cls: "ad-ptb-sticky" });
-    buildBoardHeader(this, sticky, { donePageSize: DONE_PAGE_SIZE });
-
-    const navRow = sticky.createDiv({ cls: "ad-ptb-tabs-row" });
-    this._tabBarEl = navRow.createDiv({ cls: "ad-ptb-tabs", attr: { role: "tablist", "aria-label": t("视图") } });
-    this._tabBtns = new Map();
-    this._rebuildTabBar();
-    this._boardModeBtn = this._tabBtns.get("board");
-    this._listModeBtn = this._tabBtns.get("list");
-
-    const filters = sticky.createDiv({ cls: "ad-project-task-board__filters" });
-    this._addTodoEl = filters.createEl("input", {
-      cls: "ad-input ad-project-task-board__quickadd",
-      attr: { type: "text", placeholder: t("添加 TODO 到项目笔记（回车）…") },
+    return buildBoardLayout(this, {
+      columnTargetKw: COLUMN_TARGET_KW,
+      donePageSize: DONE_PAGE_SIZE,
+      buildBoardHeader,
+      createBoardColumnGroup,
+      getBoardColumns,
+      mountAltitudeControl,
+      bindBoardKeyboard,
     });
-    this._addTodoEl.hidden = typeof this._index?.addTodo !== "function";
-    this._addTodoEl.addEventListener("keydown", async (e) => {
-      if (e.key !== "Enter" || e.isComposing) return;
-      if (!this._addTodoEl.value.trim()) return;
-      e?.preventDefault?.();
-      await this._submitQuickTodo();
-    });
-
-    this._sourceFilterEl = filters.createEl("select", { cls: "ad-select ad-select--xs" });
-    for (const [val, text] of [
-      ["all", t("全部来源")],
-      ["project", t("仅项目笔记")],
-      ["journal", t("仅日记与关联笔记")],
-      ["session", t("仅外部会话")],
-    ]) {
-      this._sourceFilterEl.createEl("option", { text, value: val });
-    }
-    this._sourceFilterEl.value = this._sourceFilter;
-    this._sourceFilterEl.addEventListener("change", () => {
-      this._sourceFilter = this._sourceFilterEl.value || "all";
-      if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-    });
-
-    const extLabel = filters.createEl("label", { cls: "ad-project-task-board__toggle" });
-    this._extToggleEl = extLabel.createEl("input", { attr: { type: "checkbox" } });
-    this._extToggleEl.checked = this._includeExternal;
-    this._extToggleEl.addEventListener("change", () => {
-      this._includeExternal = Boolean(this._extToggleEl.checked);
-      void this.refresh();
-    });
-    extLabel.createSpan({ text: t("含外部会话") });
-
-    this._agentBarEl = sticky.createDiv({ cls: "ad-ptb-agentbar" });
-    this._agentBarEl.hidden = true;
-
-    this._rulerWrap = sticky.createDiv({ cls: "ad-ptb-ruler-wrap" });
-    this._rulerWrap.hidden = true;
-    this._stepRulerEl = sticky.createDiv({ cls: "ad-ptb-step-ruler" });
-    this._stepRulerEl.hidden = true;
-    this._pinDockWrap = sticky.createDiv({ cls: "ad-pin-dock" });
-    this._pinDockWrap.hidden = true;
-    this._logsEl = sticky.createDiv({ cls: "ad-project-task-board__logs" });
-    this._logsEl.hidden = true;
-    this._bulkBarEl = sticky.createDiv({ cls: "ad-ptb-bulk" });
-    this._bulkBarEl.hidden = true;
-
-    this._summaryEl = root.createDiv({
-      cls: "ad-project-task-board__summary",
-      text: t("正在读取项目任务…"),
-      attr: { role: "status", "aria-live": "polite" },
-    });
-    this._warningEl = root.createDiv({ cls: "ad-project-task-board__warning", attr: { role: "status" } });
-    this._warningEl.hidden = true;
-    this._errorEl = root.createDiv({ cls: "ad-project-task-board__error", attr: { role: "alert" } });
-    this._errorEl.hidden = true;
-
-    this._columnsEl = root.createDiv({ cls: "ad-project-task-board__columns", attr: { "aria-label": t("项目任务看板"), "data-ad-scroll": "x" } });
-    this._listEl = root.createDiv({ cls: "ad-project-task-board__list", attr: { "aria-label": t("项目任务列表"), "data-ad-scroll": "y" } });
-    this._listEl.hidden = true;
-    this._stageEl = root.createDiv({ cls: "ad-ptb-stage", attr: { "data-ad-scroll": "y" } });
-    this._stageEl.hidden = true;
-    this._toastEl = root.createDiv({ cls: "ad-ptb-toast", attr: { role: "status", "aria-live": "polite" } });
-    this._toastEl.hidden = true;
-
-    this._columns = new Map();
-    this._listGroups = new Map();
-
-    const initialCols = this._boardSettings().columnOrder;
-    this._appliedColumnOrder = initialCols.join(",");
-    const buildGroup = (host, column, sectionCls, titleCls, orientation) => createBoardColumnGroup(host, column, {
-      sectionCls,
-      titleCls,
-      orientation,
-      getDraggingCard: () => this._draggingCard,
-      clearDraggingCard: () => { this._draggingCard = null; },
-      onDropColumn: async (card, colId) => {
-        const targetKw = COLUMN_TARGET_KW[colId];
-        if (targetKw) await this._commitStatus(card, targetKw, { undoable: true });
-      },
-      getDraggingColumn: () => this._draggingColumn,
-      setDraggingColumn: (id) => { this._draggingColumn = id || ""; },
-      onReorderColumn: (src, dst, after) => this._reorderColumn(src, dst, after),
-      onShowMore: () => {
-        this._doneLimit += DONE_PAGE_SIZE;
-        if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-      },
-    });
-
-    for (const column of boardColumns(initialCols)) {
-      this._columns.set(column.id, buildGroup(this._columnsEl, column, "ad-project-task-board__column", "ad-project-task-board__column-title", "horizontal"));
-      this._listGroups.set(column.id, buildGroup(this._listEl, column, "ad-project-task-board__list-group", "ad-project-task-board__list-title", "vertical"));
-    }
-    this._altitudeController = mountAltitudeControl({
-      root,
-      inlineHost: this._inlineAltitudeEl,
-      embedded: this._embedded,
-      getState: () => {
-        const pb = this._boardSettings();
-        const scopeKeys = [...this._selectedKeys];
-        return {
-          altitude: scopeKeys.length ? this._effectiveAltitude(scopeKeys[0]) : this._effectiveLayout(pb).altitude,
-          scopeCount: scopeKeys.length,
-          collapsed: Boolean(pb.altitudeDock?.collapsed),
-          viewMode: this._focusKey ? "focus" : this._viewMode,
-        };
-      },
-      onChangeAltitude: (level) => this._setAltitude(level),
-      onToggleCollapse: () => this._mutateBoardSettings((pb) => {
-        pb.altitudeDock.collapsed = !pb.altitudeDock.collapsed;
-      }, { rerender: true }),
-      onClearScope: () => {
-        this._selectedKeys.clear();
-        this._selectedBarKey = "";
-        if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-      },
-    });
-    this._keyCleanup = bindBoardKeyboard(root, {
-      onSetAltitude: (level) => this._setAltitude(level),
-      onMoveSelection: (delta) => this._moveSelection(delta),
-      onFocusSelected: () => {
-        if (this._focusKey) return false;
-        const targetKey = this._selectedKeys.size === 1
-          ? [...this._selectedKeys][0]
-          : (this._focusedCardKey && this._cardEls.has(this._focusedCardKey) ? this._focusedCardKey : "");
-        if (!targetKey) return false;
-        this._focusKey = targetKey;
-        this._pushNavSnapshot();
-        if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-        return true;
-      },
-      onEscape: () => {
-        if (this._focusKey) {
-          this._focusKey = "";
-          this._pushNavSnapshot();
-          if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-          return true;
-        }
-        if (this._selectedKeys.size > 0 || this._focusedCardKey) {
-          this._selectedKeys.clear();
-          this._focusedCardKey = "";
-          this._selectedBarKey = "";
-          if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-          return true;
-        }
-        return false;
-      },
-    });
-    root.addEventListener("click", (e) => {
-      if (!this._selectedKeys.size) return;
-      if (e?.target?.closest?.(".ad-ptb-card, .ad-altitude-dock, .ad-ptb-inline-alt, .ad-ruler, button, input, select, textarea, a")) return;
-      this._selectedKeys.clear();
-      this._selectedBarKey = "";
-      if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-    });
-    this._syncNavButtons();
   }
 
   _setAltitude(level) {
