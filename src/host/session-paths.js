@@ -387,7 +387,9 @@ export function disambiguateProjectLabels(entries = []) {
       const segs = String(e.root || "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
       return segs.slice(0, -1);
     });
-    const isWinList = list.some((e) => process.platform === "win32" || /^[a-z]:[\\/]/i.test(String(e.root || "")) || /^\\\\/.test(String(e.root || "")));
+    const isWinList = process.platform === "win32"
+      ? true
+      : list.some((e) => /^[a-z]:[\\/]/i.test(String(e.root || "")) || /^\\\\/.test(String(e.root || "")));
     const maxDepth = Math.max(1, ...parentsOf.map((p) => p.length));
     const resolved = new Array(list.length).fill("");
     for (let depth = 1; depth <= maxDepth; depth++) {

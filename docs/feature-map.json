@@ -126,7 +126,7 @@
     {
       "id": "cross-host-oj-bridge",
       "title": "Obsidian / Outline Journal 跨宿主 API 与 ClientBridge",
-      "owners": ["src/host/host-bridge.js", "src/client-bridge.js", "src/main.js"],
+      "owners": ["src/host/host-guards.js", "src/host/host-bridge.js", "src/client-bridge.js", "src/main.js"],
       "cliEntry": null,
       "invariants": ["plugin.api v1 与 clientBridge schemaVersion=1 契约锁死", "localTracking=false 零扫描零空写盘"],
       "testSuites": ["test/platform-and-bridge.test.mjs", "test/desktop-tracking.test.mjs", "test/lint-rules.test.mjs"],

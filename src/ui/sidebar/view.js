@@ -1,10 +1,10 @@
 // Agent Deck — the sidebar dashboard.
 
 import { ItemView } from "obsidian";
-import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday, journalPath } from "../../constants.js";
-import { setLucide, setBroomIcon } from "../icons.js";
+import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "../../constants.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
+import { ensureDashSlots, ensureProjectsSlots, ensureSidebarShell, syncHostBar, syncUpdateBanner } from "./view-shell.js";
 import { t } from "../../i18n.js";
 import { resolveSessionDisplayTitle } from "../../core/session-title-core.js";
 import {
@@ -27,15 +27,12 @@ import {
 export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
-import { renderAmbientSection, renderCollapsedAgentsRow, renderHistorySeedBanner, renderRecentToolbar, renderSegControl, renderSidebarOnboardingCard, renderStagedStrip } from "./staged-queue-ui.js";
+import { renderAmbientSection, renderCollapsedAgentsRow, renderRecentToolbar, renderSidebarOnboardingCard, renderStagedStrip } from "./staged-queue-ui.js";
 import { treePlan, treeOrder } from "../../core/session-tree.js";
-import { getAvailableUpdate } from "../../core/update-check.js";
-import { hostManagesPluginUpdates } from "../../host/host-bridge.js";
-import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
+import { matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "../../spiral-compat.js";
-import { renderProjectFolderActions, renderSidebarProjects } from "./view-projects.js";
-import { ALL_PROJECTS_ID } from "../../project-attention-model.js";
+import { renderSidebarProjects } from "./view-projects.js";
 import { RECENT_DAY_OPTIONS, dismissSidebarSession, resolveProjectsDays, resolveRecentDays } from "../../session-groups.js";
 
 export { VIEW_TYPE, RECENT_DAY_OPTIONS };
@@ -188,300 +185,13 @@ export class AgentDeckView extends ItemView {
     else this.reconcileBottomSlack();
   }
 
-  _ensureShell(root) {
-    const attached = this._shell
-      && this._shell.root === root
-      && this._shell.dash.isConnected !== false
-      && (!Array.isArray(root.children) || root.children.includes(this._shell.dash));
-    if (attached) return { shell: this._shell, remounted: false };
-    this._shell?.cleanupJournalSort?.();
+  _ensureShell(root) { return ensureSidebarShell(this, root); }
 
-    const p = this.plugin;
-    root.empty();
-    root.addClass("ad-view");
-    const dash = root.createDiv({ cls: "ad-dash" });
-    const head = dash.createDiv({ cls: "ad-head" });
-    const search = head.createDiv({ cls: "ad-search" });
-    setLucide(search.createSpan({ cls: "ad-search__icon" }), "search");
-    const input = search.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜会话…"), title: t("搜会话：标题、项目、第一步…"), "aria-label": t("搜会话：标题、项目、第一步…"), value: this.search } });
-    const actions = head.createDiv({ cls: "ad-head__actions" });
-    const workbenchBtn = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("打开项目工作台（小队编排与拆解派发）") } });
-    setLucide(workbenchBtn.createSpan({ cls: "ad-iconbtn__icon" }), "folder-kanban");
-    workbenchBtn.onclick = () => p.openProjectWorkbench?.();
-    const scanLabel = t("重新扫描本机会话并整理今天的日记");
-    const scan = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": scanLabel, title: scanLabel } });
-    setLucide(scan.createSpan({ cls: "ad-iconbtn__icon" }), "refresh-cw");
-    scan.onclick = () => p.rescanAndLog();
-    const gear = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("设置") } });
-    setLucide(gear.createSpan({ cls: "ad-iconbtn__icon" }), "settings-2");
-    gear.onclick = () => p.openSettings();
+  _syncUpdateBanner(shell) { return syncUpdateBanner(this, shell); }
 
-    const triggerSearchUpdate = () => {
-      const was = Boolean(this.search.trim());
-      this.search = input.value;
-      if (was !== Boolean(this.search.trim()) || !this._resultSec) this.render();
-      else this.renderSearch(this._resultSec);
-    };
-    input.addEventListener("compositionstart", () => { this._composing = true; });
-    input.addEventListener("compositionend", () => {
-      this._composing = false;
-      this._pendingRender = false;
-      triggerSearchUpdate();
-    });
-    input.oninput = (e) => {
-      if (e?.isComposing || this._composing) return;
-      triggerSearchUpdate();
-    };
-    input.onkeydown = (e) => {
-      if (e.key === "Escape" && input.value) {
-        e.preventDefault();
-        input.value = "";
-        this.search = "";
-        this.render();
-      }
-    };
+  _ensureDashSlots(shell) { return ensureDashSlots(this, shell); }
 
-    const modeItems = [["overview", t("总览")], ["projects", t("项目")]];
-    const modeWrap = dash.createDiv({ cls: "ad-modebar" });
-    const modeBar = renderSegControl(modeWrap, "ad-modebar__seg", "ad-modebar__btn",
-      modeItems,
-      this.sidebarMode(),
-      (id) => {
-        if (this.search.trim()) {
-          this.search = "";
-          input.value = "";
-        }
-        if (this.sidebarMode() === id) { this.render(); return; }
-        (p.settings.ui ||= {}).sidebarMode = id;
-        p.saveSettings();
-        this.render();
-      },
-    );
-
-    const bannerSlot = dash.createDiv({ cls: "ad-slot ad-slot--banner" });
-    const hostBarSlot = dash.createDiv({ cls: "ad-slot ad-slot--hostbar" });
-    const bodySlot = dash.createDiv({ cls: "ad-dash__body" });
-    this._shell = {
-      root,
-      dash,
-      input,
-      modeBar,
-      modeItems,
-      bannerSlot,
-      hostBarSlot,
-      bodySlot,
-      mode: "",
-      updateKey: null,
-      dashSlots: null,
-      projectsSlots: null,
-      searchSec: null,
-    };
-    return { shell: this._shell, remounted: true };
-  }
-
-  _syncUpdateBanner(shell) {
-    const p = this.plugin;
-    const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
-    const isMobile = resolveKernelContext(p).host.isMobile;
-    const mobileFlag = isMobile ? 1 : 0;
-    const seedDays = p.settings?.ui?.historySeedBanner?.days || 0;
-    const key = `${mobileFlag}|${seedDays}|${availableUpdate ? `${availableUpdate.latestVersion}|${availableUpdate.url}` : ""}`;
-    if (shell.updateKey === key) return;
-    shell.updateKey = key;
-    shell.bannerSlot.empty();
-    if (isMobile) {
-      const mBanner = shell.bannerSlot.createDiv({ cls: "ad-update-banner ad-mobile-banner" });
-      const mInfo = mBanner.createDiv({ cls: "ad-update-banner__text" });
-      setLucide(mInfo.createSpan({ cls: "ad-update-banner__ico" }), "tablet");
-      mInfo.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与待派发队列完整可用，本地 AI 扫描与派发由桌面端同步") });
-    }
-    if (seedDays) renderHistorySeedBanner(shell.bannerSlot, p, () => this.render());
-    if (!availableUpdate) return;
-    const banner = shell.bannerSlot.createDiv({ cls: "ad-update-banner" });
-    const info = banner.createDiv({ cls: "ad-update-banner__text" });
-    setLucide(info.createSpan({ cls: "ad-update-banner__ico" }), "arrow-up-circle");
-    info.createSpan({ text: t("已有新版本 v{latest}", { latest: availableUpdate.latestVersion }) });
-    const updActs = banner.createDiv({ cls: "ad-update-banner__actions" });
-    const goBtn = updActs.createEl("button", {
-      cls: "ad-update-banner__go",
-      text: t("去更新"),
-      attr: { type: "button" },
-    });
-    goBtn.onclick = () => p.openExternal?.(availableUpdate.url);
-    const skipBtn = updActs.createEl("button", {
-      cls: "ad-update-banner__dismiss",
-      attr: { type: "button", "aria-label": t("跳过此版"), title: t("跳过此版") },
-    });
-    setLucide(skipBtn, "x");
-    skipBtn.onclick = () => {
-      p.settings.updateSkippedVersion = availableUpdate.latestVersion;
-      p.saveSettings?.()?.catch?.(() => {});
-      this.render();
-    };
-  }
-
-  _ensureDashSlots(shell) {
-    if (shell.dashSlots) return shell.dashSlots;
-    const p = this.plugin;
-    const body = shell.bodySlot;
-
-    const journalBar = body.createDiv({ cls: "ad-journal-bar" });
-    const organize = journalBar.createEl("button", {
-      cls: "ad-btn ad-btn--xs ad-journal-bar__tidy",
-      attr: { type: "button", title: `${t("整理日志版面")} (Ctrl+Alt+L)` },
-    });
-    setBroomIcon(organize.createSpan({ cls: "ad-journal-bar__ico" }));
-    organize.createSpan({ text: t("整理日志") });
-    organize.onclick = async () => {
-      organize.disabled = true;
-      try { await p.organizeJournal(); } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
-    };
-    const todayBtn = journalBar.createEl("button", {
-      cls: "ad-btn ad-btn--xs ad-journal-bar__tidy",
-      attr: { type: "button", title: t("打开今日日记") },
-    });
-    setLucide(todayBtn.createSpan({ cls: "ad-journal-bar__ico" }), "calendar");
-    todayBtn.createSpan({ text: t("今日日记") });
-    todayBtn.onclick = async () => {
-      const ctx = resolveKernelContext(p);
-      const target = journalPath(p.app, p.settings);
-      let file = p.app?.vault?.getAbstractFileByPath?.(target);
-      if (!file) {
-        const res = await ctx.journal.promptJournalPolicyIfNeeded?.({ targetPath: target });
-        if (res?.policy?.configured && res.policy.mode === "auto") file = await ctx.journal.autoLog?.createJournal?.(dayKeyToday(p.settings));
-      }
-      if (file) await p.app.workspace.getLeaf(false).openFile(file);
-    };
-    const more = journalBar.createEl("button", {
-      cls: "ad-iconbtn ad-iconbtn--xs ad-iconbtn--ghost ad-journal-bar__more",
-      attr: {
-        type: "button",
-        "aria-label": t("更多日记操作"),
-        title: t("更多日记操作"),
-        "aria-haspopup": "menu",
-      },
-    });
-    setLucide(more.createSpan({ cls: "ad-iconbtn__icon" }), "ellipsis");
-    more.onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
-
-    const hero = body.createDiv({ cls: "ad-hero" });
-    const quickCap = body.createEl("button", {
-      cls: "ad-quickcap",
-      attr: { type: "button", title: t("快速记录到今日日记，或添加待派发任务") },
-    });
-    setLucide(quickCap.createSpan({ cls: "ad-quickcap__icon" }), "send");
-    quickCap.createSpan({ cls: "ad-quickcap__label", text: t("快速记一笔 / 派发任务") });
-    const quickCapTag = quickCap.createSpan({ cls: "ad-quickcap__tag", text: t("待派发") });
-    quickCapTag.hidden = true;
-    quickCap.onclick = () => p.openQuickCaptureModal?.();
-
-    const nowSec = body.createDiv({ cls: "ad-sec ad-sec--now" });
-    const nowHead = this.secHead(nowSec, t("现在"), " ");
-    const nowRangeItems = [["project", t("项目")], ["status", t("状态")], ["flat", t("列表")]];
-    const nowSeg = renderSegControl(nowHead, "ad-range", "ad-nowgroup__btn",
-      nowRangeItems,
-      this.nowGroupBy(),
-      (id) => {
-        if (this.nowGroupBy() === id) return;
-        (p.settings.ui ||= {}).nowGroupBy = id;
-        p.saveSettings();
-        p.menubar?.update?.(true);
-        this.render();
-      },
-    );
-    const nowList = nowSec.createDiv({ cls: "ad-nowlist" });
-    this.nowReorder(nowList);
-    const ambientSlot = nowSec.createDiv({ cls: "ad-slot ad-slot--ambient" });
-    const stagedSlot = nowSec.createDiv({ cls: "ad-slot ad-slot--staged" });
-
-    const agentSec = body.createDiv({ cls: "ad-sec ad-sec--agents" });
-    this.secHead(agentSec, "Agents", "", () => new AgentCardsModal(this).open());
-    const agentGrid = agentSec.createDiv({ cls: "ad-agentgrid ad-agentgrid--grid" });
-    this.agentReorder(agentGrid);
-    const agentCollapseSlot = agentSec.createDiv({ cls: "ad-slot ad-slot--agent-more" });
-    const agentEmptySlot = agentSec.createDiv({ cls: "ad-slot ad-slot--empty" });
-
-    const usageSec = body.createDiv({ cls: "ad-sec ad-sec--usage" });
-    this.secHead(usageSec, t("最近 14 天"));
-    const usageSlot = usageSec.createDiv({ cls: "ad-slot ad-slot--usage" });
-
-    const recSec = body.createDiv({ cls: "ad-sec ad-sec--recent" });
-    const recHead = this.secHead(recSec, t("最近的会话"), " ");
-    const recRangeItems = RECENT_DAY_OPTIONS.map((d) => [d, t("{days} 天", { days: d })]);
-    const recSeg = renderSegControl(recHead, "ad-range", "ad-range__btn",
-      recRangeItems,
-      this.recentDays(),
-      (d) => {
-        if (this.recentDays() === d) return;
-        this._bottomSlack = 0;
-        (p.settings.ui ||= {}).recentDays = d;
-        p.saveSettings();
-        this.render();
-      },
-    );
-    const recToolbarSlot = recSec.createDiv({ cls: "ad-slot ad-slot--toolbar" });
-    recSec._head = recHead;
-    recSec._list = recSec.createDiv({ cls: "ad-sessionlist" });
-
-    shell.dashSlots = {
-      hero,
-      quickCapTag,
-      nowHead,
-      nowRangeItems,
-      nowSeg,
-      nowList,
-      ambientSlot,
-      stagedSlot,
-      agentSec,
-      agentGrid,
-      agentCollapseSlot,
-      agentEmptySlot,
-      usageSec,
-      usageSlot,
-      recSec,
-      recHead,
-      recRangeItems,
-      recSeg,
-      recToolbarSlot,
-    };
-    return shell.dashSlots;
-  }
-
-  _syncHostBar(shell, allLive = [], recent = []) {
-    const p = this.plugin;
-    const hostChoices = collectHostChoices(p.settings, [...allLive, ...recent]);
-    if (this.hostFilter !== "all" && this.hostFilter !== "local" && !hostChoices.includes(this.hostFilter)) {
-      this.hostFilter = "all";
-    }
-    const hostStatusMap = p.usage?.remoteHostStatus;
-    const hostBarSig = hostChoices.length
-      ? `${this.hostFilter}|${hostChoices.map((id) => `${id}:${remoteHostLabel(id, p.settings)}:${hostStatusMap?.get?.(id)?.status || ""}`).join(",")}`
-      : "";
-    if (shell.hostBarSlot._adSig === hostBarSig) return;
-    shell.hostBarSlot._adSig = hostBarSig;
-    shell.hostBarSlot.empty();
-    if (!hostChoices.length) return;
-    const bar = shell.hostBarSlot.createDiv({ cls: "ad-toolbar" });
-    const sel = bar.createEl("select", {
-      cls: "ad-select ad-select--xs" + (this.hostFilter !== "all" ? " is-active" : ""),
-      attr: { "aria-label": t("按主机筛选") },
-    });
-    sel.createEl("option", { value: "all", text: t("全部主机") });
-    sel.createEl("option", { value: "local", text: t("本机") });
-    for (const id of hostChoices) {
-      const st = hostStatusMap?.get?.(id);
-      const label = remoteHostLabel(id, p.settings);
-      const suffix = st?.status === "offline" ? ` (${t("离线")})` : "";
-      const opt = sel.createEl("option", { value: id, text: `${label}${suffix}` });
-      if (this.hostFilter === id) opt.selected = true;
-    }
-    sel.value = this.hostFilter;
-    sel.onchange = () => {
-      this._bottomSlack = 0;
-      this.hostFilter = sel.value || "all";
-      this.render();
-    };
-  }
+  _syncHostBar(shell, allLive = [], recent = []) { return syncHostBar(this, shell, allLive, recent); }
 
   render() {
     if (this.containerEl.isShown && !this.containerEl.isShown()) { this._pendingRender = true; return; }
@@ -1202,44 +912,7 @@ export class AgentDeckView extends ItemView {
     });
   }
 
-  _ensureProjectsSlots(shell) {
-    if (shell.projectsSlots) return shell.projectsSlots;
-    const p = this.plugin;
-    const body = shell.bodySlot;
-    const sec = body.createDiv({ cls: "ad-sec ad-sec--projects" });
-    const sticky = sec.createDiv({ cls: "ad-projects-sticky" });
-    const head = this.secHead(sticky, t("项目文件夹"), " ");
-    const rangeItems = RECENT_DAY_OPTIONS.map((d) => [d, t("{days} 天", { days: d })]);
-    const actions = head.createDiv({ cls: "ad-projects-actions" });
-    const rangeSeg = renderSegControl(actions, "ad-range", "ad-range__btn",
-      rangeItems,
-      this.projectsDays(),
-      (d) => {
-        if (this.projectsDays() === d) return;
-        (p.settings.ui ||= {}).projectsDays = d;
-        p.saveSettings();
-        this.render();
-      },
-    );
-    const allBoardBtn = actions.createEl("button", {
-      cls: "ad-iconbtn ad-iconbtn--xs",
-      attr: { type: "button", title: t("打开全部项目指挥台"), "aria-label": t("打开全部项目指挥台") },
-    });
-    setLucide(allBoardBtn.createSpan({ cls: "ad-iconbtn__icon" }), "kanban");
-    allBoardBtn.onclick = () => resolveKernelContext(p).ui?.openProjectTaskBoard?.({ project: ALL_PROJECTS_ID });
-    const restoreButton = renderProjectFolderActions(this, actions);
-    const rulerWrap = sticky.createDiv({ cls: "ad-proj-ruler-wrap" });
-    rulerWrap.hidden = true;
-    const scrollEl = sec.createDiv({ cls: "ad-projects-scroll", attr: { "data-ad-scroll": "y" } });
-    scrollEl.addEventListener?.("scroll", () => {
-      this._projectsScroll = scrollEl.scrollTop;
-    }, { passive: true });
-    const pinDock = scrollEl.createDiv({ cls: "ad-pin-dock" });
-    pinDock.hidden = true;
-    const list = scrollEl.createDiv({ cls: "ad-projlist" });
-    shell.projectsSlots = { sec, sticky, head, rangeItems, rangeSeg, restoreButton, rulerWrap, scrollEl, pinDock, cardEls: new Map(), list };
-    return shell.projectsSlots;
-  }
+  _ensureProjectsSlots(shell) { return ensureProjectsSlots(this, shell); }
 
   empty(parent, title, sub) {
     const e = parent.createDiv({ cls: "ad-empty" });

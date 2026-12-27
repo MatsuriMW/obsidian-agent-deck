@@ -62,68 +62,61 @@ export function applyClientCommand(plugin, cmd) {
   if (!cmd || typeof cmd !== "object") {
     return { ok: false, changed: false, reason: "invalid-command" };
   }
+  const ctx = resolveKernelContext(plugin);
   const action = String(cmd.action || "").trim();
 
   if (action === "togglePin") {
     const sid = String(cmd.sid || "").trim();
-    if (!sid || typeof resolveKernelContext(plugin).ui?.setMenuBarSessionPinned !== "function") {
+    if (!sid || typeof ctx.ui?.setMenuBarSessionPinned !== "function") {
       return { ok: false, changed: false, reason: "missing-sid-or-handler" };
     }
     const want = cmd.pinned === undefined ? null : Boolean(cmd.pinned);
-    const changed = Boolean(resolveKernelContext(plugin).ui.setMenuBarSessionPinned(sid, want));
-    return { ok: true, changed };
+    return { ok: true, changed: Boolean(ctx.ui.setMenuBarSessionPinned(sid, want)) };
   }
 
   if (action === "setNowGroupBy") {
     const mode = String(cmd.mode || "").trim();
-    if (!VALID_NOW_GROUP_MODES.has(mode)) {
-      return { ok: false, changed: false, reason: "invalid-mode" };
-    }
-    if (!resolveKernelContext(plugin).host?.settings) {
-      return { ok: false, changed: false, reason: "missing-settings" };
-    }
-    const prev = resolveKernelContext(plugin).host.settings.ui?.nowGroupBy;
-    resolveKernelContext(plugin).host.settings.ui = { ...(resolveKernelContext(plugin).host.settings.ui || {}), nowGroupBy: mode };
-    resolveKernelContext(plugin).host.saveSettings?.();
-    resolveKernelContext(plugin).ui.refreshUI?.();
+    if (!VALID_NOW_GROUP_MODES.has(mode)) return { ok: false, changed: false, reason: "invalid-mode" };
+    if (!ctx.host?.settings) return { ok: false, changed: false, reason: "missing-settings" };
+    const prev = ctx.host.settings.ui?.nowGroupBy;
+    ctx.host.settings.ui = { ...(ctx.host.settings.ui || {}), nowGroupBy: mode };
+    ctx.host.saveSettings?.();
+    ctx.ui.refreshUI?.();
     return { ok: true, changed: prev !== mode };
   }
 
   if (action === "scan") {
-    if (resolveKernelContext(plugin).tracking?.isLocalTrackingEnabled?.() === false) {
+    if (ctx.tracking?.isLocalTrackingEnabled?.() === false) {
       return { ok: false, changed: false, reason: "local-tracking-disabled" };
     }
-    if (typeof resolveKernelContext(plugin).tracking?.scanNow !== "function") {
-      return { ok: false, changed: false, reason: "missing-scan" };
-    }
-    void resolveKernelContext(plugin).tracking.scanNow(Boolean(cmd.force), {
-      agent: String(cmd.agent || ""),
-      days: Number(cmd.days) || 0,
-    });
+    if (typeof ctx.tracking?.scanNow !== "function") return { ok: false, changed: false, reason: "missing-scan" };
+    void ctx.tracking.scanNow(Boolean(cmd.force), { agent: String(cmd.agent || ""), days: Number(cmd.days) || 0 });
     return { ok: true, changed: true };
   }
 
   if (action === "openSession") {
-    const agent = String(cmd.agent || "").trim();
     const sid = String(cmd.sid || "").trim();
-    if (!sid || typeof resolveKernelContext(plugin).delegation?.openSession !== "function") {
+    if (!sid || typeof ctx.delegation?.openSession !== "function") {
       return { ok: false, changed: false, reason: "missing-session-target" };
     }
-    const opened = Boolean(resolveKernelContext(plugin).delegation.openSession(agent, sid, String(cmd.app || "")));
-    return { ok: opened, changed: false };
+    return { ok: Boolean(ctx.delegation.openSession(String(cmd.agent || "").trim(), sid, String(cmd.app || ""))), changed: false };
   }
 
   if (action === "setLocalTracking") {
-    if (typeof resolveKernelContext(plugin).tracking?.setLocalTrackingEnabled !== "function") {
+    if (typeof ctx.tracking?.setLocalTrackingEnabled !== "function") {
       return { ok: false, changed: false, reason: "missing-local-tracking-handler" };
     }
-    const prev = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() !== false;
+    const prev = ctx.tracking.isLocalTrackingEnabled?.() !== false;
     const next = Boolean(cmd.enabled);
-    resolveKernelContext(plugin).tracking.setLocalTrackingEnabled(next);
+    ctx.tracking.setLocalTrackingEnabled(next);
     return { ok: true, changed: prev !== next };
   }
 
   return { ok: false, changed: false, reason: "unknown-command" };
+}
+
+function processCommandPayload(raw, plugin) {
+  return Boolean(applyClientCommand(plugin, JSON.parse(raw)).changed);
 }
 
 /**
@@ -133,18 +126,13 @@ export function drainCommandDir(cmdDir, plugin) {
   if (!cmdDir) return false;
   let changed = false;
   let names;
-  try {
-    names = fs.readdirSync(cmdDir).filter((n) => n.endsWith(".json")).sort();
-  } catch {
-    return false;
-  }
+  try { names = fs.readdirSync(cmdDir).filter((n) => n.endsWith(".json")).sort(); } catch { return false; }
   for (const name of names) {
     const filePath = path.join(cmdDir, name);
     try {
       const raw = fs.readFileSync(filePath, "utf8");
       try { fs.unlinkSync(filePath); } catch { /* raced */ }
-      const cmd = JSON.parse(raw);
-      if (applyClientCommand(plugin, cmd).changed) changed = true;
+      if (processCommandPayload(raw, plugin)) changed = true;
     } catch {
       try { fs.unlinkSync(filePath); } catch { /* ignore */ }
     }
@@ -159,23 +147,22 @@ export async function drainCommandDirAsync(cmdDir, plugin) {
   if (!cmdDir) return false;
   let changed = false;
   let names;
-  try {
-    names = (await fs.promises.readdir(cmdDir)).filter((n) => n.endsWith(".json")).sort();
-  } catch {
-    return false;
-  }
+  try { names = (await fs.promises.readdir(cmdDir)).filter((n) => n.endsWith(".json")).sort(); } catch { return false; }
   for (const name of names) {
     const filePath = path.join(cmdDir, name);
     try {
       const raw = await fs.promises.readFile(filePath, "utf8");
       await fs.promises.unlink(filePath).catch(() => {});
-      const cmd = JSON.parse(raw);
-      if (applyClientCommand(plugin, cmd).changed) changed = true;
+      if (processCommandPayload(raw, plugin)) changed = true;
     } catch {
       await fs.promises.unlink(filePath).catch(() => {});
     }
   }
   return changed;
+}
+
+function makeSessionRow({ key, sid, blockId, path: filePath, line, agent, title, state, liveState, rawState, pinned, project, cwd, lastAt, url = "", copy = "", _liveEphemeral }) {
+  return { key, sid, blockId, path: filePath, line, agent, title, state, liveState, rawState, pinned, project, cwd, lastAt, updatedAt: lastAt, url, copy, _liveEphemeral };
 }
 
 /**
@@ -185,14 +172,15 @@ export async function drainCommandDirAsync(cmdDir, plugin) {
  */
 export function buildClientSessions(plugin, { hours = 24 } = {}) {
   if (!plugin) return [];
-  const trackingOn = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() !== false;
-  const pinnedSet = new Set(Array.isArray(resolveKernelContext(plugin).host.settings?.menuBarPinnedSids) ? resolveKernelContext(plugin).host.settings.menuBarPinnedSids : []);
-  const live = trackingOn && typeof resolveKernelContext(plugin).tracking.liveSessions === "function" ? resolveKernelContext(plugin).tracking.liveSessions({ hours }) : [];
-  const usage = resolveKernelContext(plugin).tracking?.usage || null;
-  const autoTitles = resolveKernelContext(plugin).host.settings?.menuBarAutoTitles || null;
-  const runners = resolveKernelContext(plugin).delegation.delegator?.runners instanceof Map
-    ? resolveKernelContext(plugin).delegation.delegator.runners
-    : (resolveKernelContext(plugin).delegation.runners instanceof Map ? resolveKernelContext(plugin).delegation.runners : null);
+  const ctx = resolveKernelContext(plugin);
+  const trackingOn = ctx.tracking.isLocalTrackingEnabled?.() !== false;
+  const pinnedSet = new Set(Array.isArray(ctx.host.settings?.menuBarPinnedSids) ? ctx.host.settings.menuBarPinnedSids : []);
+  const live = trackingOn && typeof ctx.tracking.liveSessions === "function" ? ctx.tracking.liveSessions({ hours }) : [];
+  const usage = ctx.tracking?.usage || null;
+  const autoTitles = ctx.host.settings?.menuBarAutoTitles || null;
+  const runners = ctx.delegation.delegator?.runners instanceof Map
+    ? ctx.delegation.delegator.runners
+    : (ctx.delegation.runners instanceof Map ? ctx.delegation.runners : null);
   const byKey = new Map();
 
   for (const item of Array.isArray(live) ? live : []) {
@@ -202,61 +190,44 @@ export function buildClientSessions(plugin, { hours = 24 } = {}) {
     const key = sid ? `sid:${sid}` : (blockId ? `block:${blockId}` : "");
     if (!key) continue;
     const rawState = String(item.state || "idle");
-    const normState = rawState.toLowerCase();
-    const isLiveActive = LIVE_ACTIVE_STATES.has(normState);
-    byKey.set(key, {
-      key,
-      sid,
-      blockId,
+    const isLiveActive = LIVE_ACTIVE_STATES.has(rawState.toLowerCase());
+    byKey.set(key, makeSessionRow({
+      key, sid, blockId,
       path: String(item.path || item.job?.path || ""),
       line: Number.isInteger(item.line) ? item.line : (Number.isInteger(item.job?.line) ? item.job.line : -1),
       agent: String(item.agent || ""),
       title: resolveSessionDisplayTitle(item, { usage, autoTitles, fallback: item.name || sid || "", max: 120, preferUsage: true }),
-      state: rawState,
-      liveState: isLiveActive ? rawState : "idle",
-      rawState,
+      state: rawState, liveState: isLiveActive ? rawState : "idle", rawState,
       pinned: Boolean(sid && pinnedSet.has(sid)),
-      project: String(item.project || ""),
-      cwd: String(item.cwd || ""),
+      project: String(item.project || ""), cwd: String(item.cwd || ""),
       lastAt: Number(item.lastAt || item.updatedAt || 0),
-      updatedAt: Number(item.lastAt || item.updatedAt || 0),
-      url: String(item.url || ""),
-      copy: String(item.copy || ""),
+      url: String(item.url || ""), copy: String(item.copy || ""),
       _liveEphemeral: isLiveActive,
-    });
+    }));
   }
 
-  const jobs = resolveKernelContext(plugin).delegation.jobs && typeof resolveKernelContext(plugin).delegation.jobs === "object" ? Object.values(resolveKernelContext(plugin).delegation.jobs) : [];
+  const jobs = ctx.delegation.jobs && typeof ctx.delegation.jobs === "object" ? Object.values(ctx.delegation.jobs) : [];
   for (const job of jobs) {
     if (!job || typeof job !== "object") continue;
     const sid = String(job.sessionId || job.sid || "");
     const blockId = String(job.blockId || "");
     const key = sid ? `sid:${sid}` : (blockId ? `block:${blockId}` : (job.id ? `job:${job.id}` : ""));
     if (!key || byKey.has(key)) continue;
-    const hasRunner = !runners || runners.has(job.id);
     const rawState = String(job.state || "idle");
-    const normState = rawState.toLowerCase();
-    const isActiveRunner = hasRunner && LIVE_ACTIVE_STATES.has(normState);
-    byKey.set(key, {
-      key,
-      sid,
-      blockId,
+    const isActiveRunner = (!runners || runners.has(job.id)) && LIVE_ACTIVE_STATES.has(rawState.toLowerCase());
+    const activeState = isActiveRunner ? rawState : "idle";
+    byKey.set(key, makeSessionRow({
+      key, sid, blockId,
       path: String(job.path || ""),
       line: Number.isInteger(job.line) ? job.line : -1,
       agent: String(job.agent || ""),
       title: String(job.name || job.title || job.lineText || sid || ""),
-      state: isActiveRunner ? rawState : "idle",
-      liveState: isActiveRunner ? rawState : "idle",
-      rawState,
+      state: activeState, liveState: activeState, rawState,
       pinned: Boolean(sid && pinnedSet.has(sid)),
-      project: String(job.project || ""),
-      cwd: String(job.cwd || ""),
+      project: String(job.project || ""), cwd: String(job.cwd || ""),
       lastAt: Number(job.endedAt || job.startedAt || 0),
-      updatedAt: Number(job.endedAt || job.startedAt || 0),
-      url: "",
-      copy: "",
       _liveEphemeral: isActiveRunner,
-    });
+    }));
   }
 
   return [...byKey.values()];
@@ -268,27 +239,23 @@ export function buildClientSessions(plugin, { hours = 24 } = {}) {
  * so disk writers can skip redundant writes cleanly.
  */
 export function buildClientSnapshot(plugin, { includeLive = true, hours = 6 } = {}) {
-  const menuState = typeof resolveKernelContext(plugin).ui?.buildMenuBarState === "function" ? resolveKernelContext(plugin).ui.buildMenuBarState({ hours }) : {};
+  const ctx = resolveKernelContext(plugin);
+  const menuState = typeof ctx.ui?.buildMenuBarState === "function" ? ctx.ui.buildMenuBarState({ hours }) : {};
   const { updatedAt, ...stableMenuState } = menuState && typeof menuState === "object" ? menuState : {};
-  const app = resolveKernelContext(plugin).host?.app || null;
-  const vaultName = String(app?.vault?.getName?.() || "");
-  const vPath = String(resolveKernelContext(plugin).host?.vaultPath || vaultBasePath(app) || "");
-  const trackingOn = resolveKernelContext(plugin).tracking?.isLocalTrackingEnabled?.() !== false;
-
-  const base = {
+  const app = ctx.host?.app || null;
+  return {
     schemaVersion: CLIENT_BRIDGE_SCHEMA_VERSION,
     source: "agent-deck",
-    pluginVersion: String(resolveKernelContext(plugin).host?.manifest?.version || ""),
+    pluginVersion: String(ctx.host?.manifest?.version || ""),
     platform: process.platform,
-    vault: vaultName,
-    vaultPath: vPath,
+    vault: String(app?.vault?.getName?.() || ""),
+    vaultPath: String(ctx.host?.vaultPath || vaultBasePath(app) || ""),
     configDir: vaultConfigDir(app),
-    localTracking: trackingOn,
-    dayCutoff: resolveEffectiveDayCutoff(app, resolveKernelContext(plugin).host?.settings, resolveKernelContext(plugin).tracking?._standaloneDayCutoff),
+    localTracking: ctx.tracking?.isLocalTrackingEnabled?.() !== false,
+    dayCutoff: resolveEffectiveDayCutoff(app, ctx.host?.settings, ctx.tracking?._standaloneDayCutoff),
     ...stableMenuState,
     ...(includeLive ? { updatedAt: Number(updatedAt || Date.now()), generatedAt: Date.now() } : {}),
   };
-  return base;
 }
 
 /**
