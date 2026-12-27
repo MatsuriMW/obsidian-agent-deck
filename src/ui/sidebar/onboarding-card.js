@@ -27,16 +27,34 @@ function agentDisplayNames(ids = [], max = 2) {
   return `${names.slice(0, max).join(" / ")} +${names.length - max}`;
 }
 
-export function isActiveEditorInSourceMode(app) {
-  const leaf = app?.workspace?.activeLeaf || app?.workspace?.getMostRecentLeaf?.();
+function isLeafInSourceMode(leaf) {
   const view = leaf?.view;
   if (!view || !isMarkdownView(view)) return false;
-  const vs = leaf?.getViewState?.() || view?.getState?.();
-  return vs?.mode === "source" && vs?.state?.source === true;
+  const vs = leaf?.getViewState?.();
+  const state = vs?.state && typeof vs.state === "object" ? vs.state : (vs || {});
+  const flat = view?.getState?.();
+  const mode = state?.mode ?? flat?.mode;
+  const source = state?.source ?? flat?.source;
+  return mode === "source" && source === true;
+}
+
+function findMarkdownLeaf(app) {
+  const ws = app?.workspace;
+  if (!ws) return null;
+  const active = ws.activeLeaf;
+  if (active?.view && isMarkdownView(active.view)) return active;
+  const recent = ws.getMostRecentLeaf?.();
+  if (recent?.view && isMarkdownView(recent.view)) return recent;
+  const mdLeaves = ws.getLeavesOfType?.("markdown") || [];
+  return mdLeaves.find((leaf) => isLeafInSourceMode(leaf)) || mdLeaves[0] || null;
+}
+
+export function isActiveEditorInSourceMode(app) {
+  return isLeafInSourceMode(findMarkdownLeaf(app));
 }
 
 async function switchActiveEditorToLivePreview(app) {
-  const leaf = app?.workspace?.activeLeaf || app?.workspace?.getMostRecentLeaf?.();
+  const leaf = findMarkdownLeaf(app);
   if (!leaf?.getViewState || !leaf?.setViewState) return false;
   const vs = leaf.getViewState();
   await leaf.setViewState({ ...vs, state: { ...(vs?.state || {}), mode: "source", source: false } });
@@ -172,19 +190,25 @@ export function renderSidebarOnboardingCard(parent, plugin, opts = null) {
   const seedDays = ctx.host?.settings?.ui?.historySeedBanner?.days || 0;
   const descEl = card.createDiv({ cls: "ad-onboard-card__desc" });
   if (track === "with-history") {
-    descEl.createSpan({
-      text: t("已载入最近 {days} 天 {count} 场对话。", { days: seedDays || 7, count: recent.length }),
-    });
-    const moreLink = descEl.createEl("button", {
-      cls: "ad-onboard-card__link",
-      text: t("导入更多历史"),
-      attr: { type: "button" },
-    });
-    moreLink.onclick = () => {
-      if (ctx.host.settings?.ui?.historySeedBanner) delete ctx.host.settings.ui.historySeedBanner;
-      ctx.host.saveSettings?.()?.catch?.(() => {});
-      ctx.tracking.openHistoryScopeModal?.()?.catch?.(() => {});
-    };
+    if (recent.length > 0) {
+      descEl.createSpan({
+        text: t("已载入最近 {days} 天 {count} 场对话。", { days: seedDays || 7, count: recent.length }),
+      });
+      const moreLink = descEl.createEl("button", {
+        cls: "ad-onboard-card__link",
+        text: t("导入更多历史"),
+        attr: { type: "button" },
+      });
+      moreLink.onclick = () => {
+        if (ctx.host.settings?.ui?.historySeedBanner) delete ctx.host.settings.ui.historySeedBanner;
+        ctx.host.saveSettings?.()?.catch?.(() => {});
+        ctx.tracking.openHistoryScopeModal?.()?.catch?.(() => {});
+      };
+    } else {
+      descEl.createSpan({
+        text: t("今日已有 AI 协作记录，可一键记进今日日记。"),
+      });
+    }
   } else if (track === "ready-to-try") {
     descEl.setText(t("已发现 {agents}。聊满 1 分钟自动记回日记，也可以现在试一条。", {
       agents: agentDisplayNames(detectedAgents),
@@ -244,12 +268,14 @@ export function renderSidebarOnboardingCard(parent, plugin, opts = null) {
           recordOnboardingMilestone(plugin, "logged_journal");
         }
       });
-      addBtn(t("回看最近对话"), false, () => {
-        const s = recent[0];
-        if (!s) return;
-        ctx.delegation.openSession?.(s.agent, s.sid || s.sessionId, s.app, s);
-        recordOnboardingMilestone(plugin, "viewed_conversation");
-      });
+      if (recent.length > 0) {
+        addBtn(t("回看最近对话"), false, () => {
+          const s = recent[0];
+          if (!s) return;
+          ctx.delegation.openSession?.(s.agent, s.sid || s.sessionId, s.app, s);
+          recordOnboardingMilestone(plugin, "viewed_conversation");
+        });
+      }
     } else if (recent.length > 0) {
       addBtn(t("回看最近一场对话"), true, () => {
         const s = recent[0];

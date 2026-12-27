@@ -599,6 +599,7 @@ export default {
   "已接住你的 {n} 个 AI 工具": "Picked up {n} AI tool(s)",
   "已就绪，以后自动留痕": "Ready — logging automatically",
   "已载入最近 {days} 天 {count} 场对话。": "Loaded {count} session(s) from the last {days} day(s).",
+  "今日已有 AI 协作记录，可一键记进今日日记。": "You have AI activity today — log it into today's journal in one click.",
   "已发现 {agents}。聊满 1 分钟自动记回日记，也可以现在试一条。": "Detected {agents}. Chats over 1 min log automatically, or try one now.",
   "网页版聊天无法自动追踪。可以把日记任务复制成交接包贴到网页版，或稍后安装本机客户端。": "Web chats can't be auto-tracked. Copy a journal task as a handoff pack for the web, or install a local client later.",
   "下次打开 AI 聊满 1 分钟会自动记进今日日记。": "Next time you chat with AI for 1+ min, it logs into today's journal automatically.",
