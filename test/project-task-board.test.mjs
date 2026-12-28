@@ -1642,3 +1642,80 @@ test("board live search bar enforces IME guard, 120ms debounce, / focus, Esc cle
 
   await view.onClose();
 });
+
+test("time-axis search stepping into /btw (without taskKey) and Dream memory immediately re-renders hit counter and tick highlight", async () => {
+  const now = Date.now();
+  const DAY = 86_400_000;
+  const tasksList = [
+    task("t-sync", "doing", { kw: "DOING", title: "Sync needle pipeline", sourcePath: "Daily/2026-12-28.md", eventTs: now - 3 * DAY, sortTs: now - 3 * DAY, tsPrecision: "exact" }),
+  ];
+  const { view, plugin, flush } = setup({ snapshotFor: (id) => snapshot(id, tasksList) });
+  plugin.settings = { ui: { projectBoard: { version: 4, rulerMode: "time", rulerWindow: "30d" } } };
+  plugin.saveSettings = async () => {};
+  plugin.app.workspace.openLinkText = async () => ({ view: { containerEl: element() } });
+  plugin.usage = {
+    meta: new Map([[
+      "sid-btw-step",
+      {
+        sid: "sid-btw-step",
+        agent: "codex",
+        cwd: projects[0].cwd,
+        lastAt: now - 2 * DAY,
+        rounds: [{ n: 1, ask: "needle question?", said: "needle answer", isBtw: true, at: now - 2 * DAY }],
+      },
+    ]]),
+  };
+  const memFile = { path: "Agent Deck/记忆/needle-rule.md", stat: { mtime: 200, size: 90 } };
+  plugin.app.vault = {
+    getAbstractFileByPath: (p) => (p === "Agent Deck/记忆" ? { children: [memFile] } : (p === memFile.path ? memFile : null)),
+    cachedRead: async () => [
+      "---",
+      "id: m-needle-1",
+      "kind: lesson",
+      "type: 项目经验",
+      "state: 有效",
+      "status: active",
+      "date: 2026-12-27",
+      "event_date: 2026-12-27",
+      "project: Alpha",
+      "verified: true",
+      "---",
+      "",
+      "Keep needle highlight in sync",
+      "",
+    ].join("\n"),
+  };
+
+  await view.onOpen();
+  await new Promise((r) => setTimeout(r, 15));
+
+  const searchInput = view._searchInputEl;
+  searchInput.value = "needle";
+  searchInput.events.input({ isComposing: false });
+  await flush();
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(view._searchOrderedHits.length, 3);
+  const btwKey = view._searchOrderedHits.find((k) => view._searchHitEventMap.get(k)?.kind === "btw");
+  const memKey = view._searchOrderedHits.find((k) => view._searchHitEventMap.get(k)?.kind === "memory");
+  assert.ok(btwKey && memKey);
+
+  const hitCountText = () => view._rulerWrap._headEl._hitCountEl?.textContent || "";
+  const findTick = (key) => view._rulerWrap._rulerTickEls.find((el) => el._bucket?.events?.some((e) => e.key === key));
+
+  for (let step = 0; step < 3; step++) {
+    const expectedKey = view._searchOrderedHits[view._searchHitIndex];
+    const expectedKind = view._searchHitEventMap.get(expectedKey)?.kind;
+    if (expectedKind === "btw" || expectedKind === "memory") {
+      assert.equal(view._selectedBarKey, expectedKey);
+      assert.match(hitCountText(), new RegExp(`^${view._searchHitIndex + 1} / 3\\b`));
+      const tick = findTick(expectedKey);
+      assert.ok(tick, `expected tick for ${expectedKind}`);
+      assert.equal(tick.classList.contains("is-search-current"), true);
+      assert.equal(tick.classList.contains("is-selected"), true);
+    }
+    searchInput.events.keydown({ key: "Enter", shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  }
+
+  await view.onClose();
+});

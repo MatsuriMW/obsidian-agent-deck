@@ -140,19 +140,23 @@ export function jumpBoardToTimelineEvent(board, ev) {
   if (ev.kind === "task" || ev.kind === "session") {
     return jumpBoardToKey(board, ev.key, { clearSearchIfHidden: true });
   }
-  board._selectedBarKey = ev.key || "";
+  const selectAndRefresh = () => {
+    board._selectedBarKey = ev.key || "";
+    if (board._lastSnapshot) board._renderSnapshot?.(board._lastSnapshot);
+    return true;
+  };
   if (ev.kind === "btw") {
     if (ev.taskKey) return jumpBoardToKey(board, ev.taskKey, { clearSearchIfHidden: true });
     if (ev.session) {
       resolveKernelContext(board.plugin).delegation?.openConversation?.(ev.session);
-      return true;
+      return selectAndRefresh();
     }
     if (ev.sourcePath) {
       const targetLeaf = board.app?.workspace?.openLinkText?.(ev.sourcePath, "", false);
       Promise.resolve(targetLeaf).then((leaf) => {
         board._recordJumpBack?.({ targetLeaf: leaf, cardKey: ev.key, cardTitle: ev.title });
       }).catch(() => {});
-      return true;
+      return selectAndRefresh();
     }
     return false;
   }
@@ -161,7 +165,7 @@ export function jumpBoardToTimelineEvent(board, ev) {
     Promise.resolve(targetLeaf).then((leaf) => {
       board._recordJumpBack?.({ targetLeaf: leaf, cardKey: ev.key, cardTitle: ev.title });
     }).catch(() => {});
-    return true;
+    return selectAndRefresh();
   }
   return false;
 }
