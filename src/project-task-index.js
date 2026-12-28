@@ -41,6 +41,7 @@ import {
 import { locateStatusTask } from "./ui/keyword/task-status.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
+import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
 import { t } from "./i18n.js";
 
 // Generated copies are not task owners. Planned tasks and done archives remain eligible.
@@ -632,7 +633,14 @@ export class ProjectTaskIndex {
             ...projectForDirectory(meta["project-folder"] || meta.cwd, projects),
             ...dirOwners,
           ]);
-          const parsed = parseProjectTaskSource(raw, { sourcePath: file.path, defaultProjects: defaults, resolveProject, resolveReference: (target) => this.resolveReference(target, file.path, accepts), taskStatuses });
+          const parsed = parseProjectTaskSource(raw, {
+            sourcePath: file.path,
+            defaultProjects: defaults,
+            resolveProject,
+            resolveReference: (target) => this.resolveReference(target, file.path, accepts),
+            taskStatuses,
+            noteDate: typeof meta.date === "string" ? meta.date : "",
+          });
           entry = { stamp, editing, parsed };
           this.cache.set(file.path, entry);
         }
@@ -677,12 +685,14 @@ export class ProjectTaskIndex {
     const enrichProj = isAll
       ? { notePaths: projects.flatMap((p) => p.notePaths || (p.notePath ? [p.notePath] : [])) }
       : project;
+    const dayCutoffHours = resolveEffectiveDayCutoff(this.app, this.settings, this.ctx.tracking?._standaloneDayCutoff);
     const { tasks: enrichedTasks, seenSids } = enrichProjectBoardTasks({
       tasks: matchedTasks,
       project: enrichProj,
       sessions,
       jobs: this.ctx.delegation?.jobs || {},
       usageMeta,
+      dayCutoffHours,
     });
     const tasks = enrichedTasks.map((task) => {
       const owner = isAll

@@ -127,7 +127,9 @@ body:not(.is-focused) .ad-spin svg {
   .ad-rt-card,
   .ad-rt-tl-item,
   .ad-ruler__bar,
-  .ad-ruler__col {
+  .ad-ruler__col,
+  .ad-ruler-time__tick,
+  .ad-ruler-time__stem {
     transition: none !important;
   }
 

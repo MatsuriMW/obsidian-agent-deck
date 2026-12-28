@@ -10,20 +10,11 @@ import {
   BOARD_COLUMN_IDS,
   MAX_PINNED_ITEMS,
   boardLayoutEquals,
-  diffEscalations,
-  groupRulerBars,
   normalizeBoardColumnOrder,
   normalizeProjectBoardLayout,
   reorderBoardColumns,
 } from "../../project-attention-model.js";
-import {
-  flashRulerTarget,
-  hasVisibleProjectTaskBoard,
-  hideAttentionRuler,
-  renderAttentionRuler,
-  renderPinDock,
-  runRulerJump,
-} from "../project-attention-ruler.js";
+import { hasVisibleProjectTaskBoard } from "../project-attention-ruler.js";
 import { batchDispatchBoardTasks, renderBoardBulkBar } from "./project-board-actions.js";
 import { sidebarProjectKey } from "../../project-folders.js";
 import { normalizeProjectRoot } from "../../host/session-paths.js";
@@ -261,6 +252,9 @@ function captureBoardLayout(board, pb) {
     includeExternal: board._includeExternal,
     sourceFilter: board._sourceFilter,
     agentFilter: board._agentFilter,
+    rulerMode: eff.rulerMode,
+    rulerWindow: eff.rulerWindow,
+    rulerLayers: eff.rulerLayers,
     savedAt: Date.now(),
   }, pb);
 }
@@ -331,8 +325,8 @@ export function computeBoardRenderSig(board, snapshot, pb) {
     board._viewMode, board._focusKey, [...(board._focusStack || [])],
     [...(board._focusExpandedSteps || [])], [...(board._focusExpandedSubtasks || [])],
     board._timelineOrder, board._timelineFilter, board._selectedStepId, board._focusSplitRatio,
-    board._agentFilter, board._sourceFilter, board._searchQuery || "", board._includeExternal, board._doneLimit,
-    board._selectedBarKey, board._focusedCardKey, board._refreshingStatus,
+    board._agentFilter, board._sourceFilter, board._searchQuery || "", board._searchHitIndex || 0, board._includeExternal, board._doneLimit,
+    board._selectedBarKey, board._focusedCardKey, board._refreshingStatus, board._timelineExtrasSig || "",
     [...(board._selectedKeys || [])], [...(board._expanded || [])], [...(board._manualCollapsed || [])],
     [...(board._inPlaceExpanded || [])], [...(board._saving || [])], [...(board._replySaving || [])],
     [...(board._agentsSettledOpen || [])],
@@ -341,6 +335,7 @@ export function computeBoardRenderSig(board, snapshot, pb) {
     [...(board._cardAltitude?.entries?.() || [])],
     (board._sessionDecided || []).length,
     eff.columnOrder, eff.tabOrder, eff.altitude, eff.timelineOrder,
+    eff.rulerMode || "status", eff.rulerWindow || "30d", eff.rulerLayers || null,
     Boolean(pb?.altitudeDock?.collapsed), pb?.pinnedTasks || [], pb?.manualOrder || {}, pb?.cardMeta || {},
     Boolean(findSavedProjectLayout(pb, snapshot?.project)),
   ]);
@@ -588,7 +583,10 @@ export function bindBoardKeyboard(rootEl, handlers) {
     if (!e || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = String(e.target?.tagName || "").toUpperCase();
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
-    if (e.key === "1" || e.key === "2" || e.key === "3") {
+    if (e.key === "/") {
+      e.preventDefault?.();
+      handlers?.onFocusSearch?.();
+    } else if (e.key === "1" || e.key === "2" || e.key === "3") {
       e.preventDefault?.();
       handlers?.onSetAltitude?.(Number(e.key) - 1);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -602,218 +600,6 @@ export function bindBoardKeyboard(rootEl, handlers) {
   };
   rootEl.addEventListener("keydown", onKeyDown);
   return () => rootEl.removeEventListener?.("keydown", onKeyDown);
-}
-
-function findSidebarSessionEl(plugin, { agent = "", sid = "" } = {}) {
-  if (!sid) return null;
-  for (const view of resolveKernelContext(plugin).ui?.views || []) {
-    const slots = view?._shell?.projectsSlots || view?.projectsSlots;
-    for (const cardEl of slots?.cardEls?.values?.() || []) {
-      const children = Array.from(cardEl?._body?.children || []);
-      const sessEl = children.find((el) => el?.dataset?.sid === sid
-        && (!agent || !el.dataset?.agent || el.dataset.agent === agent));
-      if (sessEl) return { sessEl, siblings: children };
-    }
-  }
-  return null;
-}
-
-function ensureDoneVisible(board, snap, key) {
-  const doneItems = board._filteredItems(snap)
-    .filter((it) => it.column === "done")
-    .sort((a, b) => (Number(b.sortTs) || 0) - (Number(a.sortTs) || 0));
-  const idx = doneItems.findIndex((it) => it.key === key);
-  if (idx >= board._doneLimit) {
-    board._doneLimit = Math.max(board._doneLimit, idx + 12);
-  }
-}
-
-/**
- * Jump from an Attention Ruler bar or Pin Dock chip to its matching card/list/conversation.
- */
-export function jumpBoardToKey(board, key) {
-  const snap = board?._lastSnapshot;
-  if (!snap || !key) return false;
-  const target = [...(snap.tasks || []), ...(snap.externalSessions || [])].find((it) => it.key === key) || null;
-  board._selectedBarKey = key;
-  board._focusedCardKey = key;
-  if (board._focusKey) {
-    board._focusKey = "";
-    board._focusStack = [];
-  }
-
-  return runRulerJump([
-    () => {
-      if (board._viewMode === "agents" && target) {
-        board._agentsSettledOpen?.add?.(target.agent || "__unassigned__");
-      } else if ((board._viewMode === "list" || board._viewMode === "board") && target?.column === "done") {
-        ensureDoneVisible(board, snap, key);
-      }
-      board._renderSnapshot(snap);
-      const card = board._cardEls?.get(key);
-      return flashRulerTarget(card, {
-        block: "start",
-        inline: board._viewMode === "board" ? "center" : "nearest",
-        siblings: board._cardEls?.values?.(),
-      });
-    },
-    () => {
-      if (!board._filteredItems(snap).some((it) => it.key === key)) {
-        if (target?.kind === "session" && !board._includeExternal) board._includeExternal = true;
-        if (board._agentFilter !== "all" && target && target.agent !== board._agentFilter) board._agentFilter = "all";
-        if (board._sourceFilter !== "all" && target) {
-          const src = target.kind === "session" ? "session" : (target.sourceType || "journal");
-          if (src !== board._sourceFilter) {
-            board._sourceFilter = "all";
-            if (board._sourceFilterEl) board._sourceFilterEl.value = "all";
-          }
-        }
-      }
-      board._viewMode = "list";
-      board._frozenOrder = null;
-      board._pushNavSnapshot?.();
-      if (target?.column === "done") ensureDoneVisible(board, snap, key);
-      board._renderSnapshot(snap);
-      const card = board._cardEls?.get(key);
-      return flashRulerTarget(card, {
-        block: "start",
-        inline: "nearest",
-        siblings: board._cardEls?.values?.(),
-      });
-    },
-    () => {
-      const sid = target?.sid || target?.session?.sid || target?.sids?.[0] || "";
-      const agent = target?.agent || target?.session?.agent || "";
-      const found = findSidebarSessionEl(board.plugin, { agent, sid });
-      return found ? flashRulerTarget(found.sessEl, { block: "start", siblings: found.siblings }) : false;
-    },
-    () => {
-      if (target?.session) {
-        resolveKernelContext(board.plugin).delegation?.openConversation?.(target.session);
-        return true;
-      }
-      if (target?.sourcePath && typeof board._openSource === "function") {
-        void board._openSource({ _task: target });
-        return true;
-      }
-      return false;
-    },
-  ]);
-}
-
-/**
- * Render the project or cross-project asymmetric attention ruler and Pin Dock.
- */
-export function renderBoardRulerSection(board, project, itemsScoped, profilesByKey, pb) {
-  const activeView = board._focusKey ? "focus" : board._viewMode;
-  if (!project || activeView === "focus") {
-    hideAttentionRuler(board._rulerWrap);
-    if (board._pinDockWrap && !project) board._pinDockWrap.hidden = true;
-    if (!project && board._stepRulerEl) board._stepRulerEl.hidden = true;
-    return;
-  }
-  if (board._stepRulerEl) board._stepRulerEl.hidden = true;
-
-  let rulerItems = itemsScoped;
-  let groupBy = "lifecycle";
-  if (activeView === "board" || activeView === "list") {
-    groupBy = "columns";
-  } else if (activeView === "decision") {
-    rulerItems = itemsScoped.filter((it) => profilesByKey.get(it.key)?.segment === "attention");
-    groupBy = "single";
-  } else if (activeView === "progress") {
-    rulerItems = itemsScoped.filter((it) => it.column === "doing");
-    groupBy = "single";
-  } else if (activeView === "publish") {
-    rulerItems = itemsScoped.filter((it) => it.column === "todo");
-    groupBy = "single";
-  }
-
-  const profiles = rulerItems.map((it) => profilesByKey.get(it.key)).filter(Boolean);
-  const { escalating, nextHeights } = diffEscalations(board._barHeights, profiles);
-  board._barHeights = nextHeights;
-
-  const colSig = groupBy === "columns" ? `|${(pb.columnOrder || []).join(",")}` : "";
-  const freezeKey = `${project.id}|${activeView}|${board._agentFilter}${colSig}`;
-  if (board._frozenViewKey !== freezeKey) {
-    board._frozenOrder = null;
-    board._frozenViewKey = freezeKey;
-  }
-  const groups = groupRulerBars(profiles, {
-    manualOrder: pb.manualOrder || {},
-    frozenOrder: (activeView === "list" || activeView === "decision") ? board._frozenOrder : null,
-    groupBy,
-    columnOrder: pb.columnOrder,
-  });
-  if ((activeView === "list" || activeView === "decision") && !board._frozenOrder && groups.length) {
-    board._frozenOrder = groups.flatMap((g) => g.bars.map((b) => b.key));
-  }
-
-  const itemByKey = new Map(itemsScoped.map((it) => [it.key, it]));
-  const isAll = Boolean(project?.isAll);
-  renderAttentionRuler(board._rulerWrap, {
-    groups,
-    selectedKey: board._selectedBarKey,
-    escalating,
-  }, {
-    describeProject: isAll ? (bar) => bar.projectName || "" : () => "",
-    describeMeta: () => "",
-    onSelect: (bar) => board._jumpToCard(bar.key),
-    onReorder: (groupKey, sourceKey, targetKey, after) => {
-      const grp = groups.find((g) => g.key === groupKey);
-      if (!grp) return;
-      const ids = grp.bars.map((b) => b.key).filter((k) => k !== sourceKey);
-      ids.splice(ids.indexOf(targetKey) + Number(after), 0, sourceKey);
-      board._frozenOrder = null;
-      board._mutateBoardSettings((s) => { s.manualOrder[groupKey] = ids; }, { rerender: true });
-    },
-    onContextMenu: (bar, event) => {
-      const task = itemByKey.get(bar.key);
-      if (!task) return;
-      const menu = new Menu();
-      menu.setUseNativeMenu?.(false);
-      enableMenuSafeTriangle(menu);
-      const isPinned = (pb.pinnedTasks || []).includes(task.key);
-      menu.addItem((it) => it.setTitle(isPinned ? t("取消置顶") : t("置顶到快捷槽")).setIcon(isPinned ? "pin-off" : "pin").onClick(() => {
-        board._mutateBoardSettings((s) => {
-          s.pinnedTasks = isPinned ? s.pinnedTasks.filter((k) => k !== task.key) : [task.key, ...s.pinnedTasks].slice(0, MAX_PINNED_ITEMS);
-        }, { rerender: true });
-      }));
-      menu.addItem((it) => it.setTitle(t("专注批阅")).setIcon("panel-right-open").onClick(() => {
-        board._focusKey = task.key;
-        board._pushNavSnapshot();
-        if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
-      }));
-      if (task.kind !== "session") {
-        menu.addItem((it) => it.setTitle(t("标记为 DONE")).setIcon("check").onClick(() => {
-          const card = board._cardEls.get(task.key);
-          if (card) void board._commitStatus(card, "DONE", { undoable: true });
-        }));
-        menu.addItem((it) => it.setTitle(t("打开来源笔记")).setIcon("file-text").onClick(() => void board._index.openSource(task)));
-      }
-      menu.showAtMouseEvent(event);
-    },
-  });
-
-  const pinnedItems = (pb.pinnedTasks || [])
-    .map((k) => itemByKey.get(k))
-    .filter(Boolean)
-    .map((it) => {
-      const prof = profilesByKey.get(it.key);
-      return {
-        key: it.key,
-        title: prof?.title || it.title,
-        tone: prof?.tone || "todo",
-        colorTone: prof?.colorTone || prof?.tone || "todo",
-        badge: prof?.segment === "attention" ? "●" : "",
-      };
-    });
-  renderPinDock(board._pinDockWrap, pinnedItems, {
-    onSelect: (item) => board._jumpToCard(item.key),
-    onUnpin: (item) => board._mutateBoardSettings((s) => {
-      s.pinnedTasks = s.pinnedTasks.filter((k) => k !== item.key);
-    }, { rerender: true }),
-  });
 }
 
 function renderBoardLogsStrip(logsEl, app, logNotes = [], show = false) {

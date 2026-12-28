@@ -169,9 +169,12 @@ test("collectAgentSummaries, partitionProgressItems, paginateSummaryList, and se
     cardMeta: { "t1": { importance: "high", estimateMinutes: 45 }, "bad": { importance: "invalid", estimateMinutes: -5 } },
   });
   assert.equal(ALL_PROJECTS_ID, "__all__");
-  assert.equal(PROJECT_BOARD_UI_VERSION, 3);
+  assert.equal(PROJECT_BOARD_UI_VERSION, 4);
   assert.deepEqual(PRIMARY_BOARD_TABS, ["decision", "progress", "publish", "agents", "board", "list"]);
-  assert.equal(settings.version, 3);
+  assert.equal(settings.version, 4);
+  assert.equal(settings.rulerMode, "status");
+  assert.equal(settings.rulerWindow, "30d");
+  assert.deepEqual(settings.rulerLayers, { tasks: true, sessions: true, btw: true, memories: true });
   assert.equal(settings.altitude, 2);
   assert.equal(settings.pinnedTasks.length, MAX_PINNED_ITEMS);
   assert.equal(settings.tabOrder[0], "agents");
@@ -202,12 +205,28 @@ test("collectAgentSummaries, partitionProgressItems, paginateSummaryList, and se
     includeExternal: true,
     sourceFilter: "project",
     agentFilter: "all",
+    rulerMode: "status",
+    rulerWindow: "30d",
+    rulerLayers: { tasks: true, sessions: true, btw: true, memories: true },
     savedAt: 1234,
   });
-  const l1 = normalizeProjectBoardLayout({ viewMode: "list", altitude: 1, savedAt: 10 });
-  const l2 = normalizeProjectBoardLayout({ viewMode: "list", altitude: 1, savedAt: 999 });
+  const v3Upgraded = normalizeProjectBoardSettings({
+    version: 3,
+    rulerMode: "time",
+    rulerWindow: "90d",
+    rulerLayers: { btw: false, memories: false },
+  });
+  assert.equal(v3Upgraded.version, 4);
+  assert.equal(v3Upgraded.rulerMode, "time");
+  assert.equal(v3Upgraded.rulerWindow, "90d");
+  assert.deepEqual(v3Upgraded.rulerLayers, { tasks: true, sessions: true, btw: false, memories: false });
+  const l1 = normalizeProjectBoardLayout({ viewMode: "list", altitude: 1, rulerMode: "time", rulerWindow: "7d", savedAt: 10 });
+  const l2 = normalizeProjectBoardLayout({ viewMode: "list", altitude: 1, rulerMode: "time", rulerWindow: "7d", savedAt: 999 });
   assert.equal(boardLayoutEquals(l1, l2), true);
   assert.equal(boardLayoutEquals(l1, { ...l2, altitude: 2 }), false);
+  assert.equal(boardLayoutEquals(l1, { ...l2, rulerMode: "status" }), false);
+  assert.equal(boardLayoutEquals(l1, { ...l2, rulerWindow: "30d" }), false);
+  assert.equal(boardLayoutEquals(l1, { ...l2, rulerLayers: { btw: false } }), false);
 
   const customCols = normalizeProjectBoardSettings({ columnOrder: ["review", "doing"] });
   assert.deepEqual(customCols.columnOrder, ["review", "doing", "todo", "done", "paused"]);
@@ -855,6 +874,166 @@ test("renderAttentionRuler never falls back to project or agent metadata, and su
   assert.equal(host._tipEl.children[1]?.classList?.contains("ad-ruler__tip-title"), true);
   assert.equal(host._tipEl.children[1]?.textContent, "Cross project item");
   assert.equal(host._tipEl.textContent.includes("codex"), false);
+});
+
+test("renderAttentionRuler supports time-axis mode, honest day-only hover tooltip without fake 12:00, and dual-mode search states", () => {
+  const host = element();
+  const modeClicks = [];
+  const winClicks = [];
+  const layerClicks = [];
+  const undatedClicks = [];
+  const bucketClicks = [];
+  const stepClicks = [];
+
+  const dayBucket = {
+    key: "slot:10",
+    xPct: 20,
+    height: 68,
+    count: 1,
+    hitCount: 1,
+    dominantTone: "memory",
+    dominantColorTone: "memory",
+    dominantKind: "memory",
+    hasBtw: false,
+    hasMemory: true,
+    precision: "day",
+    primaryEvent: {
+      key: "memory:m1",
+      kind: "memory",
+      title: "Cache invalidation rule",
+      day: "2026-12-20",
+      ts: new Date(2026, 11, 20, 12, 0, 0, 0).getTime(),
+      tsPrecision: "day",
+      tone: "memory",
+      colorTone: "memory",
+      stateLabel: "Memory",
+    },
+    events: [{
+      key: "memory:m1",
+      kind: "memory",
+      title: "Cache invalidation rule",
+      day: "2026-12-20",
+      ts: new Date(2026, 11, 20, 12, 0, 0, 0).getTime(),
+      tsPrecision: "day",
+      tone: "memory",
+      colorTone: "memory",
+      stateLabel: "Memory",
+    }],
+    matchedEvents: [{ key: "memory:m1" }],
+  };
+  const dimBucket = {
+    key: "slot:50",
+    xPct: 80,
+    height: 40,
+    count: 1,
+    hitCount: 0,
+    dominantTone: "done",
+    dominantColorTone: "done",
+    dominantKind: "task",
+    hasBtw: false,
+    hasMemory: false,
+    precision: "exact",
+    primaryEvent: {
+      key: "t-old",
+      kind: "task",
+      title: "Old done task",
+      ts: new Date(2026, 11, 25, 14, 30, 0, 0).getTime(),
+      tsPrecision: "exact",
+      tone: "done",
+      colorTone: "done",
+      stateLabel: "DONE",
+    },
+    events: [{ key: "t-old", kind: "task", title: "Old done task", tone: "done", colorTone: "done", stateLabel: "DONE" }],
+    matchedEvents: [],
+  };
+
+  renderAttentionRuler(host, {
+    mode: "time",
+    modeToggle: true,
+    windowPreset: "30d",
+    layers: { tasks: true, sessions: true, btw: true, memories: true },
+    undatedCount: 3,
+    timeAxis: {
+      bands: [{ key: "wk:2026-12-19", startPct: 10, widthPct: 10, isWeekend: true }],
+      labels: [{ key: "lbl:0", xPct: 0, text: "12/01", edge: "start" }, { key: "lbl:1", xPct: 100, text: "12/30", edge: "end" }],
+      buckets: [dayBucket, dimBucket],
+    },
+    search: {
+      active: true,
+      hitKeys: new Set(["memory:m1"]),
+      snippetsByKey: new Map([["memory:m1", "Matched cache snippet"]]),
+      hitTotal: 1,
+      hitIndex: 0,
+      currentHitKey: "memory:m1",
+    },
+  }, {
+    onModeChange: (m) => modeClicks.push(m),
+    onWindowChange: (w) => winClicks.push(w),
+    onToggleLayer: (l) => layerClicks.push(l),
+    onSelectUndated: () => undatedClicks.push(true),
+    onSelectBucket: (b) => bucketClicks.push(b.key),
+    onStepSearchHit: (d) => stepClicks.push(d),
+  });
+
+  assert.equal(host.classList.contains("is-time-mode"), true);
+  assert.equal(host._barsEl.hidden, true);
+  assert.equal(host._timeEl.hidden, false);
+  assert.equal(host._headEl._undatedBtn.hidden, false);
+  assert.match(host._headEl._undatedBtn.textContent, /3/);
+
+  const ticks = host._rulerTickEls;
+  assert.equal(ticks.length, 2);
+  assert.equal(ticks[0].classList.contains("is-search-hit"), true);
+  assert.equal(ticks[0].classList.contains("is-search-current"), true);
+  assert.equal(ticks[1].classList.contains("is-search-dim"), true);
+  assert.equal(ticks[0].draggable, false);
+
+  // Day-precision bucket hover shows YYYY-MM-DD and NEVER fabricates 12:00
+  ticks[0].events.mouseenter();
+  assert.equal(host._tipEl.hidden, false);
+  const tipTime = host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-time"))[0]?.textContent;
+  assert.equal(tipTime, "2026-12-20");
+  assert.equal(tipTime.includes("12:00"), false);
+  assert.equal(host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-detail"))[0]?.textContent, "Matched cache snippet");
+
+  ticks[0].events.click({ stopPropagation() {} });
+  host._headEl._modeBtns.get("status").events.click({ stopPropagation() {} });
+  host._headEl._winBtns.get("7d").events.click({ stopPropagation() {} });
+  host._headEl._layerBtns.get("btw").events.click({ stopPropagation() {} });
+  host._headEl._undatedBtn.events.click({ stopPropagation() {} });
+  host._headEl._nextBtn.events.click({ stopPropagation() {} });
+  assert.deepEqual(bucketClicks, ["slot:10"]);
+  assert.deepEqual(modeClicks, ["status"]);
+  assert.deepEqual(winClicks, ["7d"]);
+  assert.deepEqual(layerClicks, ["btw"]);
+  assert.equal(undatedClicks.length, 1);
+  assert.deepEqual(stepClicks, [1]);
+
+  // Status mode with search active applies hit/dim/current classes cleanly
+  renderAttentionRuler(host, {
+    mode: "status",
+    modeToggle: true,
+    groups: [{
+      key: "col:todo",
+      bars: [
+        { key: "k-hit", title: "Hit task", tone: "todo", height: 40 },
+        { key: "k-miss", title: "Other task", tone: "todo", height: 40 },
+      ],
+    }],
+    search: {
+      active: true,
+      hitKeys: new Set(["k-hit"]),
+      snippetsByKey: new Map([["k-hit", "Snippet hit"]]),
+      hitTotal: 1,
+      hitIndex: 0,
+      currentHitKey: "k-hit",
+    },
+  });
+  assert.equal(host._timeEl.hidden, true);
+  assert.equal(host._barsEl.hidden, false);
+  assert.equal(host._rulerBarEls[0].classList.contains("is-search-hit"), true);
+  assert.equal(host._rulerBarEls[0].classList.contains("is-search-current"), true);
+  assert.equal(host._rulerBarEls[1].classList.contains("is-search-dim"), true);
 });
 
 }

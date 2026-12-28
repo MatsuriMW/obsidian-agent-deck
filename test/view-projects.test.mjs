@@ -459,3 +459,55 @@ test("renderProjectFolderActions exposes New project alongside Add folder and Re
   assert.ok(labels.some((l) => /Add project folder|添加项目文件夹/i.test(l)));
   assert.ok(labels.some((l) => /Restore removed projects|恢复已移除的项目/i.test(l)));
 });
+
+test("zero-duplicate-ruler invariant: sidebar hides its ruler when Project Task Board is visible in either status or time mode", () => {
+  const root = path.resolve("/projects").split(path.sep).join("/");
+  const dirA = `${root}/alpha`;
+  for (const boardRulerMode of ["status", "time"]) {
+    const boardView = {
+      _closed: false,
+      _viewMode: "board",
+      containerEl: { isShown: () => true },
+    };
+    const slots = {
+      dragged: null,
+      restoreButton: element("button"),
+      head: { _sub: element("span") },
+      rulerWrap: element(),
+      pinDock: element(),
+      cardEls: new Map(),
+      list: element(),
+    };
+    const view = {
+      hostFilter: "all",
+      collapsedProjectFolders: new Set(),
+      projectFolderLimits: new Map(),
+      _projectBarHeights: new Map(),
+      _selectedProjectBar: "",
+      _syncEmpty() {},
+      plugin: {
+        app: {
+          vault: { getAbstractFileByPath: () => null },
+          metadataCache: { getFirstLinkpathDest: () => null },
+          workspace: {
+            openLinkText() {},
+            getLeavesOfType: (type) => (type === "agent-deck-project-task-board" ? [{ view: boardView }] : []),
+          },
+        },
+        settings: {
+          projectFolders: { Alpha: dirA },
+          ui: {
+            projectBoard: { version: 4, rulerMode: boardRulerMode },
+            sidebarProjects: { version: 3, folders: [], details: {}, order: {} },
+          },
+        },
+        jobs: {},
+        agentEnabled: () => true,
+        saveSettings() {},
+      },
+    };
+    const live = [{ sid: "s1", agent: "codex", cwd: dirA, state: "needs-approval", lastAt: 200 }];
+    renderSidebarProjects(view, slots, live, [], 7, Date.now());
+    assert.equal(slots.rulerWrap.hidden, true, `sidebar ruler must stay hidden while board is visible in ${boardRulerMode} mode`);
+  }
+});
