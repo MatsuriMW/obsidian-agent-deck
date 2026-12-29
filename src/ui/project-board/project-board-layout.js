@@ -1,6 +1,7 @@
 // Cross-note project command workbench DOM layout builder.
 
 import { t } from "../../i18n.js";
+import { createBoardSearchBar } from "./project-board-search-bar.js";
 
 export function buildBoardLayout(board, {
   columnTargetKw,
@@ -38,6 +39,14 @@ export function buildBoardLayout(board, {
     e?.preventDefault?.();
     await board._submitQuickTodo();
   });
+
+  board._searchBar = createBoardSearchBar(filters, {
+    timers: board._timers,
+    initialValue: board._searchQuery || "",
+    onQueryChange: (q) => board._setSearchQuery(q),
+    onStepHit: (delta) => board._stepSearchHit(delta),
+  });
+  board._searchInputEl = board._searchBar.input;
 
   board._sourceFilterEl = filters.createEl("select", { cls: "ad-select ad-select--xs" });
   for (const [val, text] of [
@@ -86,6 +95,15 @@ export function buildBoardLayout(board, {
   board._warningEl.hidden = true;
   board._errorEl = root.createDiv({ cls: "ad-project-task-board__error", attr: { role: "alert" } });
   board._errorEl.hidden = true;
+  board._searchEmptyEl = root.createDiv({ cls: "ad-ptb-search-empty" });
+  board._searchEmptyEl.hidden = true;
+  board._searchEmptyTextEl = board._searchEmptyEl.createSpan({ cls: "ad-ptb-search-empty__text" });
+  const clearSearchBtn = board._searchEmptyEl.createEl("button", {
+    cls: "ad-btn ad-btn--xs",
+    text: t("清空搜索"),
+    attr: { type: "button" },
+  });
+  clearSearchBtn.addEventListener("click", () => board._setSearchQuery(""));
 
   board._columnsEl = root.createDiv({ cls: "ad-project-task-board__columns", attr: { "aria-label": t("项目任务看板"), "data-ad-scroll": "x" } });
   board._listEl = root.createDiv({ cls: "ad-project-task-board__list", attr: { "aria-label": t("项目任务列表"), "data-ad-scroll": "y" } });
@@ -148,6 +166,7 @@ export function buildBoardLayout(board, {
     },
   });
   board._keyCleanup = bindBoardKeyboard(root, {
+    onFocusSearch: () => board._searchBar?.focus?.(),
     onSetAltitude: (level) => board._setAltitude(level),
     onMoveSelection: (delta) => board._moveSelection(delta),
     onFocusSelected: () => {
@@ -166,6 +185,10 @@ export function buildBoardLayout(board, {
         board._focusKey = "";
         board._pushNavSnapshot();
         if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
+        return true;
+      }
+      if (board._searchQuery) {
+        board._setSearchQuery("");
         return true;
       }
       if (board._selectedKeys.size > 0 || board._focusedCardKey) {

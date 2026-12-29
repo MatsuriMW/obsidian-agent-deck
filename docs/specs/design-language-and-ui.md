@@ -12,13 +12,13 @@
 | **视图层** | `views/sidebar.css` → `views/sidebar-cards.css` → `views/editor.css` → `views/keyword.css` → `views/record-views.css` → `views/fractal-board.css` → `views/project-task-board.css` → `views/project-board-cards.css` → `views/project-board-focus.css` → `views/settings.css`、`views/settings-agents.css`、`views/settings-tabs.css` → `views/modals.css` → `views/conversation.css` → `views/workbench.css` → `views/reply-inbox.css` → `views/review.css` → `views/memory-board.css` → `views/memory-graph.css` | 侧栏与卡片、编辑器 pill/拖放、TODOseq 关键词、AI 记录四视图（`.ad-record-table-wrap`）、分形看板、跨笔记项目任务看板（`.ad-project-task-board`）、5 页设置（`.ad-settings`）、通用核心弹窗、只读对话与权限弹窗、工作台、回复信箱、回顾、记忆看板与审阅导入弹窗及双主题知识图谱（`.ad-mem-graph`）；受 `CSS_VIEW_SURFACES` 门禁约束，禁止跨表面借用私有类 |
 | **动效层** | `base/motion.css` | `@keyframes`、失焦暂停呼吸（`body:not(.is-focused)`）与 `prefers-reduced-motion: reduce` 降级 |
 
-- **UI 子层与样式 1:1 边界**：`src/ui/` 4 共享原语（`icons.js`、`ui-primitives.js`、`project-attention-ruler.js`、`project-folder-picker.js`）为 `ui-shared`，禁反引 13 界面子目录；`index.css` 与 `base/`（10 共享 + `motion.css`）/`views/`（19 单表面）1:1 双射，`base/pills.css`/`inline-note.css` 顶层仅 Token 块不放行视图根类，`.ad-journal-sort__*` 收口 `base/controls.css`，`views/modals.css` 仅留通用弹窗。
+- **UI 子层与样式 1:1 边界**：`src/ui/` 6 共享原语（`icons.js`、`ui-primitives.js`、`project-attention-ruler.js`、`ruler-header-controls.js`、`ruler-time-axis-view.js`、`project-folder-picker.js`）为 `ui-shared`，禁反引 13 界面子目录；`index.css` 与 `base/`（10 共享 + `motion.css`）/`views/`（19 单表面）1:1 双射，`base/pills.css`/`inline-note.css` 顶层仅 Token 块不放行视图根类，`.ad-journal-sort__*` 收口 `base/controls.css`，`views/modals.css` 仅留通用弹窗。
 - **门禁与形式化证明**：[`lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 校验表面归属、嵌套 `color-mix()` 发光、Color 4、`.ad-settings` 词边界与 JS `el["style"]`/拼接绕过；豁免须写 `-- <reason>`（详见 [`lint-formal-proofs.md`](lint-formal-proofs.md) 与 [`lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs)）。
 
 ## 2. CSS Token（`src/styles/base/tokens.css`）
 
 - 作用域限定在 `.ad-view`、`.ad-settings`、`.ad-modal`、`.ad-review`、`.ad-mem-graph`（`.ad-settings` 局部覆写 `--ad-radius: 10px`；`--ad-accent` 统一使用基于 `--interactive-accent` 与 `--text-muted` 柔化混色后的品牌强调色，Settings 激活态与 `.ad-about-update` 禁止直用未混色的 `var(--interactive-accent)`）。
-- 表面/文字映射 Obsidian `--background-*`/`--text-*`（`--ad-surface`/`--ad-ink`/`--ad-muted`/`--ad-faint`/`--ad-line`）；语义色 `--ad-accent` / `--ad-good` / `--ad-warn` / `--ad-bad` / `--ad-star`；数字字体 `--ad-figure`；控件/胶囊尺寸与混色旋钮走 `--ad-ctrl-*`、`--ad-pill-*`（不写重复样式补丁）。
+- 表面/文字映射 Obsidian `--background-*`/`--text-*`（`--ad-surface`/`--ad-ink`/`--ad-muted`/`--ad-faint`/`--ad-line`）；语义色 `--ad-accent` / `--ad-good` / `--ad-warn` / `--ad-bad` / `--ad-star` 及时间轴/搜索投影令牌 `--ad-ruler-{btw,memory,hit}`；数字字体 `--ad-figure`；控件/胶囊走 `--ad-ctrl-*`、`--ad-pill-*`。
 - 容器外 DOM（`views/editor.css`、`views/record-views.css`、`body` 下的 `.ad-fly-layer`）须使用 Obsidian 原生变量或显式 fallback。
 
 ## 3. 布局与交互约束
@@ -30,8 +30,8 @@
 - **侧栏密度与「现在」分组**：
   - `1–3` 个可见 Agent 显横条，`4+` 个切紧凑卡片；拖拽时不支持委派的卡片（`.is-no-drop`，含 `trackingOnly`）在 `body.ad-dragging-item` 期间灰显并阻断落放（`.is-drop-blocked`）。
   - 侧栏按项目分组时与看板、日记共用登记名。新装激活态由 `src/core/onboarding-model.js` 与 `src/ui/sidebar/onboarding-card.js` 驱动（`with-history` / `ready-to-try` / `web-handoff` 三分流，吸收 7 天载入提示并附源码模式一键切换实时预览；桌面宿主 `isDesktopHost(app)` 与老用户升级态不弹出；断档回归显示「上次停在」，激活结束后最多展示一条渐进提示）。
-  - 「现在」支持「项目 / 状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页上限 30 张）。侧栏顶栏支持切换「总览 | 项目」（`ui.sidebarMode`），页头带 `kanban` 打开全部项目指挥台；「项目」页顶部（`7/30/120 天` + 共享注意力刻度尺）严格吸顶固定，仅下方项目卡列表滚动；当项目任务看板打开时，侧栏自动隐藏自身刻度尺以避免双刻度尺干扰判断，并在单项目看板下同步锁定仅展示该项目的会话集合，关闭后恢复全量列表与刻度尺。置顶优先，再按 A/B/C（兼容 P0–P3）和最近活动排序，同组支持拖动和恢复默认顺序。
-  - 日记编辑与阅读视图顶部（`src/ui/editor/journal-sort-controls.js`）提供排序（`status`/`newest`/`oldest`）、**按项目分组**及当天未添加本地项目文件夹提示（排除已登记子目录、已关联、隐藏、远端和子执行）。可新增独立目录或核对路径后归入已有项目。侧栏添加弹窗可二次确认解除关联。目标改名、换路径或隐藏时暂停关联，不改写正文；今日日记跨天 `- 📎 续聊` 渲染与常规任务行统一的无框 Agent 徽标、悬停显底线及静音色元信息，仅活跃/等待中会话挂进度胶囊（`.ad-prog[data-continuation="1"]`，已归档不再画 100% 满条，点击打开会话且屏蔽右键冒泡）。
+  - 「现在」支持「项目 / 状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页 ≤30 张）。侧栏顶栏切「总览 | 项目」（`ui.sidebarMode`），页头 `kanban` 打开全部项目指挥台；「项目」页顶部（`7/30/120 天` + 刻度尺）吸顶固定，看板可见（含列序/时间轴任一模式）时侧栏自动隐藏自身刻度尺并在单项目看板下锁定展示该项目，关闭后恢复。置顶优先，再按 A/B/C（兼容 P0–P3）和最近活动排序，同组可拖动与恢复默认。
+  - 日记编辑与阅读视图顶部（`src/ui/editor/journal-sort-controls.js`）支持排序（`status`/`newest`/`oldest`）、**按项目分组**与当天未添加本地项目提示（排除已登记子目录/关联/隐藏/远端/子执行）；侧栏添加弹窗可二次确认解绑，目标改名/换路径/隐藏时暂停关联不改正文；今日日记跨天 `- 📎 续聊` 复用无框 Agent 徽标、悬停底线与静音元信息，仅活跃/等待会话挂进度胶囊（`.ad-prog[data-continuation="1"]`，点击开会话并屏蔽右键冒泡）。
 - **记录折叠、四视图与进度**：
   - 顶层 AI 记录默认以表格展示（`aiRecordDefaultView: "table"`，单行展示时走无表头上下紧凑 B2 排版，≥2 行显示浅色 `# / 提问 / 结论` 表头，提问与母任务标题重复时自动折叠提问列；可在设置切换「表格／大纲／卡片／时间线」，单条行尾支持覆盖写入 `aiRecordViews`，仅作用于编辑与阅读视图、不改写 Markdown 原文）；视图「导出」菜单支持 PDF/HTML/Markdown/JSON/CSV 与剪贴板。待答 `❓` 行尾显「回复」，已绑定可续聊的 `waiting`/`done` 胶囊与光标所在已完成后台任务行尾显「继续追问」，分形看板已完成管家波次（`nextTaskCount > 0`）提供「派发第 N 轮」主按钮。
   - 后台执行只在母块下方显一条进度行（螺旋日程能表示同一会话时让出），完成后移除；**禁止把步骤数估算为完成百分比**。
@@ -44,7 +44,7 @@
   - **Dreaming（`src/ui/settings/dream.js`）**：记忆工作区、Dreaming 核心（单文件记忆路径仅在迁移前显示）与共享记忆（`MemoryBoardView` 对 `status: proposed` 显示琥珀色 `.ad-memory-board__proposed`）。
   - **实验功能（`src/ui/settings/experimental.js`）**：外部 Agent 接入（`mcp-clients` 与 `recall-hooks` 默认折叠并显示连接计数、本地 FTS5 状态与握手测试；「隐私与目录隔离」直跳并展开「委派 → 路由与发送规则 → 更多设置」不注入目录）。
   - **关于（`src/ui/settings/about.js`）**：简介标语下方展示 `开发者：马自立`（抖音 / 小红书）与 `用户群：`（抖音 / 小红书 + 悬停二维码浮层 `.ad-about-qr-pop` / Discord）图标按钮（`.ad-about-author` · `button.ad-about-social-btn`）；桌面专属按钮经 `src/host/host-bridge.js` `isDesktopHost(app)` 判断让位，内置 Agent 徽标列表（`about-agents`）默认折叠。
-- **跨笔记项目任务指挥台（`src/ui/project-board/`）**：吸顶 3 层承接历史前进/后退、`__all__` 全部项目切换、可拖序 6 主视图（`待决策 / 进行中 / 待派发 / 智能体 / 看板 / 全部`，`预估时间` 入 `…` 菜单）、快速添加 TODO、来源/Agent 筛选、注意力刻度尺与 Pin Dock（≤5）。单击正文折叠/展开；多选走右键（含二级「修改任务状态」）/ `⌘/Ctrl+单击` / 复选框；待决策首按钮为状态调整（外部会话可记入项目笔记），配正交追问/派发/查看、卡内 `❓` 回复与 4s 撤回；自适应胶囊、分视图字阶、左下角黑白密度浮窗（0/1/2 档，嵌入与窄屏降级顶栏分段）及专注双栏。详见 [`project-workbench-fusion-spec.zh-CN.md`](project-workbench-fusion-spec.zh-CN.md)。
+- **跨笔记项目任务指挥台（`src/ui/project-board/`）**：吸顶 3 层承接历史导航、`__all__` 切换、可拖序 6 主视图（`待决策/进行中/待派发/智能体/看板/全部`，`预估时间` 入 `…`）、快速添加 TODO、来源/Agent 筛选、实时搜索栏（`.ad-ptb-search`，IME 保护 + 120ms 防抖，`/` 聚焦、`Esc` 清空、`Enter`/`Shift+Enter` 步进）、共享注意力刻度尺与 Pin Dock（≤5）。刻度尺默认 `列序` 1:1 映射列序，可切 `时间轴`（Time Texture：`7d/30d/90d/全部`、周末/月带 `<= 40`、四图层 `任务/会话//btw/记忆`、`未标日期 (N)` 与诚实时间浮卡）；搜索态列序保留完整列地理并将非命中压淡（命中亮 `--ad-ruler-hit` 顶帽），时间轴跨四图层点亮时间簇。单击折叠/展开，右键（含二级状态菜单）/`⌘/Ctrl+单击`/复选框多选，配左下角 3 档密度浮窗（嵌入/窄屏降级顶栏分段）与专注双栏。详见 [`project-workbench-fusion-spec.zh-CN.md`](project-workbench-fusion-spec.zh-CN.md)。
 - **AI 协作回顾（`src/ui/review/review-view.js` · `views/review.css`）**：热力图、控件、KPI、洞察常驻；作息/Agent/模型/项目/跨会话任务/明细/安全护栏可折叠（`h2 > button.ad-review__fold` + `aria-expanded`/`aria-controls`，`section.is-collapsed` 隐藏 `.ad-review__sectionbody`）。安全与跨会话任务默认折叠，`dashboardCollapsed` 仅存非默认项；项目表前 10 行、模型表前 5 行，展开态不持久化。
 - **图谱溯源**：来源节点与详情通过 Obsidian 元数据解析真实笔记与块锚点，缺失时不生成空白文件。
 

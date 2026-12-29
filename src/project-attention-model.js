@@ -2,10 +2,16 @@
 // view grouping, priority normalization, read-digest staging, and 6-dot pagination.
 
 import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "./core/session-title-core.js";
+import {
+  DEFAULT_TIME_AXIS_LAYERS,
+  TIME_AXIS_WINDOWS,
+  normalizeTimeAxisLayers,
+  normalizeTimeAxisWindow,
+} from "./core/attention-time-axis.js";
 
 export const ALL_PROJECTS_ID = "__all__";
 export const MAX_PINNED_ITEMS = 5;
-export const PROJECT_BOARD_UI_VERSION = 3;
+export const PROJECT_BOARD_UI_VERSION = 4;
 export const PRIMARY_BOARD_TABS = Object.freeze([
   "decision",
   "progress",
@@ -682,6 +688,20 @@ function clampFocusSplitRatio(val, fallback = 50) {
   return Math.max(30, Math.min(70, Math.round(n)));
 }
 
+function normalizeRulerMode(raw, fallback = "status") {
+  if (raw === "time" || raw === "status") return raw;
+  return fallback === "time" ? "time" : "status";
+}
+
+function rulerLayersEqual(a, b) {
+  const la = normalizeTimeAxisLayers(a);
+  const lb = normalizeTimeAxisLayers(b);
+  return la.tasks === lb.tasks
+    && la.sessions === lb.sessions
+    && la.btw === lb.btw
+    && la.memories === lb.memories;
+}
+
 /**
  * Normalize a single saved project-level board layout snapshot.
  * @param {Record<string, any>} [raw]
@@ -696,6 +716,8 @@ export function normalizeProjectBoardLayout(raw = {}, fallback = {}) {
   const validSources = new Set(["all", "project", "journal", "session"]);
   const altRaw = Number(src.altitude);
   const fbAlt = Number(fb.altitude);
+  const fbWindow = normalizeTimeAxisWindow(fb.rulerWindow);
+  const fbLayers = normalizeTimeAxisLayers(fb.rulerLayers, DEFAULT_TIME_AXIS_LAYERS);
   return {
     viewMode: validModes.has(src.viewMode) ? src.viewMode : (validModes.has(fb.viewMode) ? fb.viewMode : "board"),
     columnOrder: normalizeBoardColumnOrder(Array.isArray(src.columnOrder) ? src.columnOrder : fb.columnOrder),
@@ -706,6 +728,9 @@ export function normalizeProjectBoardLayout(raw = {}, fallback = {}) {
     includeExternal: typeof src.includeExternal === "boolean" ? src.includeExternal : (typeof fb.includeExternal === "boolean" ? fb.includeExternal : true),
     sourceFilter: validSources.has(src.sourceFilter) ? src.sourceFilter : (validSources.has(fb.sourceFilter) ? fb.sourceFilter : "all"),
     agentFilter: typeof src.agentFilter === "string" && src.agentFilter ? src.agentFilter : (typeof fb.agentFilter === "string" && fb.agentFilter ? fb.agentFilter : "all"),
+    rulerMode: normalizeRulerMode(src.rulerMode, normalizeRulerMode(fb.rulerMode, "status")),
+    rulerWindow: TIME_AXIS_WINDOWS.includes(src.rulerWindow) ? src.rulerWindow : fbWindow,
+    rulerLayers: normalizeTimeAxisLayers(src.rulerLayers, fbLayers),
     savedAt: Number.isFinite(Number(src.savedAt)) && Number(src.savedAt) > 0 ? Math.round(Number(src.savedAt)) : 0,
   };
 }
@@ -723,7 +748,10 @@ export function boardLayoutEquals(a, b) {
     && la.focusSplitRatio === lb.focusSplitRatio
     && la.includeExternal === lb.includeExternal
     && la.sourceFilter === lb.sourceFilter
-    && la.agentFilter === lb.agentFilter;
+    && la.agentFilter === lb.agentFilter
+    && la.rulerMode === lb.rulerMode
+    && la.rulerWindow === lb.rulerWindow
+    && rulerLayersEqual(la.rulerLayers, lb.rulerLayers);
 }
 
 /**
@@ -772,6 +800,9 @@ export function normalizeProjectBoardSettings(raw = {}) {
     manualOrder: src.manualOrder && typeof src.manualOrder === "object" ? { ...src.manualOrder } : {},
     readDigests: src.readDigests && typeof src.readDigests === "object" ? { ...src.readDigests } : {},
     timelineOrder: src.timelineOrder === "desc" ? "desc" : "asc",
+    rulerMode: normalizeRulerMode(src.rulerMode, "status"),
+    rulerWindow: normalizeTimeAxisWindow(src.rulerWindow),
+    rulerLayers: normalizeTimeAxisLayers(src.rulerLayers, DEFAULT_TIME_AXIS_LAYERS),
     lastProject: typeof src.lastProject === "string" ? src.lastProject : "",
     lastViewMode: validModes.has(src.lastViewMode) ? src.lastViewMode : "",
     cardMeta,

@@ -1493,3 +1493,293 @@ test("Refresh status button triggers live agent rescan on desktop, skips scan on
   assert.equal(rescanCalls, 1);
   await view.onClose();
 });
+
+test("board supports time-axis mode toggle, weekend bands, undated chip, bucket cycling, and /btw + Dream memory jumps", async () => {
+  const now = Date.now();
+  const DAY = 86_400_000;
+  const tasksList = [
+    task("t-undated", "todo", { kw: "TODO", title: "Backlog without date", sourcePath: "Projects/Alpha.md", eventTs: 0, sortTs: 0, tsPrecision: "none" }),
+    task("t-early", "done", { kw: "DONE", title: "Early milestone", sourcePath: "Daily/2026-12-10.md", day: "2026-12-10", eventTs: now - 6 * DAY, sortTs: now - 6 * DAY, tsPrecision: "day" }),
+    task("t-recent", "doing", { kw: "DOING", title: "Recent work", sourcePath: "Daily/2026-12-28.md", eventTs: now - 3600_000, sortTs: now - 3600_000, tsPrecision: "exact" }),
+  ];
+  const openedLinks = [];
+  const openedConvs = [];
+  const { view, plugin } = setup({ snapshotFor: (id) => snapshot(id, tasksList) });
+  plugin.settings = { ui: { projectBoard: { version: 4, rulerMode: "status", rulerWindow: "30d" } } };
+  plugin.saveSettings = async () => {};
+  plugin.openConversation = (sess) => openedConvs.push(sess);
+  plugin.app.workspace.openLinkText = async (p) => { openedLinks.push(p); return { view: { containerEl: element() } }; };
+  plugin.usage = {
+    meta: new Map([[
+      "sid-btw-1",
+      {
+        sid: "sid-btw-1",
+        agent: "codex",
+        cwd: projects[0].cwd,
+        lastAt: now - 1800_000,
+        rounds: [{ n: 1, ask: "Why did build warn?", said: "Size budget", isBtw: true, at: now - 1800_000 }],
+      },
+    ]]),
+  };
+  const memFile = { path: "Agent Deck/记忆/alpha-rule.md", stat: { mtime: 100, size: 80 } };
+  plugin.app.vault = {
+    getAbstractFileByPath: (p) => (p === "Agent Deck/记忆" ? { children: [memFile] } : (p === memFile.path ? memFile : null)),
+    cachedRead: async () => [
+      "---",
+      "id: m-alpha-1",
+      "kind: lesson",
+      "type: 项目经验",
+      "state: 有效",
+      "status: active",
+      "date: 2026-12-27",
+      "event_date: 2026-12-27",
+      "project: Alpha",
+      "verified: true",
+      "---",
+      "",
+      "Always keep ruler DOM bounded",
+      "",
+    ].join("\n"),
+  };
+
+  await view.onOpen();
+  // Default status mode keeps bars visible and skips timeline extras
+  assert.equal(view._rulerWrap.classList.contains("is-time-mode"), false);
+  assert.equal(view._rulerWrap._barsEl.hidden, false);
+  assert.equal(view._timelineExtras.btw.length, 0);
+
+  // Click Timeline toggle in header controls
+  view._rulerWrap._headEl._modeBtns.get("time").events.click({ stopPropagation() {} });
+  // Wait for lazy collector microtasks
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(view._rulerWrap.classList.contains("is-time-mode"), true);
+  assert.equal(view._rulerWrap._timeEl.hidden, false);
+  assert.equal(view._rulerWrap._headEl._undatedBtn.hidden, false);
+  assert.match(view._rulerWrap._headEl._undatedBtn.textContent, /1/);
+  assert.ok(view._rulerWrap._timeEl._bandsEl.children.some((b) => b.classList.contains("is-weekend")));
+  assert.ok(view._rulerWrap._rulerTickEls.length >= 2);
+  assert.equal(view._timelineExtras.btw.length, 1);
+  assert.equal(view._timelineExtras.memories.length, 1);
+
+  // Clicking a memory event opens its source note and records jump-back
+  const memEvent = view._timelineExtras.memories[0];
+  const memTick = view._rulerWrap._rulerTickEls.find((el) => el._bucket?.events?.some((e) => e.key === memEvent.key));
+  assert.ok(memTick);
+  // Click until memory event fires (if sharing a bucket, cycling reaches it)
+  for (let i = 0; i < (memTick._bucket.events.length || 1) && !openedLinks.length; i += 1) {
+    memTick.events.click({ stopPropagation() {} });
+  }
+  await Promise.resolve();
+  assert.equal(openedLinks.includes("Agent Deck/记忆/alpha-rule.md"), true);
+
+  // Clicking undated pill returns cleanly to status mode and selects the undated backlog task
+  view._rulerWrap._headEl._undatedBtn.events.click({ stopPropagation() {} });
+  assert.equal(view._rulerWrap.classList.contains("is-time-mode"), false);
+  assert.equal(view._selectedBarKey, "t-undated");
+
+  await view.onClose();
+});
+
+test("board live search bar enforces IME guard, 120ms debounce, / focus, Esc clear, Enter stepping, and dual-mode projection", async () => {
+  const now = Date.now();
+  const tasksList = [
+    task("t-auth", "todo", { kw: "TODO", title: "Fix OAuth login", eventTs: now - 5000, sortTs: now - 5000, tsPrecision: "exact" }),
+    task("t-cache", "doing", { kw: "DOING", title: "Tune cache", recordLines: ["💬 OAuth token cached cleanly"], eventTs: now - 2000, sortTs: now - 2000, tsPrecision: "exact" }),
+    task("t-other", "done", { kw: "DONE", title: "Unrelated cleanup", eventTs: now - 86_400_000, sortTs: now - 86_400_000, tsPrecision: "day" }),
+  ];
+  const { view, plugin, flush } = setup({ snapshotFor: (id) => snapshot(id, tasksList) });
+  plugin.settings = { ui: { projectBoard: { version: 4, rulerMode: "status" } } };
+  plugin.saveSettings = async () => {};
+
+  await view.onOpen();
+  const searchInput = view._searchInputEl;
+  assert.ok(searchInput);
+
+  // `/` keyboard shortcut focuses search input
+  view.contentEl.events.keydown({ key: "/", target: view.contentEl, preventDefault() {} });
+  assert.equal(searchInput.focused, true);
+
+  // IME composition suppresses premature input updates until compositionend
+  searchInput.events.compositionstart();
+  searchInput.value = "oau";
+  searchInput.events.input({ isComposing: true });
+  assert.equal(view._searchQuery, "");
+  searchInput.value = "oauth";
+  searchInput.events.compositionend();
+  assert.equal(view._searchQuery, "oauth");
+
+  // Status mode keeps ALL 3 bars on the ruler, marking 2 hits + 1 dimmed, while filtering cards below to 2
+  assert.equal(view._rulerWrap._rulerBarEls.length, 3);
+  assert.equal(view._rulerWrap._rulerBarEls.filter((b) => b.classList.contains("is-search-hit")).length, 2);
+  assert.equal(view._rulerWrap._rulerBarEls.filter((b) => b.classList.contains("is-search-dim")).length, 1);
+  assert.equal(view._rulerWrap._rulerBarEls.filter((b) => b.classList.contains("is-search-current")).length, 1);
+  assert.equal(view._cardEls.size, 2);
+  assert.match(view._summaryEl.textContent, /2 of 3/);
+
+  // Enter / Shift+Enter steps current search hit
+  const firstHit = view._searchOrderedHits[0];
+  const secondHit = view._searchOrderedHits[1];
+  searchInput.events.keydown({ key: "Enter", shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  assert.equal(view._selectedBarKey, secondHit);
+  searchInput.events.keydown({ key: "Enter", shiftKey: true, preventDefault() {}, stopPropagation() {} });
+  assert.equal(view._selectedBarKey, firstHit);
+
+  // Debounced unmatched query shows search empty state with one-click clear button
+  searchInput.value = "nonexistent-needle";
+  searchInput.events.input({ isComposing: false });
+  assert.equal(view._searchQuery, "oauth", "debounced before timer flush");
+  await flush();
+  assert.equal(view._searchQuery, "nonexistent-needle");
+  assert.equal(view._searchEmptyEl.hidden, false);
+  assert.equal(view._cardEls.size, 0);
+
+  // Escape inside search input clears search immediately
+  searchInput.events.keydown({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+  assert.equal(view._searchQuery, "");
+  assert.equal(view._searchEmptyEl.hidden, true);
+  assert.equal(view._cardEls.size, 3);
+
+  await view.onClose();
+});
+
+test("time-axis search stepping into /btw (without taskKey) and Dream memory immediately re-renders hit counter and tick highlight", async () => {
+  const now = Date.now();
+  const DAY = 86_400_000;
+  const tasksList = [
+    task("t-sync", "doing", { kw: "DOING", title: "Sync needle pipeline", sourcePath: "Daily/2026-12-28.md", eventTs: now - 3 * DAY, sortTs: now - 3 * DAY, tsPrecision: "exact" }),
+  ];
+  const { view, plugin, flush } = setup({ snapshotFor: (id) => snapshot(id, tasksList) });
+  plugin.settings = { ui: { projectBoard: { version: 4, rulerMode: "time", rulerWindow: "30d" } } };
+  plugin.saveSettings = async () => {};
+  plugin.app.workspace.openLinkText = async () => ({ view: { containerEl: element() } });
+  plugin.usage = {
+    meta: new Map([[
+      "sid-btw-step",
+      {
+        sid: "sid-btw-step",
+        agent: "codex",
+        cwd: projects[0].cwd,
+        lastAt: now - 2 * DAY,
+        rounds: [{ n: 1, ask: "needle question?", said: "needle answer", isBtw: true, at: now - 2 * DAY }],
+      },
+    ]]),
+  };
+  const memFile = { path: "Agent Deck/记忆/needle-rule.md", stat: { mtime: 200, size: 90 } };
+  plugin.app.vault = {
+    getAbstractFileByPath: (p) => (p === "Agent Deck/记忆" ? { children: [memFile] } : (p === memFile.path ? memFile : null)),
+    cachedRead: async () => [
+      "---",
+      "id: m-needle-1",
+      "kind: lesson",
+      "type: 项目经验",
+      "state: 有效",
+      "status: active",
+      "date: 2026-12-27",
+      "event_date: 2026-12-27",
+      "project: Alpha",
+      "verified: true",
+      "---",
+      "",
+      "Keep needle highlight in sync",
+      "",
+    ].join("\n"),
+  };
+
+  await view.onOpen();
+  await new Promise((r) => setTimeout(r, 15));
+
+  const searchInput = view._searchInputEl;
+  searchInput.value = "needle";
+  searchInput.events.input({ isComposing: false });
+  await flush();
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(view._searchOrderedHits.length, 3);
+  const btwKey = view._searchOrderedHits.find((k) => view._searchHitEventMap.get(k)?.kind === "btw");
+  const memKey = view._searchOrderedHits.find((k) => view._searchHitEventMap.get(k)?.kind === "memory");
+  assert.ok(btwKey && memKey);
+
+  const hitCountText = () => view._rulerWrap._headEl._hitCountEl?.textContent || "";
+  const findTick = (key) => view._rulerWrap._rulerTickEls.find((el) => el._bucket?.events?.some((e) => e.key === key));
+
+  for (let step = 0; step < 3; step++) {
+    const expectedKey = view._searchOrderedHits[view._searchHitIndex];
+    const expectedKind = view._searchHitEventMap.get(expectedKey)?.kind;
+    if (expectedKind === "btw" || expectedKind === "memory") {
+      assert.equal(view._selectedBarKey, expectedKey);
+      assert.match(hitCountText(), new RegExp(`^${view._searchHitIndex + 1} / 3\\b`));
+      const tick = findTick(expectedKey);
+      assert.ok(tick, `expected tick for ${expectedKind}`);
+      assert.equal(tick.classList.contains("is-search-current"), true);
+      assert.equal(tick.classList.contains("is-selected"), true);
+    }
+    searchInput.events.keydown({ key: "Enter", shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  }
+
+  await view.onClose();
+});
+
+test("switching to or opening an uncached empty project clears loading text even after stale retry or error", async () => {
+  const firstOpen = deferred();
+  const betaSwitch = deferred();
+  let betaCalls = 0;
+  const { view, indexDriver, flush } = setup({
+    activePath: "Projects/Alpha.md",
+    snapshotFor: (id) => {
+      if (id === "alpha") return firstOpen.promise;
+      betaCalls += 1;
+      if (betaCalls === 1) return betaSwitch.promise;
+      return snapshot(id, []);
+    },
+  });
+
+  // 1. Initial open on an empty project shows loading placeholder, then settles to 0 tasks
+  const opening = view.onOpen();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…");
+  assert.equal(view._lastSnapshot?.loading, true);
+  firstOpen.resolve(snapshot("alpha", []));
+  await opening;
+  assert.equal(view._summaryEl.textContent, "0 tasks · all dates");
+  assert.equal(Boolean(view._lastSnapshot?.loading), false);
+
+  // Subsequent identical empty refresh short-circuits cleanly (renderSig stable)
+  const sigAfterOpen = view._lastRenderSig;
+  indexDriver.snapshot = (id) => snapshot(id, []);
+  await view.refresh();
+  assert.equal(view._lastRenderSig, sigAfterOpen);
+  assert.equal(view._summaryEl.textContent, "0 tasks · all dates");
+
+  // 2. Switching to uncached empty project Beta: first returns stale: true, retry returns empty -> must not stick on loading
+  indexDriver.snapshot = (id) => {
+    betaCalls += 1;
+    if (betaCalls === 1) return betaSwitch.promise;
+    return snapshot(id, []);
+  };
+  betaCalls = 0;
+  const switching = view.setState({ project: "beta" });
+  await Promise.resolve();
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…");
+  betaSwitch.resolve(snapshot("beta", [], { stale: true }));
+  await switching;
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…", "still loading while stale retry is pending");
+  await flush();
+  assert.equal(view._summaryEl.textContent, "0 tasks · all dates");
+  assert.equal(Boolean(view._lastSnapshot?.loading), false);
+
+  // 3. Error while loading an uncached project clears loading placeholder and surfaces error
+  const errGate = deferred();
+  view._boardSnapshotCache.clear();
+  indexDriver.snapshot = () => errGate.promise;
+  const failing = view.setState({ project: "alpha" });
+  await Promise.resolve();
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…");
+  errGate.resolve(Promise.reject(new Error("Vault offline")));
+  await failing;
+  assert.notEqual(view._summaryEl.textContent, "Loading project tasks…");
+  assert.equal(view._errorEl.hidden, false);
+  assert.match(view._errorEl.textContent, /Vault offline/);
+
+  await view.onClose();
+});

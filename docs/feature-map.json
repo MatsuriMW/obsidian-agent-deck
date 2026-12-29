@@ -82,10 +82,10 @@
     {
       "id": "project-task-board",
       "title": "跨笔记项目任务看板与注意力刻度尺",
-      "owners": ["src/project-task-index.js", "src/project-task-model.js", "src/project-attention-model.js", "src/ui/project-board/project-task-board.js", "src/host/session-paths.js"],
+      "owners": ["src/core/board-search-matcher.js", "src/core/task-timestamp-policy.js", "src/core/attention-time-axis.js", "src/host/project-timeline-collector.js", "src/project-task-index.js", "src/project-task-model.js", "src/project-attention-model.js", "src/ui/project-attention-ruler.js", "src/ui/ruler-header-controls.js", "src/ui/ruler-time-axis-view.js", "src/ui/project-board/project-task-board.js", "src/host/session-paths.js"],
       "cliEntry": null,
-      "invariants": ["private: true 笔记零写入零影子文件", "UI 子层 DAG 与 CSS 作用域 1:1 隔离"],
-      "testSuites": ["test/project-task-board.test.mjs", "test/project-task-index.test.mjs", "test/project-task-model.test.mjs", "test/project-attention-model.test.mjs", "test/project-folders.test.mjs", "test/path-layer-properties.test.mjs"],
+      "invariants": ["private: true 笔记零写入零影子文件", "UI 子层 DAG 与 CSS 作用域 1:1 隔离", "无日期项目任务绝不读取 file.stat.mtime", "private/excludedDirs/status: proposed Dream 记忆闭环隔离"],
+      "testSuites": ["test/attention-time-axis.test.mjs", "test/board-search-matcher.test.mjs", "test/project-task-board.test.mjs", "test/project-task-index.test.mjs", "test/project-task-model.test.mjs", "test/project-attention-model.test.mjs", "test/project-folders.test.mjs", "test/view-projects.test.mjs", "test/path-layer-properties.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
       "hostRuntimeVerify": "Node mock + OJ component-lifecycle-verify.js (real Electron mount + panel render)"

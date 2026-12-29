@@ -1,8 +1,10 @@
-// Reusable Asymmetric Attention Ruler, Pin Dock (max 5), and Focus Step Ruler.
+// Reusable Asymmetric Attention Ruler (status & time-axis facade), Pin Dock (max 5), and Focus Step Ruler.
 import { setLucide } from "./icons.js";
 import { MAX_PINNED_ITEMS } from "../project-attention-model.js";
 import { t } from "../i18n.js";
 import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../core/ui-reactive.js";
+import { hideRulerHeader, renderRulerHeader } from "./ruler-header-controls.js";
+import { fillTimeBucketTip, hideRulerTimeAxis, renderRulerTimeAxis } from "./ruler-time-axis-view.js";
 
 function clearDropState(barsEl) {
   const cur = barsEl?._adDropEl;
@@ -13,21 +15,28 @@ function clearDropState(barsEl) {
   }
 }
 
-function updateDockHover(host, hoveredEl) {
-  const flat = host._rulerBarEls || [];
-  const idx = hoveredEl ? flat.indexOf(hoveredEl) : -1;
-  for (let i = 0; i < flat.length; i += 1) {
-    const el = flat[i];
-    patchClass(el, "is-dock-hover", idx >= 0 && i === idx);
-    patchClass(el, "is-dock-near", idx >= 0 && Math.abs(i - idx) === 1);
+function clampTipToHost(host, tipEl, anchorEl) {
+  patchStyleVar(tipEl, "--ad-tip-x", "0px");
+  if (typeof host.getBoundingClientRect !== "function" || typeof anchorEl.getBoundingClientRect !== "function") return;
+  const hostRect = host.getBoundingClientRect();
+  const barRect = anchorEl.getBoundingClientRect();
+  const hostW = Number(hostRect?.width) || Number(host.clientWidth) || 0;
+  if (!(hostW > 40)) return;
+  const tipRect = typeof tipEl.getBoundingClientRect === "function" ? tipEl.getBoundingClientRect() : null;
+  const tipW = Number(tipRect?.width) || Number(tipEl.offsetWidth) || 0;
+  const center = (Number(barRect?.left) || 0) - (Number(hostRect?.left) || 0) + (Number(barRect?.width) || 0) / 2;
+  if (tipW > 0) {
+    const maxLeft = Math.max(0, hostW - tipW);
+    const clampedLeft = Math.max(0, Math.min(maxLeft, Math.round(center - tipW / 2)));
+    patchStyleVar(tipEl, "--ad-tip-x", `${clampedLeft}px`);
+  } else {
+    const halfFallback = Math.min(110, Math.round(hostW / 2));
+    const clampedLeft = Math.max(0, Math.min(Math.max(0, hostW - halfFallback * 2), Math.round(center - halfFallback)));
+    patchStyleVar(tipEl, "--ad-tip-x", `${clampedLeft}px`);
   }
-  const tipEl = host._tipEl;
-  if (!tipEl) return;
-  if (idx < 0 || !hoveredEl?._bar) {
-    tipEl.hidden = true;
-    return;
-  }
-  const bar = hoveredEl._bar;
+}
+
+function fillStatusBarTip(tipEl, bar, host) {
   tipEl.empty();
   const projectText = typeof host._describeProject === "function"
     ? String(host._describeProject(bar) || "").trim()
@@ -35,9 +44,15 @@ function updateDockHover(host, hoveredEl) {
   const metaText = typeof host._describeMeta === "function"
     ? String(host._describeMeta(bar) || "").trim()
     : "";
-  const detailText = typeof host._describeDetail === "function"
+  const searchSnippet = host._rulerSearch?.active
+    ? String(host._rulerSearch?.snippetsByKey?.get?.(bar.key) || "").trim()
+    : "";
+  const rawDetail = typeof host._describeDetail === "function"
     ? String(host._describeDetail(bar) || "").trim()
     : String(bar.detail || "").trim();
+  const detailText = searchSnippet && (!rawDetail || !rawDetail.includes(searchSnippet))
+    ? (rawDetail ? `${searchSnippet}\n${rawDetail}` : searchSnippet)
+    : rawDetail;
   const parentText = String(bar.parentTitle || "").trim();
   const baseTitle = String(bar.title || bar.key || "").trim();
   const titleText = parentText ? `${parentText} / ${baseTitle}` : baseTitle;
@@ -59,33 +74,37 @@ function updateDockHover(host, hoveredEl) {
   if (detailText) tipEl.createDiv({ cls: "ad-ruler__tip-detail", text: detailText });
   patchClass(tipEl, "has-project", Boolean(projectText));
   patchClass(tipEl, "has-detail", Boolean(detailText));
-  tipEl.hidden = false;
-  patchStyleVar(tipEl, "--ad-tip-x", "0px");
+}
 
-  if (typeof host.getBoundingClientRect === "function" && typeof hoveredEl.getBoundingClientRect === "function") {
-    const hostRect = host.getBoundingClientRect();
-    const barRect = hoveredEl.getBoundingClientRect();
-    const hostW = Number(hostRect?.width) || Number(host.clientWidth) || 0;
-    if (hostW > 40) {
-      const tipRect = typeof tipEl.getBoundingClientRect === "function" ? tipEl.getBoundingClientRect() : null;
-      const tipW = Number(tipRect?.width) || Number(tipEl.offsetWidth) || 0;
-      const center = (Number(barRect?.left) || 0) - (Number(hostRect?.left) || 0) + (Number(barRect?.width) || 0) / 2;
-      if (tipW > 0) {
-        const maxLeft = Math.max(0, hostW - tipW);
-        const clampedLeft = Math.max(0, Math.min(maxLeft, Math.round(center - tipW / 2)));
-        patchStyleVar(tipEl, "--ad-tip-x", `${clampedLeft}px`);
-      } else {
-        const halfFallback = Math.min(110, Math.round(hostW / 2));
-        const clampedLeft = Math.max(0, Math.min(Math.max(0, hostW - halfFallback * 2), Math.round(center - halfFallback)));
-        patchStyleVar(tipEl, "--ad-tip-x", `${clampedLeft}px`);
-      }
-    }
+function updateDockHover(host, hoveredEl) {
+  const isTimeTick = Boolean(hoveredEl?._bucket);
+  const flat = isTimeTick ? (host._rulerTickEls || []) : (host._rulerBarEls || []);
+  const idx = hoveredEl ? flat.indexOf(hoveredEl) : -1;
+
+  for (let i = 0; i < (host._rulerBarEls || []).length; i += 1) {
+    const el = host._rulerBarEls[i];
+    patchClass(el, "is-dock-hover", !isTimeTick && idx >= 0 && i === idx);
+    patchClass(el, "is-dock-near", !isTimeTick && idx >= 0 && Math.abs(i - idx) === 1);
   }
+  for (let i = 0; i < (host._rulerTickEls || []).length; i += 1) {
+    const el = host._rulerTickEls[i];
+    patchClass(el, "is-dock-hover", isTimeTick && idx >= 0 && i === idx);
+  }
+
+  const tipEl = host._tipEl;
+  if (!tipEl) return;
+  if (idx < 0 || (!hoveredEl?._bar && !hoveredEl?._bucket)) {
+    tipEl.hidden = true;
+    return;
+  }
+  if (isTimeTick) fillTimeBucketTip(tipEl, hoveredEl._bucket, host);
+  else fillStatusBarTip(tipEl, hoveredEl._bar, host);
+  tipEl.hidden = false;
+  clampTipToHost(host, tipEl, hoveredEl);
 }
 
 function syncBarShingles(el, bar) {
-  const tier = Math.max(0, Math.min(2, Number(bar.tier) || 0));
-  const wantShingles = tier;
+  const wantShingles = Math.max(0, Math.min(2, Number(bar.tier) || 0));
   if (!el._colEl) el._colEl = el.createSpan({ cls: "ad-ruler__col" });
   if (!el._baseEl) el._baseEl = el._colEl.createSpan({ cls: "ad-ruler__base" });
   el._shingleEls ||= [];
@@ -102,14 +121,17 @@ function syncBarShingles(el, bar) {
 }
 
 /**
- * Hide an attention ruler host and clear rendered bar nodes so inactive/suppressed panels stay light.
+ * Hide an attention ruler host and clear rendered bar/tick nodes so inactive panels stay light.
  */
 export function hideAttentionRuler(host) {
   if (!host) return;
   host.hidden = true;
+  hideRulerHeader(host);
+  hideRulerTimeAxis(host);
   if (host._barsEl) reconcileKeyed(host._barsEl, [], { keyOf: () => "" });
   if (host._tipEl) host._tipEl.hidden = true;
   host._rulerBarEls = [];
+  host._rulerTickEls = [];
 }
 
 /**
@@ -125,10 +147,7 @@ export function hasVisibleProjectTaskBoard(app, excludeView = null) {
 }
 
 let lastJumpScroller = null;
-
-function isScrollableOverflow(val) {
-  return val === "auto" || val === "scroll";
-}
+const isScrollableOverflow = (val) => val === "auto" || val === "scroll";
 
 function findVerticalScroller(el) {
   const doc = el?.ownerDocument;
@@ -136,8 +155,7 @@ function findVerticalScroller(el) {
   let cur = el?.parentNode || el?.parentElement;
   while (cur && cur !== doc?.body && cur !== doc?.documentElement) {
     if (typeof win?.getComputedStyle === "function") {
-      const ovY = win.getComputedStyle(cur)?.overflowY;
-      if (isScrollableOverflow(ovY)) return cur;
+      if (isScrollableOverflow(win.getComputedStyle(cur)?.overflowY)) return cur;
     } else if ((cur.dataset?.adScroll ?? cur.getAttribute?.("data-ad-scroll")) === "y") {
       return cur;
     }
@@ -151,12 +169,9 @@ function findHorizontalScroller(el) {
   const win = doc?.defaultView;
   let cur = el?.parentNode || el?.parentElement;
   while (cur && cur !== doc?.body && cur !== doc?.documentElement) {
-    const sw = Number(cur.scrollWidth) || 0;
-    const cw = Number(cur.clientWidth) || 0;
-    if (sw > cw) {
+    if ((Number(cur.scrollWidth) || 0) > (Number(cur.clientWidth) || 0)) {
       if (typeof win?.getComputedStyle === "function") {
-        const ovX = win.getComputedStyle(cur)?.overflowX;
-        if (isScrollableOverflow(ovX)) return cur;
+        if (isScrollableOverflow(win.getComputedStyle(cur)?.overflowX)) return cur;
       } else if ((cur.dataset?.adScroll ?? cur.getAttribute?.("data-ad-scroll")) === "x") {
         return cur;
       }
@@ -178,18 +193,14 @@ function alignTargetFlushTop(el, { inline = "nearest" } = {}) {
       const targetLeft = curLeft + (Number(elRect.left) - Number(hRect.left)) - Math.max(0, (hWidth - (Number(elRect.width) || 0)) / 2);
       hScroller.scrollTo({ left: Math.max(0, Math.round(targetLeft)), behavior: "auto" });
     } else if (Number(elRect.left) < Number(hRect.left)) {
-      const targetLeft = curLeft + (Number(elRect.left) - Number(hRect.left));
-      hScroller.scrollTo({ left: Math.max(0, Math.round(targetLeft)), behavior: "auto" });
+      hScroller.scrollTo({ left: Math.max(0, Math.round(curLeft + (Number(elRect.left) - Number(hRect.left)))), behavior: "auto" });
     } else if (Number(elRect.right) > Number(hRect.right)) {
-      const targetLeft = curLeft + (Number(elRect.right) - Number(hRect.right));
-      hScroller.scrollTo({ left: Math.max(0, Math.round(targetLeft)), behavior: "auto" });
+      hScroller.scrollTo({ left: Math.max(0, Math.round(curLeft + (Number(elRect.right) - Number(hRect.right)))), behavior: "auto" });
     }
   }
 
   const vScroller = findVerticalScroller(el);
-  if (!vScroller || typeof vScroller.getBoundingClientRect !== "function" || typeof vScroller.scrollTo !== "function") {
-    return false;
-  }
+  if (!vScroller || typeof vScroller.getBoundingClientRect !== "function" || typeof vScroller.scrollTo !== "function") return false;
   if (lastJumpScroller && lastJumpScroller !== vScroller) {
     lastJumpScroller._adJumpPad = 0;
     patchStyleVar(lastJumpScroller, "--ad-jump-pad", "0px");
@@ -197,11 +208,8 @@ function alignTargetFlushTop(el, { inline = "nearest" } = {}) {
   }
   const elRect = el.getBoundingClientRect();
   const scRect = vScroller.getBoundingClientRect();
-  const curTop = Number(vScroller.scrollTop) || 0;
-  const borderTop = Number(vScroller.clientTop) || 0;
-  const targetTop = Math.max(0, Math.round(curTop + (Number(elRect.top) - (Number(scRect.top) + borderTop))));
-  const prevPad = Number(vScroller._adJumpPad) || 0;
-  const naturalHeight = Math.max(0, (Number(vScroller.scrollHeight) || 0) - prevPad);
+  const targetTop = Math.max(0, Math.round((Number(vScroller.scrollTop) || 0) + (Number(elRect.top) - (Number(scRect.top) + (Number(vScroller.clientTop) || 0)))));
+  const naturalHeight = Math.max(0, (Number(vScroller.scrollHeight) || 0) - (Number(vScroller._adJumpPad) || 0));
   const clientH = Number(vScroller.clientHeight) || 0;
   const neededPad = clientH > 0 ? Math.max(0, Math.ceil(targetTop + clientH - naturalHeight)) : 0;
   vScroller._adJumpPad = neededPad;
@@ -223,15 +231,12 @@ export function flashRulerTarget(el, {
   if (!el) return false;
   if (selectedClass) {
     const peers = siblings ? Array.from(siblings) : Array.from(el.parentNode?.children || []);
-    for (const peer of peers) {
-      if (peer && peer !== el) patchClass(peer, selectedClass, false);
-    }
+    for (const peer of peers) if (peer && peer !== el) patchClass(peer, selectedClass, false);
     patchClass(el, selectedClass, true);
   }
   const aligned = block === "start" ? alignTargetFlushTop(el, { inline }) : false;
   if (!aligned) el.scrollIntoView?.({ block, inline, behavior: "auto" });
   patchClass(el, "is-flash", false);
-  // Trigger reflow between class removal and re-addition so repeated clicks replay keyframes.
   void el.offsetWidth;
   patchClass(el, "is-flash", true);
   if (!el._adFlashBound) {
@@ -245,20 +250,19 @@ export function flashRulerTarget(el, {
  * Execute ordered ruler-jump fallback strategies until one lands cleanly.
  */
 export function runRulerJump(strategies = []) {
-  for (const fn of strategies) {
-    if (typeof fn === "function" && fn()) return true;
-  }
+  for (const fn of strategies) if (typeof fn === "function" && fn()) return true;
   return false;
 }
 
 /**
- * Render an asymmetric attention ruler synced 1-to-1 with cards in the current view.
+ * Render an asymmetric attention ruler in either 1:1 Status mode or equal-time Time Texture mode.
  */
 export function renderAttentionRuler(host, state = {}, callbacks = {}) {
   if (!host) return;
+  const mode = state.mode === "time" ? "time" : "status";
   const groups = Array.isArray(state.groups) ? state.groups.filter((g) => g?.bars?.length) : [];
   const totalBars = groups.reduce((sum, g) => sum + g.bars.length, 0);
-  if (!totalBars) {
+  if (mode === "status" && !totalBars && !state.modeToggle) {
     hideAttentionRuler(host);
     if (state.showEmpty) host.hidden = false;
     return;
@@ -266,10 +270,15 @@ export function renderAttentionRuler(host, state = {}, callbacks = {}) {
 
   host.hidden = false;
   patchClass(host, "ad-ruler", true);
+  patchClass(host, "is-time-mode", mode === "time");
   host._callbacks = callbacks;
   host._describeProject = callbacks.describeProject;
   host._describeMeta = callbacks.describeMeta;
   host._describeDetail = callbacks.describeDetail;
+  host._rulerSearch = state.search || null;
+  host._bucketCycle = state.bucketCycle || null;
+
+  renderRulerHeader(host, state);
 
   if (!host._barsEl) {
     host._barsEl = host.createDiv({ cls: "ad-ruler__bars" });
@@ -280,27 +289,34 @@ export function renderAttentionRuler(host, state = {}, callbacks = {}) {
     host._tipEl.hidden = true;
   }
 
+  if (mode === "time") {
+    host._barsEl.hidden = true;
+    reconcileKeyed(host._barsEl, [], { keyOf: () => "" });
+    host._rulerBarEls = [];
+    renderRulerTimeAxis(host, state, { onHoverTick: (tickEl) => updateDockHover(host, tickEl) });
+    return;
+  }
+
+  hideRulerTimeAxis(host);
+  host._barsEl.hidden = totalBars === 0;
+
   const flatEntries = [];
   for (let gi = 0; gi < groups.length; gi += 1) {
     const grp = groups[gi];
     if (gi > 0) flatEntries.push({ isSep: true, key: `sep:${gi}:${grp.key}` });
-    for (const bar of grp.bars) {
-      flatEntries.push({ isSep: false, key: `bar:${bar.key}`, groupKey: grp.key, bar });
-    }
+    for (const bar of grp.bars) flatEntries.push({ isSep: false, key: `bar:${bar.key}`, groupKey: grp.key, bar });
   }
 
   const barEls = [];
   const escalating = state.escalating instanceof Map ? state.escalating : new Map();
   const canReorder = typeof callbacks.onReorder === "function";
+  const searchActive = Boolean(state.search?.active);
+  const hitKeys = searchActive && state.search?.hitKeys instanceof Set ? state.search.hitKeys : null;
+  const currentHitKey = searchActive ? String(state.search?.currentHitKey || "") : "";
 
   const createEntryEl = (entry) => {
-    if (entry.isSep) {
-      return host._barsEl.createSpan({ cls: "ad-ruler__sep", attr: { "aria-hidden": "true" } });
-    }
-    const btn = host._barsEl.createEl("button", {
-      cls: "ad-ruler__bar",
-      attr: { type: "button" },
-    });
+    if (entry.isSep) return host._barsEl.createSpan({ cls: "ad-ruler__sep", attr: { "aria-hidden": "true" } });
+    const btn = host._barsEl.createEl("button", { cls: "ad-ruler__bar", attr: { type: "button" } });
     btn._srEl = btn.createSpan({ cls: "ad-sr-only" });
     btn.addEventListener?.("mouseenter", () => updateDockHover(host, btn));
     btn.addEventListener?.("focus", () => updateDockHover(host, btn));
@@ -376,7 +392,7 @@ export function renderAttentionRuler(host, state = {}, callbacks = {}) {
 
     const fromH = escalating.get(bar.key);
     const isSelected = Boolean(state.selectedKey && state.selectedKey === bar.key);
-    // Keep accessible label in a visually-hidden span instead of aria-label so Obsidian does not spawn a second native tooltip over .ad-ruler__tip.
+    const isHit = Boolean(hitKeys?.has(bar.key));
     if (!el._srEl) el._srEl = el.createSpan({ cls: "ad-sr-only" });
     patchText(el._srEl, bar.title || bar.key);
     patchAttr(el, "aria-pressed", isSelected ? "true" : "false");
@@ -385,6 +401,9 @@ export function renderAttentionRuler(host, state = {}, callbacks = {}) {
     patchClass(el, "is-deferred", Boolean(bar.deferred));
     patchClass(el, "has-shingles", (Number(bar.tier) || 0) > 0);
     patchClass(el, "is-escalating", typeof fromH === "number");
+    patchClass(el, "is-search-hit", searchActive && isHit);
+    patchClass(el, "is-search-dim", searchActive && !isHit);
+    patchClass(el, "is-search-current", Boolean(currentHitKey && currentHitKey === bar.key));
     patchStyleVar(el, "--ad-bar-h", `${Number(bar.height) || 40}%`);
     patchStyleVar(el, "--ad-tier", String(Number(bar.tier) || 0));
     patchStyleVar(el, "--ad-from-h", typeof fromH === "number" ? `${fromH}%` : "");

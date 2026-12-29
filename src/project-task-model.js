@@ -14,6 +14,7 @@ import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder,
 import { projectKey, sessionProjectResolver } from "./project-folders.js";
 import { normalizeProjectRoot } from "./host/session-paths.js";
 import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
+import { extractInlineClockMinutes, normalizeDateOnly, resolveTaskTimestamp } from "./core/task-timestamp-policy.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
 import { activeJob } from "./workflow.js";
 
@@ -148,21 +149,26 @@ export function extractDayFromNotePath(notePath = "") {
   return `${y}-${pad(mon)}-${pad(d)}`;
 }
 
-function dayToTs(day = "") {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
-  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : 0;
-}
-
 function shortNoteName(notePath = "") {
   return String(notePath || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
 }
 
 /** Parse task rows without assuming project names, note folders, or host-specific metadata. */
 export function parseProjectTaskSource(text, {
-  sourcePath = "", defaultProjects = [], resolveProject = () => [], resolveReference = () => "", taskStatuses,
+  sourcePath = "", defaultProjects = [], resolveProject = () => [], resolveReference = () => "", taskStatuses, noteDate = "",
 } = {}) {
   const lines = stripBom(text).split(/\r?\n/);
   const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
+  let resolvedNoteDate = normalizeDateOnly(noteDate);
+  if (!resolvedNoteDate && bodyStart > 0) {
+    for (let i = 1; i < bodyStart - 1; i += 1) {
+      const fmDate = /^\s*date\s*:\s*(.+?)\s*$/i.exec(lines[i]);
+      if (fmDate) {
+        resolvedNoteDate = normalizeDateOnly(fmDate[1]);
+        if (resolvedNoteDate) break;
+      }
+    }
+  }
   const ignored = ignoredMarkdownLines(lines, bodyStart);
   const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
   const defaults = unique(defaultProjects);
@@ -264,12 +270,13 @@ export function parseProjectTaskSource(text, {
       const priority = prioMatch ? (prioMatch[1] || prioMatch[2] || "").toUpperCase() : "";
       const titleMarkdown = stripBlockId(parsed.body).trim();
       const estimateMinutes = parseInlineEstimateMinutes(visibleNoId);
+      const clockMinutes = extractInlineClockMinutes(visibleNoId);
       task = {
         key: identity(sourcePath, blockId || `line:${line}`), sourcePath, line, raw, blockId,
         title: cleanBoardCardTitle(parsed.body) || parsed.body, titleMarkdown, kw: parsed.kw,
         column: classifyProjectBoardColumn(parsed.kw), projects: [...effectiveProjects],
         parentTitle: parent?.title || "", parentLine: Number.isInteger(parent?.line) ? parent.line : -1,
-        estimateMinutes, agent: "", sid: "", sids: [],
+        estimateMinutes, clockMinutes, noteDate: resolvedNoteDate, agent: "", sid: "", sids: [],
         excerpt: "", recordLines: [], hasAiRecord: false,
         hasPendingQuestion: false, pendingQuestionId: "", pendingQuestion: "", priority,
       };
@@ -361,6 +368,7 @@ export function enrichProjectBoardTasks({
   jobs = {},
   usageMeta = null,
   now = Date.now(),
+  dayCutoffHours = 0,
 } = {}) {
   const sessionBySid = new Map();
   for (const s of sessions || []) {
@@ -406,12 +414,19 @@ export function enrichProjectBoardTasks({
     else if (linkedSession || primarySid) runtimeState = "settled";
 
     const isProjectNote = projectNoteSet.has(task.sourcePath);
-    const day = extractDayFromNotePath(task.sourcePath);
-    const sortTs = Math.max(
-      Number(linkedSession?.lastAt) || 0,
-      Number(anchorJob?.endedAt || anchorJob?.startedAt) || 0,
-      dayToTs(day),
-    );
+    const pathDay = extractDayFromNotePath(task.sourcePath);
+    const tsInfo = resolveTaskTimestamp({
+      linkedSessionLastAt: linkedSession?.lastAt,
+      linkedSessionStartedAt: linkedSession?.startedAt,
+      jobEndedAt: anchorJob?.endedAt,
+      jobStartedAt: anchorJob?.startedAt,
+      pathDay,
+      noteDate: task.noteDate || "",
+      clockMinutes: task.clockMinutes ?? null,
+      dayCutoffHours,
+    });
+    const day = tsInfo.day || pathDay;
+    const sortTs = tsInfo.eventTs;
     const rounds = Number(linkedSession?.rounds) || (Array.isArray(meta?.rounds) ? meta.rounds.filter((r) => r && !r.isBtw).length : 0);
     const tokens = Number(linkedSession?.tokens) || Number(meta?.tokens) || Number(anchorJob?.tokens) || 0;
     const agent = task.agent || linkedSession?.agent || anchorJob?.agent || "";
@@ -423,6 +438,9 @@ export function enrichProjectBoardTasks({
       kind: "task",
       isProjectNote,
       day,
+      eventTs: tsInfo.eventTs,
+      tsPrecision: tsInfo.tsPrecision,
+      tsSource: tsInfo.tsSource,
       sourceType: isProjectNote ? "project" : "journal",
       sourceLabel: isProjectNote ? t("项目页") : (day || shortNoteName(task.sourcePath)),
       agent,
@@ -480,6 +498,7 @@ export function buildExternalSessionCards({
     const firstRoundAsk = Array.isArray(meta?.rounds)
       ? meta.rounds.map((r) => (r && !r.isBtw ? String(r.ask || "").replace(/\s+/g, " ").trim() : "")).find(Boolean) || ""
       : "";
+    const eventTs = Number(s.lastAt) || Number(s.startedAt) || 0;
     out.push({
       key: `session:${s.agent || ""}:${s.sid}`,
       kind: "session",
@@ -499,6 +518,9 @@ export function buildExternalSessionCards({
       parentTitle: "",
       isProjectNote: false,
       day: "",
+      eventTs,
+      tsPrecision: eventTs > 0 ? "exact" : "none",
+      tsSource: eventTs > 0 ? "session" : "none",
       sourceType: "session",
       sourceLabel: t("外部会话"),
       agent: s.agent || "",
@@ -516,7 +538,7 @@ export function buildExternalSessionCards({
       pendingQuestionId: "",
       pendingQuestion: "",
       priority: "",
-      sortTs: Number(s.lastAt) || 0,
+      sortTs: eventTs,
     });
   }
   return out;

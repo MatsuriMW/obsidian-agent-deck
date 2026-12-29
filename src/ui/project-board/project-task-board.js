@@ -22,12 +22,10 @@ import {
   computeBoardRenderSig,
   getBoardColumns,
   hasVisibleProjectTaskBoard,
-  jumpBoardToKey,
   openBoardOverflowForBoard,
   rebuildBoardTabBar,
   recordBoardJumpBack,
   renderBoardProjectOptions,
-  renderBoardRulerSection,
   reorderBoardColumnsForBoard,
   resolveBoardProjectSelection,
   restoreBoardProjectLayout,
@@ -39,6 +37,13 @@ import {
   syncProjectLayoutButton,
   syncSidebarProjectHighlight,
 } from "./project-board-chrome.js";
+import {
+  computeBoardSearchState,
+  jumpBoardToKey,
+  jumpBoardToTimelineEvent,
+  renderBoardRulerSection,
+} from "./project-board-ruler-bridge.js";
+import { ProjectTimelineCollector } from "../../host/project-timeline-collector.js";
 import {
   buildBoardFocusReviewArgs,
   mountAltitudeControl,
@@ -105,6 +110,17 @@ function initBoardState(board, plugin, { selection = {}, viewMode = "board", emb
   board._refreshingStatus = false;
   board._agentFilter = "all";
   board._sourceFilter = "all";
+  board._searchQuery = "";
+  board._searchHitIndex = 0;
+  board._searchOrderedHits = [];
+  board._searchHitEventMap = new Map();
+  board._searchHitKeys = new Set();
+  board._timelineCollector = null;
+  board._timelineExtras = { btw: [], memories: [] };
+  board._timelineExtrasSig = "";
+  board._timelineReqKey = "";
+  board._timelineLoadSeq = 0;
+  board._bucketCycle = null;
   board._includeExternal = true;
   board._doneLimit = DONE_PAGE_SIZE;
   board._lastSnapshot = null;
@@ -185,6 +201,9 @@ export class ProjectTaskBoardView extends ItemView {
       tabOrder: ov?.tabOrder || pb.tabOrder,
       altitude: (ov && [0, 1, 2].includes(ov.altitude)) ? ov.altitude : pb.altitude,
       timelineOrder: ov?.timelineOrder || pb.timelineOrder || "asc",
+      rulerMode: ov?.rulerMode || pb.rulerMode || "status",
+      rulerWindow: ov?.rulerWindow || pb.rulerWindow || "30d",
+      rulerLayers: ov?.rulerLayers || pb.rulerLayers,
     };
   }
 
@@ -221,6 +240,7 @@ export class ProjectTaskBoardView extends ItemView {
     this._mdComponent = new Component();
     this._mdComponent.load?.();
     this._index = new ProjectTaskIndex(this.plugin);
+    this._timelineCollector = new ProjectTimelineCollector(this.plugin);
     if (!Object.keys(this._selection).length) {
       const activePath = this.app.workspace.getActiveFile?.()?.path || "";
       const pb = this._boardSettings();
@@ -268,6 +288,13 @@ export class ProjectTaskBoardView extends ItemView {
     this._keyCleanup = null;
     this._altitudeController?.dispose?.();
     this._altitudeController = null;
+    this._searchBar?.dispose?.();
+    this._searchBar = null;
+    this._timelineCollector?.dispose?.();
+    this._timelineCollector = null;
+    this._timelineExtras = { btw: [], memories: [] };
+    this._timelineExtrasSig = "";
+    this._timelineReqKey = "";
     this._timers?.dispose();
     this._mdComponent?.unload?.();
     this._mdComponent = null;
@@ -297,6 +324,8 @@ export class ProjectTaskBoardView extends ItemView {
     if (force) {
       this._boardSnapshotCache?.clear?.();
       this._lastRenderSig = "";
+      this._timelineCollector?.invalidate?.();
+      this._timelineReqKey = "";
     }
     const revision = ++this._revision;
     patchAttr(this._columnsEl, "aria-busy", "true");
@@ -311,12 +340,15 @@ export class ProjectTaskBoardView extends ItemView {
         this._doneLimit = DONE_PAGE_SIZE;
         this._frozenOrder = null;
         this._lastRenderSig = "";
+        this._timelineExtras = { btw: [], memories: [] };
+        this._timelineExtrasSig = "";
+        this._timelineReqKey = "";
+        this._bucketCycle = null;
         const cached = !force ? this._boardSnapshotCache?.get?.(cacheKey) : null;
         if (cached && project) {
           this._renderSnapshot({ ...cached, project, projects });
         } else {
-          this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 });
-          if (project) patchText(this._summaryEl, t("正在读取项目任务…"));
+          this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0, loading: Boolean(project) });
         }
       }
       const snapshot = project
@@ -331,11 +363,15 @@ export class ProjectTaskBoardView extends ItemView {
         if (this._boardSnapshotCache.size >= 16) this._boardSnapshotCache.delete(this._boardSnapshotCache.keys().next().value);
         this._boardSnapshotCache.set(cacheKey, snapshot);
       }
+      this._timelineReqKey = "";
       this._renderSnapshot(snapshot, { force });
       patchText(this._errorEl, "");
       this._errorEl.hidden = true;
     } catch (error) {
       if (this._closed || revision !== this._revision) return;
+      if (this._lastSnapshot?.loading) {
+        this._renderSnapshot({ ...this._lastSnapshot, loading: false }, { force: true });
+      }
       patchText(this._errorEl, t("读取项目任务失败：{error}", { error: error?.message || String(error) }));
       this._errorEl.hidden = false;
     } finally {
@@ -616,12 +652,83 @@ export class ProjectTaskBoardView extends ItemView {
     });
   }
 
-  _renderRulerAndPins(project, itemsScoped, profilesByKey, pb) {
-    renderBoardRulerSection(this, project, itemsScoped, profilesByKey, pb);
+  _setSearchQuery(query = "") {
+    const next = String(query ?? "");
+    if (this._searchQuery === next) return;
+    this._searchQuery = next;
+    this._searchHitIndex = 0;
+    this._bucketCycle = null;
+    this._frozenOrder = null;
+    this._lastRenderSig = "";
+    this._searchBar?.sync?.(next);
+    if (this._lastSnapshot) {
+      void this._ensureTimelineExtras(this._lastSnapshot);
+      this._renderSnapshot(this._lastSnapshot);
+    }
+  }
+
+  _stepSearchHit(delta = 1) {
+    const hits = this._searchOrderedHits || [];
+    if (!hits.length) return false;
+    const step = Number(delta) < 0 ? -1 : 1;
+    const nextIdx = (((Number(this._searchHitIndex) || 0) + step) % hits.length + hits.length) % hits.length;
+    this._searchHitIndex = nextIdx;
+    const key = hits[nextIdx];
+    this._selectedBarKey = key;
+    this._lastRenderSig = "";
+    const ev = this._searchHitEventMap?.get?.(key);
+    if (ev) return jumpBoardToTimelineEvent(this, ev);
+    return jumpBoardToKey(this, key);
+  }
+
+  async _ensureTimelineExtras(snapshot = this._lastSnapshot, pbOverride = null) {
+    if (this._closed || !snapshot?.project || !this._timelineCollector) return;
+    const rawPb = pbOverride || this._boardSettings();
+    const eff = this._effectiveLayout(rawPb);
+    const rulerMode = eff.rulerMode === "time" ? "time" : "status";
+    const query = String(this._searchQuery || "").trim();
+    if (rulerMode === "status" && !query) return;
+    const layers = eff.rulerLayers || { btw: true, memories: true };
+    const reqKey = JSON.stringify([
+      snapshot.project.id,
+      this._index?.revision || 0,
+      (snapshot.tasks || []).length,
+      rulerMode,
+      Boolean(query),
+      Boolean(layers.btw),
+      Boolean(layers.memories),
+    ]);
+    if (this._timelineReqKey === reqKey) return;
+    this._timelineReqKey = reqKey;
+    const seq = ++this._timelineLoadSeq;
+    try {
+      const res = await this._timelineCollector.collect(snapshot.project, {
+        projects: snapshot.projects || [],
+        tasks: snapshot.tasks || [],
+        rulerMode,
+        searchQuery: query,
+        includeBtw: rulerMode === "time" ? Boolean(layers.btw) : true,
+        includeMemories: rulerMode === "time" ? Boolean(layers.memories) : true,
+      });
+      if (this._closed || seq !== this._timelineLoadSeq || res?.skipped) return;
+      const btw = Array.isArray(res?.btw) ? res.btw : [];
+      const memories = Array.isArray(res?.memories) ? res.memories : [];
+      const sig = `${btw.map((x) => `${x.key}:${x.ts}`).join(",")}|${memories.map((x) => `${x.key}:${x.ts}`).join(",")}`;
+      this._timelineExtras = { btw, memories };
+      if (sig !== this._timelineExtrasSig) {
+        this._timelineExtrasSig = sig;
+        this._lastRenderSig = "";
+        if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
+      }
+    } catch { /* best-effort timeline overlays never block core board */ }
+  }
+
+  _renderRulerAndPins(project, itemsScoped, profilesByKey, pb, searchState = null) {
+    renderBoardRulerSection(this, project, itemsScoped, profilesByKey, pb, searchState);
   }
 
   _jumpToCard(key) {
-    return jumpBoardToKey(this, key);
+    return jumpBoardToKey(this, key, { clearSearchIfHidden: true });
   }
 
   _renderStageView(project, projects, itemsAll, profilesByKey, pb) {
@@ -819,11 +926,16 @@ export class ProjectTaskBoardView extends ItemView {
 
     const itemsAll = this._filteredItems(snapshot);
     const profilesByKey = this._buildProfiles(itemsAll, pb);
+    if (!snapshot.loading) void this._ensureTimelineExtras(snapshot, pb);
+    const searchState = computeBoardSearchState(itemsAll, this._timelineExtras, this._searchQuery);
+    const displayItems = searchState.active
+      ? itemsAll.filter((it) => searchState.hitKeys.has(it.key))
+      : itemsAll;
 
     // Update view tab counts & active state
-    const decisionCount = itemsAll.filter((it) => profilesByKey.get(it.key)?.segment === "attention").length;
-    const progressCount = itemsAll.filter((it) => it.column === "doing").length;
-    const publishCount = itemsAll.filter((it) => it.column === "todo").length;
+    const decisionCount = displayItems.filter((it) => profilesByKey.get(it.key)?.segment === "attention").length;
+    const progressCount = displayItems.filter((it) => it.column === "doing").length;
+    const publishCount = displayItems.filter((it) => it.column === "todo").length;
     const tabCounts = { decision: decisionCount, progress: progressCount, publish: publishCount };
     for (const [id, btn] of this._tabBtns) {
       const isAct = this._viewMode === id && !this._focusKey;
@@ -839,18 +951,29 @@ export class ProjectTaskBoardView extends ItemView {
     }
 
     patchText(this._summaryEl, project
-      ? (isAll
-        ? t("全部项目 · 共 {n} 个任务", { n: itemsAll.length })
-        : t("共 {n} 个任务 · 汇总全部日期", { n: itemsAll.length }))
+      ? (snapshot.loading
+        ? t("正在读取项目任务…")
+        : (searchState.active
+          ? t("命中 {m} / 共 {n} 个任务", { m: displayItems.length, n: itemsAll.length })
+          : (isAll
+            ? t("全部项目 · 共 {n} 个任务", { n: itemsAll.length })
+            : t("共 {n} 个任务 · 汇总全部日期", { n: itemsAll.length }))))
       : t("选择一个项目，查看日记与笔记中的全部关联任务。"));
     const unreadableCount = Array.isArray(unreadable) ? unreadable.length : (Number(unreadable) || 0);
     patchText(this._warningEl, unreadableCount
       ? t("{n} 个笔记未能读取，任务列表可能不完整。", { n: unreadableCount })
       : "");
     this._warningEl.hidden = !unreadableCount;
+    if (this._searchEmptyEl) {
+      const showSearchEmpty = Boolean(project && !this._focusKey && !snapshot.loading && searchState.active && displayItems.length === 0);
+      this._searchEmptyEl.hidden = !showSearchEmpty;
+      if (showSearchEmpty) {
+        patchText(this._searchEmptyTextEl, t("没有匹配「{q}」的任务", { q: searchState.query }));
+      }
+    }
 
-    this._renderRulerAndPins(project, itemsAll, profilesByKey, pb);
-    syncBoardSnapshotMetaAndBulk(this, { project, logNotes, itemsAll, profilesByKey, pb });
+    this._renderRulerAndPins(project, itemsAll, profilesByKey, pb, searchState);
+    syncBoardSnapshotMetaAndBulk(this, { project, logNotes, itemsAll: displayItems, profilesByKey, pb });
 
     const isBoard = Boolean(project && !this._focusKey && this._viewMode === "board");
     const isList = Boolean(project && !this._focusKey && this._viewMode === "list");
@@ -867,7 +990,7 @@ export class ProjectTaskBoardView extends ItemView {
       const activeMap = isList ? this._listGroups : this._columns;
       const inactiveMap = isList ? this._columns : this._listGroups;
       for (const [id, activeGroup] of activeMap) {
-        const colItems = itemsAll.filter((item) => item.column === id);
+        const colItems = displayItems.filter((item) => item.column === id);
         if (id === "done") colItems.sort((a, b) => (Number(b.sortTs) || 0) - (Number(a.sortTs) || 0));
         const visible = id === "done" ? colItems.slice(0, this._doneLimit) : colItems;
         const inactiveGroup = inactiveMap?.get(id);
@@ -896,7 +1019,7 @@ export class ProjectTaskBoardView extends ItemView {
       }
     } else if (isStage) {
       for (const grp of [...this._columns.values(), ...this._listGroups.values()]) grp.cards.empty();
-      this._renderStageView(project, projects, itemsAll, profilesByKey, pb);
+      this._renderStageView(project, projects, this._focusKey ? itemsAll : displayItems, profilesByKey, pb);
     } else {
       for (const grp of [...this._columns.values(), ...this._listGroups.values()]) grp.cards.empty();
       this._stageEl?.empty?.();
@@ -921,6 +1044,17 @@ export class ProjectTaskBoardView extends ItemView {
     await this._setStatus(card, rec.prevKw);
   }
 
+  _recordJumpBack({ targetLeaf, cardKey = "", cardTitle = "" } = {}) {
+    recordBoardJumpBack(this.plugin, {
+      boardLeaf: this.leaf,
+      targetLeaf: targetLeaf || this.app?.workspace?.getMostRecentLeaf?.(),
+      projectId: this._lastSnapshot?.project?.id || "",
+      viewMode: this._viewMode,
+      cardKey,
+      cardTitle,
+    });
+  }
+
   async _openSource(card) {
     const task = card._task;
     if (task?.kind === "session") {
@@ -929,14 +1063,7 @@ export class ProjectTaskBoardView extends ItemView {
     }
     try {
       const targetLeaf = await this._index.openSource(task);
-      recordBoardJumpBack(this.plugin, {
-        boardLeaf: this.leaf,
-        targetLeaf,
-        projectId: this._lastSnapshot?.project?.id || "",
-        viewMode: this._viewMode,
-        cardKey: task.key,
-        cardTitle: task.title,
-      });
+      this._recordJumpBack({ targetLeaf, cardKey: task.key, cardTitle: task.title });
       this._taskErrors.delete(task.key);
     } catch (error) {
       this._taskErrors.set(task.key, t("打开任务来源失败：{error}", { error: error?.message || String(error) }));

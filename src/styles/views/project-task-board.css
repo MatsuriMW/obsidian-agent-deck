@@ -155,6 +155,70 @@
     min-width: 140px;
   }
 
+  & .ad-ptb-search {
+    flex: 0 1 230px;
+    min-width: 140px;
+    height: 26px;
+    padding: 0 6px 0 8px;
+    border-radius: 7px;
+
+    &:focus-within {
+      border-color: var(--ad-accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-accent) 16%, transparent);
+    }
+  }
+
+  & .ad-ptb-search__input {
+    padding: 2px 0;
+    font-size: 11.5px;
+    min-width: 0;
+  }
+
+  & .ad-ptb-search__clear {
+    appearance: none;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    min-height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ad-muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--ad-ink);
+      background: color-mix(in srgb, var(--ad-ink) 8%, transparent);
+    }
+  }
+
+  & .ad-ptb-search-empty {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 20px 0;
+    padding: 8px 12px;
+    border: 1px dashed var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+    font-size: 12px;
+    color: var(--ad-muted);
+  }
+
+  & .ad-ptb-search-empty__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   & .ad-project-task-board__toggle {
     display: inline-flex;
     align-items: center;
@@ -561,6 +625,8 @@
 
   /* Shell [hidden] overrides after flex/grid display rules. */
   & .ad-ptb-bulk[hidden],
+  & .ad-ptb-search-empty[hidden],
+  & .ad-ptb-search__clear[hidden],
   & .ad-project-task-board__columns[hidden],
   & .ad-project-task-board__list[hidden],
   & .ad-project-task-board__logs[hidden],

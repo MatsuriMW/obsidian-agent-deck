@@ -414,3 +414,61 @@ test("inline estimate parsing and line rewriters preserve block IDs and track pa
   assert.equal(parsed[1].parentLine, 0);
   assert.equal(parsed[1].estimateMinutes, 20);
 });
+
+test("honest 3-tier timestamp policy: inline clock, frontmatter date, and undated project backlog invariant", () => {
+  const journalSource = parse([
+    "- DONE **09:30** Morning task ^j1",
+    "- DOING 🤖 01:15–01:45 Late night session ^j2",
+    "- TODO Plain journal item ^j3",
+  ].join("\n"), "Daily/2026-12-20.md", { defaultProjects: ["alpha"] });
+
+  const logSource = parse([
+    "---",
+    "project: Alpha",
+    "date: 2026-12-18",
+    "---",
+    "- TODO Log note task without path date ^l1",
+  ].join("\n"), "Projects/Alpha/日志/ArchitectureReview.md", { defaultProjects: ["alpha"] });
+
+  const projectSource = parse([
+    "---",
+    "type: project",
+    "project-name: Alpha",
+    "---",
+    "- TODO Undated backlog item ^u1",
+  ].join("\n"), "Projects/Alpha.md", { defaultProjects: ["alpha"] });
+
+  const { tasks } = enrichProjectBoardTasks({
+    tasks: collectProjectTasks([journalSource, logSource, projectSource]),
+    project: { id: "alpha", name: "Alpha", notePath: "Projects/Alpha.md", notePaths: ["Projects/Alpha.md"] },
+    dayCutoffHours: 8,
+  });
+  const byId = new Map(tasks.map((x) => [x.blockId, x]));
+
+  // Exact inline clock
+  assert.equal(byId.get("j1").tsPrecision, "exact");
+  assert.equal(byId.get("j1").tsSource, "inline-clock");
+  assert.equal(new Date(byId.get("j1").eventTs).getHours(), 9);
+  assert.equal(new Date(byId.get("j1").eventTs).getMinutes(), 30);
+
+  // Early-morning 01:15 rolls over past midnight under dayCutoffHours=8
+  assert.equal(byId.get("j2").tsPrecision, "exact");
+  assert.equal(new Date(byId.get("j2").eventTs).getDate(), 21);
+  assert.equal(new Date(byId.get("j2").eventTs).getHours(), 1);
+
+  // Journal task without inline clock stays day-only
+  assert.equal(byId.get("j3").tsPrecision, "day");
+  assert.equal(byId.get("j3").tsSource, "journal-day");
+  assert.equal(byId.get("j3").day, "2026-12-20");
+
+  // Frontmatter date on non-dated filename gets day precision
+  assert.equal(byId.get("l1").tsPrecision, "day");
+  assert.equal(byId.get("l1").tsSource, "note-date");
+  assert.equal(byId.get("l1").day, "2026-12-18");
+
+  // Shift-Left Invariant 1: undated project-note task NEVER fabricates a timestamp
+  assert.equal(byId.get("u1").tsPrecision, "none");
+  assert.equal(byId.get("u1").tsSource, "none");
+  assert.equal(byId.get("u1").eventTs, 0);
+  assert.equal(byId.get("u1").sortTs, 0);
+});

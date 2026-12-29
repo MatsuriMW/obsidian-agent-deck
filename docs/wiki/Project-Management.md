@@ -5,7 +5,7 @@
 > **以本地文件夹、Vault 笔记和每日日记共同作为正本**：无需额外迁移工具或自建数据库，把本地代码仓/工作目录、库内项目笔记与梳理日志、每日日记和实时 AI 会话收拢到同一个可编辑、可双向追踪的 Markdown 项目体系里。
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/sidebar-project-task-board.webp" width="760" alt="侧栏「项目」页与项目任务看板入口">
+  <img src="https://matsuri.site/images/agent-deck-guide/sidebar-project-task-board.webp" width="760" alt="侧栏「项目」页与项目任务看板入口">
 </p>
 
 ## 1. 概览：三大入口与职责分工
@@ -111,7 +111,7 @@ project-dir: true             # 可选，将项目笔记所在目录显式声明
 ## 5. 跨笔记项目任务看板（6 主视图 × 注意力刻度尺 × 侧栏单项目联动）
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-task-board-overview.webp" width="860" alt="跨笔记项目任务看板与侧栏单项目炭黑联动视图">
+  <img src="https://matsuri.site/images/agent-deck-guide/project-task-board-overview.webp" width="860" alt="跨笔记项目任务看板与侧栏单项目炭黑联动视图">
 </p>
 
 - **三种打开方式与右侧栏单项目联动**：点击侧栏「项目」页某一行上的 **看板图标**、点击笔记内分形看板上的 **全项目看板**，或在命令面板运行 **打开项目任务看板**（未指定项目时默认匹配当前打开的笔记）。当项目任务看板处于打开状态时，右侧栏「项目」页会自动锁定仅显示当前看板对应项目并自动隐藏侧栏重复的注意力刻度尺；顶栏「选择项目」与侧栏文件夹列表自动保持同步。
@@ -119,15 +119,26 @@ project-dir: true             # 可选，将项目笔记所在目录显式声明
 - **注意力刻度尺与 Pin 快捷槽**：
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/attention-ruler-guide.webp" width="840" alt="注意力刻度尺语义色、高度叠瓦与 Pin 快捷槽说明">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-guide.webp" width="840" alt="注意力刻度尺语义色、高度叠瓦与 Pin 快捷槽说明">
 </p>
 
   - **同源语义色与高度叠瓦**：刻度尺条块颜色与笔记编辑器中的 Logseq 关键字（`FAILED` / `NEEDOK` / `DOING` / `PAUSED` / `DONE` 等）完全同源；柱体高度按注意力量级与停滞时长区分，右侧叠瓦代表多轮交互累积深度。
   - **1:1 列序同步与跨卡跳转**：在「看板」与「全部」视图中，刻度尺条块严格按当前列顺序分组排列；在「待决策 / 进行中 / 待派发」单队列视图中聚焦当前队列。鼠标悬停自动防裁切预览标题与 Agent，点击任意条块或 **Pin 快捷槽**（最多置顶 5 项）会优先在当前视图展开隐藏分页/手风琴、自动切换「全部」或定位到右侧栏并**顶格贴齐区域上沿**闪亮提示。
+  - **等距时间轴模式与 4 层独立筛选（v1.29.0）**：在刻度尺左上角切换 **列序 / 时间轴**（`7d / 30d / 90d / 全部`），按真实日期等距排布并自动绘制周末淡灰带与月界线；支持独立开关 **任务 / 会话 / `/btw` / 记忆** 四层投影，缺少可靠日期的条目不强行填时间，而是诚实收拢到右侧 **未标日期** 胶囊抽屉。
+  - **双模式实时搜索投影与步进定位（v1.29.0）**：在「时间轴」与「列序」任一模式下输入关键词，立即高亮命中条块、柔和压暗未命中项，琥珀圆点标记命中，支持 `i / N 命中 < >` 逐步跳转并同步重绘 `/btw` 与记忆命中。
+
+<p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-time-axis.webp" width="840" alt="注意力刻度尺等距时间轴模式：7d/30d/90d/全部窗口、4 层独立开关与右侧未标日期胶囊">
+</p>
+
+<p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-search-projection.webp" width="840" alt="注意力刻度尺双模式实时搜索投影与步进定位">
+</p>
+
 - **项目规则双向同步（`AGENTS.md` / `CLAUDE.md`）与 4 类参考资料**：
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-board-features.webp" width="860" alt="单卡专注批阅分栏、项目规则 AGENTS.md/CLAUDE.md 双向同步与卡片右键安全三角菜单">
+  <img src="https://matsuri.site/images/agent-deck-guide/project-board-features.webp" width="860" alt="单卡专注批阅分栏、项目规则 AGENTS.md/CLAUDE.md 双向同步与卡片右键安全三角菜单">
 </p>
 
   - 点击顶栏 **项目规则**（或右侧栏项目右键「编辑项目规则」）可同时查看并无损编辑项目目录中的 `AGENTS.md` / `CLAUDE.md`，支持 **结构化**（目标 Goals / 非目标 Non-Goals）与 **原文** 双模式；若磁盘文件缺少对应章节会自动提炼摘要并在编辑后再写入，外部变更会触发冲突提示保护。

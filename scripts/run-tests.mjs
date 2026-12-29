@@ -9,6 +9,8 @@ export const nodeTestBatches = [
   // Batch 1: pure core, lint, formal/PBT, security, and path/platform proofs
   [
     "architecture-refactor.test.mjs",
+    "attention-time-axis.test.mjs",
+    "board-search-matcher.test.mjs",
     "context-core.test.mjs",
     "context-protocol-properties.test.mjs",
     "fast-check-properties.test.mjs",
