@@ -134,6 +134,7 @@ Keep **Include external sessions** checked in the board filter bar (enabled by d
 <p align="center">
   <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-search-projection.webp" width="840" alt="Dual-mode live search projection across Time-Axis and Order modes with hit stepping">
 </p>
+
 - **Two-way Project Rules (`AGENTS.md` / `CLAUDE.md`) & 4-source references**:
 
 <p align="center">

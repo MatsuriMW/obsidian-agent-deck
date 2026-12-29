@@ -134,6 +134,7 @@ project-dir: true             # 可选，将项目笔记所在目录显式声明
 <p align="center">
   <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-search-projection.webp" width="840" alt="注意力刻度尺双模式实时搜索投影与步进定位">
 </p>
+
 - **项目规则双向同步（`AGENTS.md` / `CLAUDE.md`）与 4 类参考资料**：
 
 <p align="center">
