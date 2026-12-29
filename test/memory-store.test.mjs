@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serializeMemoryFile, parseMemoryFile, renderMemoryList, renderOverview, memoryFileName, memoryIdOf, OVERVIEW_START, OVERVIEW_END } from "../src/memory-store.js";
-import { memoryEntries, Dreaming } from "../src/dream.js";
+import { memoryEntries, Dreaming } from "../src/dream/dream.js";
 import { DEFAULTS, journalPath, dayKeyToday } from "../src/constants.js";
 
 const ENTRY = { id: "m-abc123", kind: "preference", text: "用户偏好中文回复", state: "有效", date: "2026-11-18", sources: ["[[日记/2026_11_13#^abc]]（用户日志，第 3—3 行）；原文：以后请用中文回复"] };

@@ -439,7 +439,7 @@ test("Batch 2 regressions: L0 outline/platform unified primitives and disambigua
   const P = await import("../src/infra/platform.js");
   const { BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } = await import("../src/constants.js");
   const { PROPOSAL_ONLY_RE } = await import("../src/core/memory-query-core.js");
-  const { findVerbatimQuoteMatch } = await import("../src/dream-parser.js");
+  const { findVerbatimQuoteMatch } = await import("../src/dream/parser.js");
   const { writeLinuxDispatchClipboard } = await import("../src/teleagent-dispatch-linux.js");
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const viewCardsBundle = await loadPluginBundle(`

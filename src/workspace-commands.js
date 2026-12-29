@@ -9,7 +9,7 @@ import { resolveDispatchFolder } from "./project-folders.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
 import { buildPlanMarkdown, parsePlan, planSlug, plannerFixPrompt, plannerPrompt } from "./planner.js";
-import { callJsonModelWithRetry } from "./dream-parser.js";
+import { callJsonModelWithRetry } from "./dream/parser.js";
 import { buildWorkbenchNote } from "./workbench-note.js";
 import { SKILL_DIR, nextCardContent, scanSkills, skillIndexMarkdown } from "./infra/skill-cards.js";
 import { extractTaskBoardGroups } from "./project-workbench.js";

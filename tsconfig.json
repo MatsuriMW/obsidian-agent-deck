@@ -25,7 +25,7 @@
     "src/context-core/**/*.js",
     "src/note-updates.js",
     "src/data-directory.js",
-    "src/dream.js",
+    "src/dream/dream.js",
     "src/delegation.js",
     "src/memory-store.js",
     "src/memory-graph.js",

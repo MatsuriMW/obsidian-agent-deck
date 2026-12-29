@@ -492,7 +492,7 @@ export function checkNoUtcDateParseYmd(filesByRel) {
   for (const [rel, code] of Object.entries(filesByRel || {})) {
     const norm = rel.replace(/\\/g, "/");
     if (!/\bDate\.parse\s*\(/.test(code)) continue;
-    const isMemoryDateModule = norm === "core/memory-query-core.js" || /^dream-[^/]+\.js$/.test(norm);
+    const isMemoryDateModule = norm === "core/memory-query-core.js" || /^dream\/[^/]+\.js$/.test(norm);
     const ast = parseModuleAst(code);
     const flaggedLines = new Set();
     const walk = (node, inYmdGuard = false, parent = null) => {

@@ -2,9 +2,9 @@
 
 import { resolveDataPaths } from "../../data-paths.js";
 import { Notice } from "obsidian";
-import { notePath } from "../../dream-entries.js";
-import { companionInstalled, dreamModelConfig } from "../../dream.js";
-import { externalMemoryPath } from "../../dream-sharing.js";
+import { notePath } from "../../dream/entries.js";
+import { companionInstalled, dreamModelConfig } from "../../dream/dream.js";
+import { externalMemoryPath } from "../../dream/sharing.js";
 import { t } from "../../i18n.js";
 import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, testJournalModel } from "../../llm.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";

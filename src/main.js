@@ -32,7 +32,7 @@ import { JournalOrganizer } from "./journal-organizer.js";
 import { AttentionTracker } from "./core/attention.js";
 import * as J from "./journal.js";
 import { mentionOptions, stripTaskMention, mentionSuggestions, taskMention } from "./task-mentions.js";
-import { Dreaming, registerDreamContextResolver } from "./dream.js";
+import { Dreaming, registerDreamContextResolver } from "./dream/dream.js";
 import { MEMORY_BOARD_TYPE, MemoryBoardView } from "./ui/memory/memory-board.js";
 import { PROJECT_TASK_BOARD_TYPE, ProjectTaskBoardView, mountProjectTaskBoard } from "./ui/project-board/project-task-board.js";
 import { journalSortExtension, renderJournalSortControls } from "./ui/editor/journal-sort-controls.js";

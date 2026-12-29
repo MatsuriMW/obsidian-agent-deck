@@ -114,9 +114,9 @@ const M = await loadPluginBundle(`
   export { splitTask } from "./src/journal.js";
   export { parseThread } from "./src/thread-replies.js";
   export { buildDelegationPayload, extractWikilinkRefs } from "./src/harness.js";
-  export { pickMemories } from "./src/dream.js";
+  export { pickMemories } from "./src/dream/dream.js";
   export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory-store.js";
-  export { Dreaming } from "./src/dream.js";
+  export { Dreaming } from "./src/dream/dream.js";
   export { MemoryBoardView } from "./src/ui/memory/memory-board.js";
   export { stageGlossaryCorrection } from "./src/memory-commands.js";
   export { parseProjectGlossary } from "./src/context-core/project-glossary.js";

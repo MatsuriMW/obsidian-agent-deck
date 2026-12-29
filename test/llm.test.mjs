@@ -9,7 +9,7 @@ import {
   JOURNAL_SYSTEM_PREFIX,
   journalProviderChain, resetJournalFailoverState, setJournalApiConsent,
 } from '../src/llm.js';
-import { Dreaming } from '../src/dream.js';
+import { Dreaming } from '../src/dream/dream.js';
 import { writeMockNodeBin } from './helpers/mock-cli.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-llm-test-'));

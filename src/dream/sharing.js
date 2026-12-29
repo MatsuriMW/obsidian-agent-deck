@@ -6,12 +6,12 @@ import os from "os";
 import { randomUUID } from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { memoryEntries } from "./dream-entries.js";
-import { sharedMemoryDirOf } from "./context-core/config.js";
-import { renderSharedSnapshotFromDir } from "./context-core/shared-memory.js";
-import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "./infra/platform.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { memoryEntries } from "./entries.js";
+import { sharedMemoryDirOf } from "../context-core/config.js";
+import { renderSharedSnapshotFromDir } from "../context-core/shared-memory.js";
+import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "../infra/platform.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const exec = promisify(execFile);
 export function externalMemoryPath(value) {

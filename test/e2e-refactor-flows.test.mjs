@@ -829,10 +829,11 @@ test("E2E Flow 3: Dream extraction, state transitions, anchoring, archiving & wo
 
     const { Dreaming, workspaceCommandsMod } = await (async () => {
       const bundle = await loadPluginBundle(`
-        export { Dreaming } from "./src/dream.js";
-        export * as dreamParser from "./src/dream-parser.js";
-        export * as dreamStore from "./src/dream-store.js";
-        export * as dreamMaint from "./src/dream-maintenance.js";
+        export { Dreaming } from "./src/dream/dream.js";
+        export * as dreamParser from "./src/dream/parser.js";
+        export * as dreamStore from "./src/dream/store.js";
+        export * as dreamArchive from "./src/dream/archive.js";
+        export * as dreamMaint from "./src/dream/maintenance.js";
         export * as workspaceCmds from "./src/workspace-commands.js";
       `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
       return { Dreaming: bundle.Dreaming, workspaceCommandsMod: bundle };
@@ -894,10 +895,10 @@ test("E2E Flow 3: Dream extraction, state transitions, anchoring, archiving & wo
     assert.equal(entries.find((e) => e.id === "mem-e2e-01").verified, true);
 
     await workspaceCommandsMod.dreamStore.setDreamEntryState(dream, writtenPath, "已拒绝");
-    const archRes = await workspaceCommandsMod.dreamStore.archiveDeprecatedDreamEntries(dream, { days: 0, dryRun: false });
+    const archRes = await workspaceCommandsMod.dreamArchive.archiveDeprecatedDreamEntries(dream, { days: 0, dryRun: false });
     assert.equal(archRes.archived, 1, "archives rejected memory when archiveAfterDays=0");
 
-    const restored = await workspaceCommandsMod.dreamStore.restoreArchivedDreamEntry(dream, archRes.paths[0], { reactivate: true });
+    const restored = await workspaceCommandsMod.dreamArchive.restoreArchivedDreamEntry(dream, archRes.paths[0], { reactivate: true });
     assert.equal(restored.restored, true, "restores archived memory back to active");
 
     const verified = await workspaceCommandsMod.dreamMaint.runVerifySources(dream, { write: true });

@@ -6,7 +6,7 @@ import "./helpers/register-obsidian-stub.mjs";
 const { test: __wrapTest } = await import("node:test");
 __wrapTest('merged suite: dream.test.mjs', async () => {
 const { default: assert } = await import('node:assert/strict');
-const { Dreaming, parseMemories, profileWithDream, evidenceBlocks, notePath, DREAM_START, DREAM_END } = await import('../src/dream.js');
+const { Dreaming, parseMemories, profileWithDream, evidenceBlocks, notePath, DREAM_START, DREAM_END } = await import('../src/dream/dream.js');
 const { DEFAULTS, deepMerge, journalPath, dayKeyToday } = await import('../src/constants.js');
 const sources = new Map([['S1',{kind:'user',text:'以后请用中文回复'}],['S2',{kind:'ai',text:'构建完成'}]]);
 const answer = (memories) => JSON.stringify({memories});
@@ -103,7 +103,7 @@ const { default: assert } = await import('node:assert/strict');
 
 
 
-const { pickMemories, memorySection, memoryEntries, Dreaming } = await import("../src/dream.js");
+const { pickMemories, memorySection, memoryEntries, Dreaming } = await import("../src/dream/dream.js");
 const { registerContextResolver, buildDelegationPayload } = await import("../src/harness.js");
 
 const MEMORY = [
@@ -318,7 +318,7 @@ test("P0: pickContext 分离常驻画像与动态检索、保留轻归因提示�
 });
 
 test("P1: pickContext 对命中母规则二跳拉出 extends 子细则，且提取 Prompt 包含三分法与 event_date", async () => {
-  const { buildExtractionPrompt, buildConsolidationPrompt } = await import("../src/dream-entries.js");
+  const { buildExtractionPrompt, buildConsolidationPrompt } = await import("../src/dream/entries.js");
   const extPrompt = buildExtractionPrompt();
   assert.match(extPrompt, /event_date/);
   assert.match(extPrompt, /extends/);
@@ -367,7 +367,7 @@ test("P1: pickContext 对命中母规则二跳拉出 extends 子细则，且提�
 
 test("P2: hitStats 温和封顶加分、>90 天零命中 AI 衰减候选、>=5 次命中常驻晋升与健康报告", async () => {
   const { scoreMemoryEntry, rawTerms } = await import("../src/core/memory-query-core.js");
-  const { collectDecayCandidates, collectProfilePromotionHints, formatHealthReport } = await import("../src/dream-entries.js");
+  const { collectDecayCandidates, collectProfilePromotionHints, formatHealthReport } = await import("../src/dream/entries.js");
   const nowMs = Date.parse("2026-12-02T00:00:00Z");
 
   // 1) scoreMemoryEntry 仅对 verified && count >= 3 给 <= 0.35 温和加分
@@ -530,7 +530,7 @@ test("validFrom 与 staleAfter/validUntil 按本地日历零点生效，避免 U
 // --- merged from dream-regression.test.mjs ---
 {
 const { default: assert } = await import('node:assert/strict');
-const { Dreaming } = await import('../src/dream.js');
+const { Dreaming } = await import('../src/dream/dream.js');
 const { DEFAULTS, journalPath, dayKeyToday } = await import('../src/constants.js');
 function fixture(scope = 'all') {
   const files = new Map(), settings = structuredClone(DEFAULTS);
@@ -552,7 +552,7 @@ files.set(path,files.get(path)+'\n- 今天新增的重要事实');
 sources=await dream.collect();
 assert.ok([...sources.values()].some(s=>s.text.includes('今天新增的重要事实')),'长日志尾部也能采集');
 console.log('PASS Dreaming regression: nested authorship, user questions and long journal tails');
-const {parseMemories,memoryEntries,activeMemory,evidenceBlocks,relatedMemories}=await import('../src/dream.js');
+const {parseMemories,memoryEntries,activeMemory,evidenceBlocks,relatedMemories}=await import('../src/dream/dream.js');
 const mkAnswer=(text,source,quote,kind='preference',replaces=[])=>JSON.stringify({memories:[{text,kind,sources:[source],quotes:[{source,text:quote}],replaces}]});
 const sourceMap=new Map([['S1',{kind:'user',text:'以后请用中文回复'}]]);
 assert.throws(()=>parseMemories(mkAnswer('偏好中文','S1','不存在的引语'),sourceMap),/摘录/);
@@ -683,7 +683,7 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
 }
 // Tolerant Dreaming: invalid AI-only preference item does not block valid lesson items or stall progress; dividers skipped; dream model inherits autoLog or overrides separately.
 {
-  const { dreamModelConfig } = await import('../src/dream.js');
+  const { dreamModelConfig } = await import('../src/dream/dream.js');
   const inherited = dreamModelConfig({ autoLogProvider: 'agy', autoLogModel: 'gemini-3.8-flash-low', dream: { provider: '', model: '' } });
   assert.equal(inherited.autoLogProvider, 'agy');
   assert.equal(inherited.autoLogModel, 'gemini-3.8-flash-low');
@@ -766,7 +766,7 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
 }
 // Sleep-Time Consolidation + dropped reporting + files-mode wording edit does not pollute rejected.
 {
-  const { parseConsolidationPlan } = await import('../src/dream.js');
+  const { parseConsolidationPlan } = await import('../src/dream/dream.js');
   const { serializeMemoryFile, parseMemoryFile } = await import('../src/memory-store.js');
   const { p, files, path } = fixture();
   p.settings.dream.store = 'files';
@@ -959,8 +959,8 @@ const { mkdtemp, readFile, writeFile, rm, mkdir } = await import('node:fs/promis
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { execFileSync } = await import('node:child_process');
-const { DreamSharing, sharedMemory, externalMemoryPath, resolveGitWorktreeRelative } = await import('../src/dream-sharing.js');
-const { Dreaming, companionInstalled } = await import('../src/dream.js');
+const { DreamSharing, sharedMemory, externalMemoryPath, resolveGitWorktreeRelative } = await import('../src/dream/sharing.js');
+const { Dreaming, companionInstalled } = await import('../src/dream/dream.js');
 const { DEFAULTS, deepMerge, journalPath, dayKeyToday } = await import('../src/constants.js');
 
 const memory = '# 长期记忆\n\n手工补充说明\n\n- **偏好**：中文 ^dream-abc\n  - 状态：有效\n  - 来源：[[日记/test]]；原文：用中文\n- **事实**：旧事实 ^dream-def\n  - 状态：已被替代\n  - 来源：旧出处\n- **事实**：拒绝的事实 ^dream-fed\n  - 状态：已拒绝\n';
