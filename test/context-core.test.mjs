@@ -730,14 +730,21 @@ test("context-core B1-B7 & A2/A4 回归：暖缓存 omittedCount、BM25/两字CJ
     assert.ok(cjkHit.items.length >= 2);
     assert.equal(cjkHit.items[0].path, "笔记/记忆.md", "标题命中两字中文应稳定排在正文单次命中之前");
 
-    // B7: stale_after 等于当天 YYYY-MM-DD 在当天不算过期
-    const today = new Date().toISOString().slice(0, 10);
-    fs.writeFileSync(path.join(vault, "笔记", "中心索引.md"), "关注 [[笔记/今日复核]] 的进度。\n");
+    // B7: stale_after 等于当天 YYYY-MM-DD 在当天不算过期（按本地时区对齐 parseLocalDateMs，避免 UTC+8 00:00–08:00 跨日误判）
+    const fmtLocalYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const nowLocal = new Date();
+    const today = fmtLocalYmd(nowLocal);
+    const yesterday = fmtLocalYmd(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 1));
+    fs.writeFileSync(path.join(vault, "笔记", "中心索引.md"), "关注 [[笔记/今日复核]] 与 [[笔记/昨日复核]] 的进度。\n");
     fs.writeFileSync(path.join(vault, "笔记", "今日复核.md"), `---\nstale_after: ${today}\n---\n今日复核内容\n`);
+    fs.writeFileSync(path.join(vault, "笔记", "昨日复核.md"), `---\nstale_after: ${yesterday}\n---\n昨日复核内容\n`);
     const relRes = vaultRelated(vault, "笔记/中心索引", { indexOpts: { indexDir, persist: true, forceRebuild: true } });
     const todayItem = relRes.items.find((it) => it.name === "今日复核");
+    const yesterdayItem = relRes.items.find((it) => it.name === "昨日复核");
     assert.ok(todayItem);
     assert.equal(todayItem.stale, false, "当天 YYYY-MM-DD 到期日当内不算过期");
+    assert.ok(yesterdayItem);
+    assert.equal(yesterdayItem.stale, true, "昨日 YYYY-MM-DD 到期日应判定为已过期");
 
     // B2 + B3 + A4: 符号链接隔离、archive/ 前缀精确解析与 prompt 隔离
     const memDir = path.join(vault, "Agent Deck", "记忆");
