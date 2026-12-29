@@ -566,16 +566,25 @@ export function uniqResolved(dirs, platform = process.platform) {
   return out;
 }
 
+const WIN_ABS_BACKSLASH_RE = /^(?:[a-zA-Z]:\\|\\\\)/;
+
+function pickPathApi(filePath, platform = process.platform) {
+  return platform === "win32" || WIN_ABS_BACKSLASH_RE.test(String(filePath || "")) ? path.win32 : path.posix;
+}
+
 export function platformBasename(filePath, platform = process.platform) {
-  return (platform === "win32" ? path.win32 : path.posix).basename(String(filePath || ""));
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).basename(s);
 }
 
 export function platformExtname(filePath, platform = process.platform) {
-  return (platform === "win32" ? path.win32 : path.posix).extname(String(filePath || ""));
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).extname(s);
 }
 
 export function platformIsAbsolute(filePath, platform = process.platform) {
-  return (platform === "win32" ? path.win32 : path.posix).isAbsolute(String(filePath || ""));
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).isAbsolute(s);
 }
 
 export function isNodeBinaryFile(filePath, platform = process.platform) {

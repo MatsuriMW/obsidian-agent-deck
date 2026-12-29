@@ -2188,7 +2188,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   };
 }
 
-const TOKEN_FIELD_RE = /(?:tok|token|tokens|out|fresh|cached|input|output|cache|thoughts|prompt|completion)/i;
+const TOKEN_FIELD_RE = /(?:^|_)out(?:$|_)|outTok|outTokens|inTok|token|fresh|cached|input|output|cache|thoughts|prompt|completion/i;
 
 function exprMentionsTokenField(node) {
   let hit = false;
@@ -2273,7 +2273,7 @@ export function checkNoUtcDateParseYmd(filesByRel) {
       }
       if (node.type === "LogicalExpression" && (node.operator === "&&" || node.operator === "||")) {
         walk(node.left, inYmdGuard, node);
-        walk(node.right, inYmdGuard || astHasYmdRegex(node.left), node);
+        walk(node.right, node.operator === "&&" ? (inYmdGuard || astHasYmdRegex(node.left)) : inYmdGuard, node);
         return;
       }
       if (node.type === "IfStatement") {

@@ -277,8 +277,17 @@ function writeAtomicSync(filePath, data, modeOrOpts) {
 function isTestRuntime() {
   return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
 }
+var WIN_ABS_BACKSLASH_RE = /^(?:[a-zA-Z]:\\|\\\\)/;
+function pickPathApi(filePath, platform = process.platform) {
+  return platform === "win32" || WIN_ABS_BACKSLASH_RE.test(String(filePath || "")) ? path.win32 : path.posix;
+}
 function platformBasename(filePath, platform = process.platform) {
-  return (platform === "win32" ? path.win32 : path.posix).basename(String(filePath || ""));
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).basename(s);
+}
+function platformIsAbsolute(filePath, platform = process.platform) {
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).isAbsolute(s);
 }
 function isNodeBinaryFile(filePath, platform = process.platform) {
   if (!filePath) return false;
@@ -9560,7 +9569,7 @@ function listMcpClients({
   const wantVault = vaultPath ? normPath2(vaultPath, platform) : "";
   const wantCfgDir = normClientCfgDir(configDir);
   return specs.map((spec) => {
-    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p2) => fs13.existsSync(p2));
+    const detected = fs13.existsSync(spec.configPath) || fs13.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs13.existsSync(p));
     const cur = readClientEntry(spec);
     const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
     let status = "not-installed";
@@ -9570,14 +9579,13 @@ function listMcpClients({
       const sameVault = !wantVault || normPath2(parsed.vault, platform) === wantVault;
       const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const p2 = platform === "win32" ? path14.win32 : path14.posix;
-      const baseCmd = p2.basename(cur.command || "").toLowerCase();
+      const baseCmd = platformBasename(cur.command || "", platform).toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!p2.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!platformIsAbsolute(cur.command, platform) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const p = platform === "win32" ? path14.win32 : path14.posix;
-    const rawRel = spec.configPath.startsWith(home + p.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const relSep = platform === "win32" || /^(?:[a-zA-Z]:\\|\\\\)/.test(spec.configPath) ? path14.win32.sep : path14.posix.sep;
+    const rawRel = spec.configPath.startsWith(home + relSep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,

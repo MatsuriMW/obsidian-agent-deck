@@ -1163,16 +1163,16 @@ test("P0 static guardrails (B1-B4, RL1-RL3) catch violations, bypasses, and hono
 
   // B2: unsafe Number(...) || 0 on token fields blocked outside owner file
   const b2Bad = arch.checkSafeTokenCoercion({
-    "adapters/foo.js": "export const f = (u) => Number(u.output_tokens) || 0;\n",
+    "adapters/foo.js": "export const f = (u) => Number(u.output_tokens) || 0;\nexport const g = (u) => Number(u.out) || 0;\nexport const h = (u) => Number(u.outTok) || 0;\n",
   });
-  assert.equal(b2Bad.length, 1);
+  assert.equal(b2Bad.length, 3);
   assert.match(b2Bad[0], /safeNonNegFinite/);
   assert.deepEqual(arch.checkSafeTokenCoercion({
     "adapters/transcript-usage-core.js": "export const f = (u) => Number(u.output_tokens) || 0;\n",
-    "adapters/foo.js": "export const f = (r) => Number(r.updatedAt) || 0;\n",
+    "adapters/foo.js": "export const f = (r) => Number(r.updatedAt) || 0;\nexport const t = (x) => Number(x.timeout) || 0;\nexport const l = (x) => Number(x.layout) || 0;\nexport const rt = (x) => Number(x.route) || 0;\n",
   }), []);
 
-  // B3: UTC Date.parse on YYYY-MM-DD blocked in memory/dream modules and YMD-guarded branches; Number.isFinite validity allowed
+  // B3: UTC Date.parse on YYYY-MM-DD blocked in memory/dream modules and YMD-guarded && branches; || RHS and Number.isFinite validity allowed
   assert.equal(arch.checkNoUtcDateParseYmd({
     "core/memory-query-core.js": "export const f = (d, now) => now >= Date.parse(d);\n",
   }).length, 1);
@@ -1180,8 +1180,16 @@ test("P0 static guardrails (B1-B4, RL1-RL3) catch violations, bypasses, and hono
     "other.js": 'export const f = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && Date.parse(d) > 0;\n',
   }).length, 1);
   assert.deepEqual(arch.checkNoUtcDateParseYmd({
+    "other.js": 'export const f = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) || Date.parse(d);\n',
+  }), []);
+  assert.deepEqual(arch.checkNoUtcDateParseYmd({
     "core/memory-query-core.js": "export const f = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && Number.isFinite(Date.parse(d));\n",
   }), []);
+
+  // RL1 cross-host Windows path simulation regression (real win32 path with platform="darwin")
+  const { platformBasename, platformIsAbsolute } = await import("../src/infra/platform.js");
+  assert.equal(platformBasename("C:\\Users\\runner\\bin\\node", "darwin"), "node");
+  assert.equal(platformIsAbsolute("C:\\Users\\runner\\bin\\node", "darwin"), true);
 
   // B4: raw spawn/execFile and bare .kill() blocked in agent subprocess modules
   const b4Bad = arch.checkAgentSubprocessBoundary({

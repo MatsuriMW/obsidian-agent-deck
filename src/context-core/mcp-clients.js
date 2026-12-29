@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isNodeBinaryFile, osUserDataDir, pathKey, resolveNodeBinary } from "../infra/platform.js";
+import { isNodeBinaryFile, osUserDataDir, pathKey, platformBasename, platformIsAbsolute, resolveNodeBinary } from "../infra/platform.js";
 import { CONFIG_DIRS } from "./config.js";
 import {
   DSH_RECALL_HOOK_ID,
@@ -356,14 +356,13 @@ export function listMcpClients({
       const sameVault = !wantVault || normPath(parsed.vault, platform) === wantVault;
       const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const p = platform === "win32" ? path.win32 : path.posix;
-      const baseCmd = p.basename(cur.command || "").toLowerCase();
+      const baseCmd = platformBasename(cur.command || "", platform).toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!p.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!platformIsAbsolute(cur.command, platform) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const p = platform === "win32" ? path.win32 : path.posix;
-    const rawRel = spec.configPath.startsWith(home + p.sep) || spec.configPath === home
+    const relSep = platform === "win32" || /^(?:[a-zA-Z]:\\|\\\\)/.test(spec.configPath) ? path.win32.sep : path.posix.sep;
+    const rawRel = spec.configPath.startsWith(home + relSep) || spec.configPath === home
       ? `~${spec.configPath.slice(home.length)}`
       : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
