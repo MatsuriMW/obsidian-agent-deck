@@ -1,5 +1,5 @@
 import { EditorSuggest } from "obsidian";
-import { mentionSuggestions, mentionTrigger } from "../../task-mentions.js";
+import { mentionSuggestions, mentionTrigger } from "../../delegation/task-mentions.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 export class TaskAgentSuggest extends EditorSuggest {

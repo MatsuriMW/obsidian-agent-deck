@@ -1,5 +1,5 @@
 import { AGENTS, truncate } from "../constants.js";
-import { blockAt, owningSessionTask, resolveThreadBlockLine } from "../delegation-payload.js";
+import { blockAt, owningSessionTask, resolveThreadBlockLine } from "../delegation/payload.js";
 import { ignoredMarkdownLines, frontmatterEnd } from "../core/outline.js";
 import { sameFolder } from "../infra/platform.js";
 import { FollowUpModal } from "../ui/modals/dialog.js";

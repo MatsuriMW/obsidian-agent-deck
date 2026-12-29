@@ -521,7 +521,7 @@ test('both model sections default to primary-only expansion and remember manual 
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { sandboxFor, codexCliArgs } = await import('../src/delegation-runners.js');
+const { sandboxFor, codexCliArgs } = await import('../src/delegation/runners.js');
 const { CLAUDE_PERMISSIONS, CODEX_SANDBOXES } = await import('../src/constants.js');
 
 // 使用与插件测试一致的 Obsidian 替身加载委派弹窗。

@@ -13,7 +13,7 @@ import {
   shouldAskBeforeCreatingJournal,
 } from "./policy.js";
 import { openSharedJournalSetupModal } from "../ui/modals/journal-setup-modal.js";
-import { activeJob } from "../workflow.js";
+import { activeJob } from "../delegation/workflow.js";
 import { dayKeyToday, journalPath, resolveRecordRules } from "../constants.js";
 import { isDesktopHost, readObsidianTasksStatuses } from "../host/host-bridge.js";
 import { blockSessionMap } from "./ai-records.js";
@@ -22,7 +22,7 @@ import { normalizeProjectRoot } from "../readers.js";
 import { buildJournalOrdering } from "./ordering.js";
 import { ArchiveTargetModal, askJournalMarkerRepair } from "../ui/modals/dialog.js";
 import * as J from "./index.js";
-import { mentionTrigger } from "../task-mentions.js";
+import { mentionTrigger } from "../delegation/task-mentions.js";
 import { t } from "../i18n.js";
 import {
   openBatchStatusMenu, itemLineFor, parentItem, contentSpan, selectionLineRanges, groupRowsEdit,

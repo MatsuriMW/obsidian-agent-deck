@@ -1,6 +1,6 @@
-import * as J from "./journal/index.js";
-import { runJournalModel } from "./llm.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import * as J from "../journal/index.js";
+import { runJournalModel } from "../llm.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const caches = new WeakMap();
 

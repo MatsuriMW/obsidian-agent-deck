@@ -5,7 +5,7 @@ import { t } from "../i18n.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "../infra/platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "../host/session-paths.js";
 import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey, sidebarProjectKeyVariants } from "./folders.js";
-import { activeJob } from "../workflow.js";
+import { activeJob } from "../delegation/workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
 

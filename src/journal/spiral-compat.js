@@ -15,7 +15,7 @@ import { canLinkJournalFolder, journalFolderLinks, projectFolderEntries, project
 import { resolveEffectiveProjectMeta } from "../projects/rules.js";
 import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "../projects/session-groups.js";
 import { normalizeProjectRoot } from "../host/session-paths.js";
-import { activeJob } from "../workflow.js";
+import { activeJob } from "../delegation/workflow.js";
 
 const fsp = fs.promises;
 

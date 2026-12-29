@@ -63,9 +63,9 @@ import { openProjectMetaForProject } from "./project-meta-modal.js";
 import { addBoardTodoForProject } from "./project-todo-modal.js";
 import { ProjectTaskIndex } from "../../projects/task-index.js";
 import { ManagedTimers } from "../../core/runtime-guard.js";
-import { resolveWipLimit } from "../../staged-queue.js";
+import { resolveWipLimit } from "../../delegation/staged-queue.js";
 import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-import { canOpenClient } from "../../workflow.js";
+import { canOpenClient } from "../../delegation/workflow.js";
 
 export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
 

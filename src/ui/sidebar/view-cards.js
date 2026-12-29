@@ -7,11 +7,11 @@ import { agentIcon, setLucide, stateIcon } from "../icons.js";
 import { lattice } from "../../core/lattice.js";
 import { t } from "../../i18n.js";
 import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "../../core/session-title-core.js";
-import { agentDropMeta, workspaceLabel } from "../../workflow.js";
+import { agentDropMeta, workspaceLabel } from "../../delegation/workflow.js";
 
 export { fallbackSessionPromptTitle };
 import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "../../remote-ssh/host-labels.js";
-import { isAmbientSession } from "../../staged-queue.js";
+import { isAmbientSession } from "../../delegation/staged-queue.js";
 import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "../../core/ui-reactive.js";
 import { isActiveNowSession } from "../../projects/session-groups.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";

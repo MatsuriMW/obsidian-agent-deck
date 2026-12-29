@@ -7,7 +7,7 @@ const { test } = await import('node:test');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
-const { Delegator } = await import('../src/delegation.js');
+const { Delegator } = await import('../src/delegation/delegation.js');
 const { DEFAULTS } = await import('../src/constants.js');
 const { writeMockNodeBin, cleanupDelegatorDir } = await import('./helpers/mock-cli.mjs');
 

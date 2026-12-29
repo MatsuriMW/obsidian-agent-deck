@@ -31,12 +31,12 @@ const { menuBarSessionTitle } = await import("../src/menubar/state.js");
 const { buildExternalSessionCards, parseProjectTaskSource } = await import("../src/projects/task-model.js");
 const { taskAttentionProfile, sessionAttentionProfile } = await import("../src/projects/attention-model.js");
 const { buildClientSessions } = await import("../src/client-bridge.js");
-const { conversationTitle } = await import("../src/conversation.js");
+const { conversationTitle } = await import("../src/delegation/conversation.js");
 const { buildLineProgressInfo } = await import("../src/external-state.js");
 const { buildRecentQuestions } = await import("../src/notes/recent-questions.js");
 const { SessionTitleManager } = await import("../src/session-titles.js");
 const { DashboardData } = await import("../src/ui/review/review-data.js");
-const { workspaceLabel } = await import("../src/workflow.js");
+const { workspaceLabel } = await import("../src/delegation/workflow.js");
 const J = await import("../src/journal/index.js");
 
 function withTempHome(fn) {

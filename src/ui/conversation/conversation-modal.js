@@ -1,8 +1,8 @@
-import { canOpenClient } from "../../workflow.js";
+import { canOpenClient } from "../../delegation/workflow.js";
 import { canContinueSession } from "../../agent-registry.js";
-import { isAllowPermissionOption, pickPermissionOption } from "../../delegation-runners.js";
+import { isAllowPermissionOption, pickPermissionOption } from "../../delegation/runners.js";
 import { Modal, Notice, MarkdownRenderer, Component } from "obsidian";
-import { readConversation, archiveConversation, conversationTitle } from "../../conversation.js";
+import { readConversation, archiveConversation, conversationTitle } from "../../delegation/conversation.js";
 import { buildSessionBtwList } from "../../notes/recent-questions.js";
 import { AGENTS } from "../../constants.js";
 import { remoteHostLabel } from "../../remote-ssh/host-labels.js";

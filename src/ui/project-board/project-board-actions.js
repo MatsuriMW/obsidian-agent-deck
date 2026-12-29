@@ -6,7 +6,7 @@ import { MAX_PINNED_ITEMS } from "../../projects/attention-model.js";
 import { formatEstimateMinutes, parseInlineEstimateMinutes } from "../../projects/task-model.js";
 import { openKeywordStatusMenu, populateKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle, focusLater, renderModalHead } from "../ui-primitives.js";
-import { canOpenClient } from "../../workflow.js";
+import { canOpenClient } from "../../delegation/workflow.js";
 
 const BOARD_CARD_MIME = "application/x-agent-deck-project-task";
 

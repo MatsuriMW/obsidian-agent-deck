@@ -19,9 +19,9 @@ import { hasCrossDayRefMarker } from "../../core/outline.js";
 import { aiRecordDisplayExtension } from "../record-views/record-display.js";
 import { matchRobotMark } from "../record-views/record-icons.js";
 import { taskBoardExtension } from "../fractal-board/fractal-board.js";
-import { activeJob, agentDropMeta } from "../../workflow.js";
+import { activeJob, agentDropMeta } from "../../delegation/workflow.js";
 import { ANSWER_RE, QUESTION_RE, latestWrittenAnswer, openQuestionAtLine } from "../../notes/thread-replies.js";
-import { owningSessionTask } from "../../delegation-payload.js";
+import { owningSessionTask } from "../../delegation/payload.js";
 import { isPrimaryMod } from "../../host/host-bridge.js";
 import { RESULT_LINE_RE, SUB_LINE_RE } from "../../external-state.js";
 import {

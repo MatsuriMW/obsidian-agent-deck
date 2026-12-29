@@ -8,15 +8,15 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import * as fc from "fast-check";
 import { spawnCli, killChildProcess, redactSecrets } from "../src/security.js";
-import { scrubConflictingAuthEnv } from "../src/cli-env.js";
+import { scrubConflictingAuthEnv } from "../src/delegation/cli-env.js";
 import {
   isAgyCliCandidate,
   resolveInstalledAgentBinary,
   AGY_MAX_PROMPT_BYTES,
   applyAgyPromptBudget,
-} from "../src/agent-binaries.js";
-import { AcpRunner } from "../src/acp-runner.js";
-import { AntigravityRunner, ClaudeRunner } from "../src/delegation-runners.js";
+} from "../src/delegation/agent-binaries.js";
+import { AcpRunner } from "../src/delegation/acp-runner.js";
+import { AntigravityRunner, ClaudeRunner } from "../src/delegation/runners.js";
 import {
   classifyLlmError,
   detectJournalProviders,
@@ -391,7 +391,7 @@ test("WP2: isAgyCliCandidate validates native magic, rejects IDE shims, and allo
 });
 
 test("WP2: IDE launcher paths removed from agent-binaries.js and llm.js", () => {
-  const abSrc = fs.readFileSync(new URL("../src/agent-binaries.js", import.meta.url), "utf8");
+  const abSrc = fs.readFileSync(new URL("../src/delegation/agent-binaries.js", import.meta.url), "utf8");
   const llmSrc = fs.readFileSync(new URL("../src/llm.js", import.meta.url), "utf8");
   assert.equal(abSrc.includes("Contents/Resources/app/bin/agy"), false);
   assert.equal(llmSrc.includes('"Antigravity", "resources", "app", "bin"'), false);

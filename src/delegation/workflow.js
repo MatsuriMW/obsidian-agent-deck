@@ -1,9 +1,9 @@
 // User-facing destinations and lifecycle, independent of transport protocols.
-import { AGENTS } from "./constants.js";
-import { canDelegateDrop, getAgentCapability, hasAgentCapability, listAgentsByCapability } from "./agent-registry.js";
+import { AGENTS } from "../constants.js";
+import { canDelegateDrop, getAgentCapability, hasAgentCapability, listAgentsByCapability } from "../agent-registry.js";
 import { canRunInBackground } from "./agent-binaries.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export const activeJob = (job) => ["starting", "running", "needs-approval"].includes(job?.state);
 

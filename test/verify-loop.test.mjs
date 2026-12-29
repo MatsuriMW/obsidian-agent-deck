@@ -550,7 +550,7 @@ test("host-smoke clears prior errors, checks dev:errors output, and fails on cap
 });
 
 test("runtime hardening files route cleanly and test file edits trigger lint-arch", () => {
-  for (const file of ["src/security.js", "src/cli-env.js", "src/agent-binaries.js", "src/llm.js"]) {
+  for (const file of ["src/security.js", "src/delegation/cli-env.js", "src/delegation/agent-binaries.js", "src/llm.js"]) {
     const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
     assert.equal(plan.flags.fallbackUsed, false, `${file} should be mapped in feature-map.json`);
     const suites = plan.steps.find((s) => s.id === "unit-tests")?.args || [];
@@ -558,7 +558,7 @@ test("runtime hardening files route cleanly and test file edits trigger lint-arc
       assert.ok(suites.includes(req), `${file} missing ${req}`);
     }
   }
-  for (const file of ["src/delegation-runners.js", "src/acp-runner.js"]) {
+  for (const file of ["src/delegation/runners.js", "src/delegation/acp-runner.js"]) {
     const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
     assert.equal(plan.flags.fallbackUsed, false, `${file} should be mapped in feature-map.json`);
     const suites = plan.steps.find((s) => s.id === "unit-tests")?.args || [];

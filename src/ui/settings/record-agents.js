@@ -7,7 +7,7 @@ import { DELEGATING_SQLITE_AGENTS } from "../../desktop-sessions.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
 import { settingsAgentOrder } from "./agents.js";
-import { detectInstalledHarnesses } from "../../harness-detect.js";
+import { detectInstalledHarnesses } from "../../delegation/harness-detect.js";
 import { discoverGrokBotStorage } from "../../adapters/grok-bot-sessions.js";
 import { discoverMuseConversations } from "../../adapters/muse-sessions.js";
 import { writeClipboard } from "../../host/host-bridge.js";

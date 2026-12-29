@@ -17,7 +17,7 @@ import {
   resolveCustomTrackingPath,
   syncCustomTrackingRegistry,
 } from "../src/custom-tracking.js";
-import { syncCustomAcpRegistry, normalizeCustomAcpId, normalizeCustomAcpEntry } from "../src/custom-acp.js";
+import { syncCustomAcpRegistry, normalizeCustomAcpId, normalizeCustomAcpEntry } from "../src/delegation/custom-acp.js";
 import {
   buildCustomTrackingPrompt,
   buildGenericJsonlConversation,
@@ -33,8 +33,8 @@ import { packFile, unpackFile, USAGE_CACHE_VERSION } from "../src/usage-cache.js
 import { discoverCustomSqliteDbs } from "../src/usage-adapters.js";
 import { ingestClaudeLine } from "../src/agent-ingestors.js";
 import { linkLine, parseLink } from "../src/journal/core.js";
-import { conversationMessages, readConversation } from "../src/conversation.js";
-import { applyHarnessDetection } from "../src/harness-detect.js";
+import { conversationMessages, readConversation } from "../src/delegation/conversation.js";
+import { applyHarnessDetection } from "../src/delegation/harness-detect.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { rmDirSafe } from "./helpers/mock-cli.mjs";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
@@ -695,7 +695,7 @@ test("custom tracking bugfixes: glyph, openSession, canOpenClient, force rescan,
 
     const bundle = await loadPluginBundle(`
       export { openSession } from "./src/notes/sessions.js";
-      export { canOpenClient } from "./src/workflow.js";
+      export { canOpenClient } from "./src/delegation/workflow.js";
       export { buildMenuBarState } from "./src/menubar/state.js";
       export { scanNow } from "./src/host/scan-coordinator.js";
       export { closeCustomTrackingWatchers } from "./src/agent-watchers.js";

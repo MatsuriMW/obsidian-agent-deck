@@ -1,18 +1,18 @@
 // Shared BaseRunner lifecycle, CliProcessRunner, and local JSON-RPC ACP runner.
 import fs from "fs";
 import path from "path";
-import { AGENTS, MODEL_CATALOG, truncate } from "./constants.js";
-import { getAgentCapability } from "./agent-registry.js";
+import { AGENTS, MODEL_CATALOG, truncate } from "../constants.js";
+import { getAgentCapability } from "../agent-registry.js";
 import { parseCustomAcpEnv } from "./custom-acp.js";
-import { evaluatePermissionPolicy, redactSecrets, spawnCli, killChildProcess } from "./security.js";
+import { evaluatePermissionPolicy, redactSecrets, spawnCli, killChildProcess } from "../security.js";
 import {
   cleanEnv,
   findAgentBinary,
   resolveExecutableWithFallback,
 } from "./agent-binaries.js";
-import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
-import { currentLanguage, t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { expandPath as norm, splitShellArgs } from "../infra/platform.js";
+import { currentLanguage, t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export function resolveDshModel(id) {
   const m = MODEL_CATALOG.find((x) => x.agent === "dsh" && x.id === id);

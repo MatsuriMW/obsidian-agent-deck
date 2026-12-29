@@ -28,7 +28,7 @@ const {
 } = await import("../src/context-core/task-handoff.js");
 const J = await import("../src/journal/index.js");
 const { resolveTaskProjectState } = await import("../src/ui/project-folder-picker.js");
-const { resolveValidatedDispatchTarget, blockAt } = await import("../src/delegation-payload.js");
+const { resolveValidatedDispatchTarget, blockAt } = await import("../src/delegation/payload.js");
 const {
   aiGeneratedLineIndices,
   buildGeneratedMatchers,
@@ -39,8 +39,8 @@ const { vaultRead } = await import("../src/context-core/vault-ops.js");
 const { run: runCli } = await import("../src/context-core/cli.js");
 const { createMcpServer } = await import("../src/context-core/mcp.js");
 const { buildBoardSiblingContext, canRedispatchBoardCard } = await import("../src/projects/fractal-board-model.js");
-const { buildDelegationPayload, renderContextBundle } = await import("../src/harness.js");
-const { Delegator } = await import("../src/delegation.js");
+const { buildDelegationPayload, renderContextBundle } = await import("../src/delegation/harness.js");
+const { Delegator } = await import("../src/delegation/delegation.js");
 const { DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { insertTaskHandoffTemplate, applyTaskHandoffProposals, copyTaskHandoffPack } = await import("../src/notes/delegation.js");
 

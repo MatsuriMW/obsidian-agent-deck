@@ -256,7 +256,7 @@ export default [
       ...OBSIDIAN_HOST_ALLOWLIST,
       "src/main.js",
       "src/projects/folders.js",
-      "src/harness-detect.js",
+      "src/delegation/harness-detect.js",
     ],
     rules: {
       "no-restricted-syntax": [
@@ -271,7 +271,7 @@ export default [
   },
   // 2b. Narrow owner allowlist for details[key] (project-folders owns canonical sidebar details; harness-detect owns probe map)
   {
-    files: ["src/projects/folders.js", "src/harness-detect.js"],
+    files: ["src/projects/folders.js", "src/delegation/harness-detect.js"],
     rules: {
       "no-restricted-syntax": [
         "error",

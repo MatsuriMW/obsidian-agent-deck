@@ -18,7 +18,7 @@ import { PROFILE_DYNAMIC_CAVEAT, PROFILE_STATIC_CAVEAT, callJsonModelWithRetry, 
 import { addDreamEntryLinks, appendDreamLog, clearDreamConflictEdges, inferDreamProjectName, listDreamArchivedPaths, listDreamEntryPaths, loadDreamArchivedEntries, loadDreamEntries, moveDreamVaultFile, readDreamFile, reconcileDreamEntryFile, resolveDreamSourceNotes, setDreamEntryState, syncDreamOverview, updateDreamEntry, writeDreamEntry, writeDreamFile } from "./store.js";
 import { archiveDeprecatedDreamEntries, importDreamEntries, migrateDreamToStore, restoreArchivedDreamEntry } from "./archive.js";
 import { rewriteDreamSources, runAudit, runBackfillOkfMetadata, runEnsureReverseLinks, runEnsureSourceAnchors, runHealthReport, runPolishShortTitles, runVerifySources } from "./maintenance.js";
-import { registerContextResolver } from "../harness.js";
+import { registerContextResolver } from "../delegation/harness.js";
 import { resolveDispatchFolder, sameFolder } from "../projects/folders.js";
 import { t } from "../i18n.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";

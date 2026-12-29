@@ -49,8 +49,8 @@ import { AgentUsage } from "../src/readers.js";
 import { UsageStore } from "../src/usage-store.js";
 import { mergeRetainedRemoteDays } from "../src/scan-worker.js";
 import { loadUsageCache, packFile, saveUsageCache, unpackFile, USAGE_CACHE_VERSION, usageCacheKey } from "../src/usage-cache.js";
-import { readConversation } from "../src/conversation.js";
-import { canOpenClient } from "../src/workflow.js";
+import { readConversation } from "../src/delegation/conversation.js";
+import { canOpenClient } from "../src/delegation/workflow.js";
 import { aggregateDashboard, formatDashboardSummaryMarkdown } from "../src/analytics.js";
 import { buildProjectGroups, STANDALONE_PROJECT_ID } from "../src/projects/session-groups.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
@@ -478,7 +478,7 @@ test("remote sessions stay read-only in openSession/canOpenClient and host filte
   assert.equal(canOpenClient({ agent: "claude", remoteHost: "gpu-01" }), false);
   assert.equal(canOpenClient({ agent: "claude", remoteHost: "" }), true);
 
-  const launcherMod = await loadPluginBundle('export * from "./src/session-launcher.js";');
+  const launcherMod = await loadPluginBundle('export * from "./src/delegation/session-launcher.js";');
   let openedConv = null;
   const fakePlugin = {
     jobs: {},

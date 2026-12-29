@@ -20,8 +20,8 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { t } from "./i18n.js";
-import { getElectronModule } from "./host/host-bridge.js";
+import { t } from "../i18n.js";
+import { getElectronModule } from "../host/host-bridge.js";
 import { normalizePayload } from "./teleagent-dispatch.js";
 
 const TELEAGENT_MAIN_CLASS = "teleagent";

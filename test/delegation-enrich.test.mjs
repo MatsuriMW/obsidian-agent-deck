@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Delegator } from "../src/delegation.js";
+import { Delegator } from "../src/delegation/delegation.js";
 import { DEFAULTS, deepMerge } from "../src/constants.js";
 
 // enrichPrompt：任务行里被引用的笔记 → prompt 顶部列绝对路径。只认「真的会被当素材读」的链接。
@@ -181,7 +181,7 @@ test("问答回灌：笔记里有 ❓ / ✍️ 时，prompt 里出现「问 / �
 
 test("ContextBundle 联合 enrichPrompt：同时扫描祖先链双链，且稳定段在前、动态问答在末尾", async () => {
   const vault = makeVault();
-  const { buildDelegationPayload } = await import("../src/harness.js");
+  const { buildDelegationPayload } = await import("../src/delegation/harness.js");
   const files = new Map();
   const lines = [
     "- 项目 [[日记]]",
@@ -244,7 +244,7 @@ test("memoryToolHint 核对实际记忆文件，忽略旧索引中的待审主�
 });
 
 test("memoryToolHint 包含全库 vault-* 入口与仓库 AGENTS.md / CLAUDE.md 分工提示", async () => {
-  const { detectRepoRuleFiles } = await import("../src/delegation.js");
+  const { detectRepoRuleFiles } = await import("../src/delegation/delegation.js");
   const vault = makeVault();
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-repo-rules-"));
   try {

@@ -10,7 +10,7 @@ export async function resolve(spec, ctx, next) {
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, fmtClock, trackedRounds, startOfDay } = await import("../src/constants.js");
 const { readJournalLayout } = await import("../src/journal/layout.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
-const { resolveCliModel, codexCliArgs } = await import("../src/delegation.js");
+const { resolveCliModel, codexCliArgs } = await import("../src/delegation/delegation.js");
 const { JournalSync } = await import("../src/journal/sync.js");
 const J = await import("../src/journal/index.js");
 
@@ -1225,7 +1225,7 @@ for (const wiki of [false, true]) {
 { // Issue #14: cross-day continuation reference in today's journal (idempotent update, hand-edit protection, no-blockId fallback, organize/hygiene)
   const { dayKey } = await import("../src/constants.js");
   const { planJournal, renderJournal } = await import("../src/journal/organize.js");
-  const { stripInternalIdentifiers } = await import("../src/harness.js");
+  const { stripInternalIdentifiers } = await import("../src/delegation/harness.js");
   const { cleanUserNoteLine, aiGeneratedLineIndices } = await import("../src/context-core/note-hygiene.js");
 
   const cfg = deepMerge(DEFAULTS, { dayCutoff: 0 });

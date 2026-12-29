@@ -11,12 +11,12 @@ import { USAGE_CACHE_VERSION } from "./usage-cache.js";
 import { evaluatePermissionPolicy, spawnCli, killChildProcess } from "./security.js";
 import { runSecurityAudit, renderSecurityAuditReport, parseAuditConfig } from "./security-audit.js";
 import { readRecentTraces, checkExternalAssets, buildDiagnosticReport } from "./trace.js";
-import { cleanEnv, findAgentBinary, resolveExecutableWithFallback } from "./agent-binaries.js";
-import { openTerminal } from "./terminals.js";
+import { cleanEnv, findAgentBinary, resolveExecutableWithFallback } from "./delegation/agent-binaries.js";
+import { openTerminal } from "./delegation/terminals.js";
 import { detectJournalProviders } from "./llm.js";
 import { t } from "./i18n.js";
 import { getAgentCapability } from "./agent-registry.js";
-import { syncCustomAcpRegistry, parseCustomAcpEnv } from "./custom-acp.js";
+import { syncCustomAcpRegistry, parseCustomAcpEnv } from "./delegation/custom-acp.js";
 import { syncCustomTrackingRegistry, defaultCustomTrackingDir } from "./custom-tracking.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

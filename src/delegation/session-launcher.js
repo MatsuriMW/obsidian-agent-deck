@@ -1,24 +1,24 @@
 // Desktop app launcher, deep-link opening, CLI session resume, and terminal PowerShell launcher helpers.
 import { execFile } from "child_process";
-import { AGENTS } from "./constants.js";
+import { AGENTS } from "../constants.js";
 import {
   AGENT_APPS,
   getAgentCapability,
   isCliSession,
   isCodexDesktop,
   sessionDeepLink,
-} from "./agent-registry.js";
-import { openExternal, openExternalAsync, writeClipboard } from "./host/host-bridge.js";
+} from "../agent-registry.js";
+import { openExternal, openExternalAsync, writeClipboard } from "../host/host-bridge.js";
 import { openTerminal, focusCliSession } from "./terminals.js";
-import { shellQuote, stripWinLongPrefix } from "./infra/platform.js";
+import { shellQuote, stripWinLongPrefix } from "../infra/platform.js";
 import {
   findAgentBinary,
   findHermesCliBinary,
   findQoderBinary,
   findWorkbuddyBinary,
 } from "./agent-binaries.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export { AGENT_APPS, isCliSession, isCodexDesktop, sessionDeepLink, shellQuote };
 

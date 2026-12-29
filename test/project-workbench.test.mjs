@@ -59,7 +59,7 @@ const {
   queuedStageMapForWave,
 } = await import("../src/projects/workbench.js");
 const { AGENT_ORDER } = await import("../src/constants.js");
-const { buildDelegationPayload } = await import("../src/harness.js");
+const { buildDelegationPayload } = await import("../src/delegation/harness.js");
 const { journalSources } = await import("../src/analytics.js");
 const { evidenceBlocks } = await import("../src/dream/dream.js");
 
@@ -1824,7 +1824,7 @@ test("Scope token overlap detection, one-click auto-stagger, and board wave bann
   );
 
   const overlapping = [
-    { checked: true, stage: 1, title: "改动主入口", detail: "更新 src/main.js 和 src/harness.js", agent: "codex" },
+    { checked: true, stage: 1, title: "改动主入口", detail: "更新 src/main.js 和 src/delegation/harness.js", agent: "codex" },
     { checked: true, stage: 1, title: "同时改同一文件", detail: "修改 src/main.js 中的派发方法", agent: "antigravity" },
     { checked: true, stage: 1, title: "独立样式修改", detail: "调整 styles/views/modals.css", agent: "codex" },
   ];
@@ -1846,11 +1846,11 @@ test("Scope token overlap detection, one-click auto-stagger, and board wave bann
       id: "todo",
       cards: [
         { line: 1, title: "任务1", detail: "改 src/main.js", agent: "codex", stage: 1 },
-        { line: 2, title: "任务2", detail: "改 src/harness.js", agent: "antigravity", stage: 2 },
+        { line: 2, title: "任务2", detail: "改 src/delegation/harness.js", agent: "antigravity", stage: 2 },
       ],
     }],
   }, 1, { stage: 1, totalStages: 2 });
-  assert.match(ctx, /\[涉及：src\/harness\.js\]/);
+  assert.match(ctx, /\[涉及：src\/delegation\/harness\.js\]/);
 
   const waves = {
     wDoneOld: { id: "wDoneOld", path: "a.md", parentBlockId: "ad-1", state: "done", updatedAt: 100 },
@@ -1910,9 +1910,9 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
   assert.match(nextStageCtx, /\/Users\/demo\/MyVault\/Agent Deck\/Answers\/dev-1\.md/);
 
   // 1b. skipConfirmFirst: true injects DIRECT_EXECUTE and omits CONFIRM_FIRST; false keeps CONFIRM_FIRST
-  const { createContextBundle, renderContextBundle } = await import("../src/harness.js");
+  const { createContextBundle, renderContextBundle } = await import("../src/delegation/harness.js");
   const { DIRECT_EXECUTE, CONFIRM_FIRST } = await import("../src/constants.js");
-  const { cleanBackgroundText } = await import("../src/background-output.js");
+  const { cleanBackgroundText } = await import("../src/delegation/background-output.js");
   const directBundle = createContextBundle(
     { settings: { delegate: { confirmFirst: true } } },
     { block: { text: "- TODO 实现模块" }, skipConfirmFirst: true },

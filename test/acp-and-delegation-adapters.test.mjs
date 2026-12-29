@@ -20,20 +20,20 @@ const { getAgentCapability,
   delegateAgents,
   cliHandoffAgents,
   usesDeckSessionLink } = await import('../src/agent-registry.js');
-const { BaseRunner } = await import('../src/acp-runner.js');
+const { BaseRunner } = await import('../src/delegation/acp-runner.js');
 const { expandedPathEntries,
   acpModels,
   acpSpawnArgs,
   isAllowPermissionOption,
   pickPermissionOption,
-  AcpRunner } = await import('../src/delegation-runners.js');
+  AcpRunner } = await import('../src/delegation/runners.js');
 const { desktopSessions, desktopMessages, hermesTime } = await import('../src/desktop-sessions.js');
 const { resolveSqliteBinary } = await import('../src/infra/sqlite.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
 const { AgentUsage, projectName, normalizeProjectRoot, USAGE_CACHE_VERSION } = await import('../src/readers.js');
-const { conversationMessages, readConversation } = await import('../src/conversation.js');
-const { destinations, defaultDestination, canOpenClient } = await import('../src/workflow.js');
-const { Delegator } = await import('../src/delegation.js');
+const { conversationMessages, readConversation } = await import('../src/delegation/conversation.js');
+const { destinations, defaultDestination, canOpenClient } = await import('../src/delegation/workflow.js');
+const { Delegator } = await import('../src/delegation/delegation.js');
 const J = await import('../src/journal/index.js');
 
 test("Task 1: cross-agent ACP registry generalization & permission matching", () => {
@@ -778,10 +778,10 @@ const { normalizeCustomAcpId,
   parseCustomAcpArgs,
   parseCustomAcpEnv,
   normalizeCustomAcpEntry,
-  syncCustomAcpRegistry } = await import('../src/custom-acp.js');
-const { taskMention } = await import('../src/task-mentions.js');
-const { applyHarnessDetection } = await import('../src/harness-detect.js');
-const { AcpRunner, acpSpawnArgs } = await import('../src/delegation-runners.js');
+  syncCustomAcpRegistry } = await import('../src/delegation/custom-acp.js');
+const { taskMention } = await import('../src/delegation/task-mentions.js');
+const { applyHarnessDetection } = await import('../src/delegation/harness-detect.js');
+const { AcpRunner, acpSpawnArgs } = await import('../src/delegation/runners.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
 
 test("custom ACP id, args, and env parsing with secret resolution", () => {
@@ -946,11 +946,11 @@ const { writeMockNodeBin, cleanupDelegatorDir } = await import('./helpers/mock-c
 
 
 const { DEFAULTS, deepMerge } = await import("../src/constants.js");
-const { Delegator } = await import("../src/delegation.js");
-const { canRunInBackground } = await import("../src/agent-binaries.js");
-const { acpSpawnArgs } = await import("../src/acp-runner.js");
+const { Delegator } = await import("../src/delegation/delegation.js");
+const { canRunInBackground } = await import("../src/delegation/agent-binaries.js");
+const { acpSpawnArgs } = await import("../src/delegation/acp-runner.js");
 const { canDelegateDrop, hasAgentCapability, usesDeckSessionLink } = await import("../src/agent-registry.js");
-const { destinations, defaultDestination, agentDropMeta } = await import("../src/workflow.js");
+const { destinations, defaultDestination, agentDropMeta } = await import("../src/delegation/workflow.js");
 
 const TASK = "- TODO 整理周报";
 

@@ -24,8 +24,8 @@ const {
 } = await import("../src/drivers/driver-contract.js");
 const { getDriver, hasDriver, listDrivers, listDriversByKind } = await import("../src/drivers/index.js");
 const { desktopSessions, desktopMessages } = await import("../src/desktop-sessions.js");
-const { detectInstalledHarnesses } = await import("../src/harness-detect.js");
-const { conversationMessages } = await import("../src/conversation.js");
+const { detectInstalledHarnesses } = await import("../src/delegation/harness-detect.js");
+const { conversationMessages } = await import("../src/delegation/conversation.js");
 const { hermesDbPaths, hermesDbPathsAsync } = await import("../src/drivers/hermes.js");
 
 const PERSONAL_USER_RE = /\/Users\/chenchen\b/i;
@@ -245,7 +245,7 @@ test("Hook pilot driver (cursor) & harness detection integration parity", () => 
 });
 
 test("Hardcoded per-agent tables in harness-detect / desktop-sessions / conversation delegate to vertical drivers", () => {
-  const detectSrc = fs.readFileSync(path.resolve("src/harness-detect.js"), "utf8");
+  const detectSrc = fs.readFileSync(path.resolve("src/delegation/harness-detect.js"), "utf8");
   assert.ok(detectSrc.includes("listDrivers()"), "harness-detect iterates registered drivers");
   assert.equal(/qwenWorkHome|grokBotPersistenceDir|doubaoWorkIndexedDbDir/.test(detectSrc), false, "harness-detect has no per-agent adapter imports");
 
@@ -253,6 +253,6 @@ test("Hardcoded per-agent tables in harness-detect / desktop-sessions / conversa
   assert.ok(desktopSrc.includes("getDriver(") && desktopSrc.includes("listDrivers()"), "desktop-sessions dispatches via driver registry");
   assert.equal(/SELECT\s+session_id\s+AS\s+sid.*chat_sessions/.test(desktopSrc), false, "qoder SQL moved out of desktop-sessions facade");
 
-  const convSrc = fs.readFileSync(path.resolve("src/conversation.js"), "utf8");
+  const convSrc = fs.readFileSync(path.resolve("src/delegation/conversation.js"), "utf8");
   assert.equal(/buildTraeConversation|buildGrokBotConversation|buildMuseConversation/.test(convSrc), false, "conversation dispatches via driver conversation hooks");
 });

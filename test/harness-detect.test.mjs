@@ -13,7 +13,7 @@ import {
   applyHarnessDetection,
   pickDefaultDelegateTarget,
   HARNESS_DETECTION_VERSION,
-} from "../src/harness-detect.js";
+} from "../src/delegation/harness-detect.js";
 
 function mkTree(root, files = [], dirs = []) {
   for (const d of dirs) fs.mkdirSync(path.join(root, d), { recursive: true });

@@ -146,7 +146,7 @@ const M = await loadPluginBundle(`
   export { ReplyInboxView } from "./src/ui/reply-inbox/reply-inbox-view.js";
   export { ReplyModal } from "./src/ui/reply-inbox/reply-modal.js";
   export { canContinueSession } from "./src/agent-registry.js";
-  export { Delegator, findDraftLink } from "./src/delegation.js";
+  export { Delegator, findDraftLink } from "./src/delegation/delegation.js";
   export { applyStatusChoice } from "./src/ui/keyword/task-status.js";
   export { DEFAULTS, deepMerge } from "./src/constants.js";
   export { buildDecorations } from "./src/ui/editor/editor.js";

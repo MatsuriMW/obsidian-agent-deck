@@ -143,7 +143,7 @@ test("Flow 1: cleanUserPrompt strips Codex file-mention & payload headers and de
   assert.equal(isPayloadWrapperPrompt("[上下文摘要]\nfoo"), true);
   assert.equal(isPayloadWrapperPrompt("真正的核心任务"), false);
 
-  const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
+  const { Delegator } = await loadPluginBundle("export * from './src/delegation/delegation.js';");
   const { plugin, files } = makeVaultFixture({
     "Projects/AgentDeck.md": "- DOING 🤖 更新首页 ^ad-home\n",
   });
@@ -180,7 +180,7 @@ test("Flow 2: multi-line background records & settled Q&A fold cleanly in outlin
     "export * from './src/ui/record-views/record-display.js';",
     { cmStub },
   );
-  const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
+  const { Delegator } = await loadPluginBundle("export * from './src/delegation/delegation.js';");
 
   // <= 500 chars multi-line background result stays verbatim in Markdown
   const { plugin: bgP, files } = makeVaultFixture({
@@ -343,7 +343,7 @@ test("Flow 2: multi-line background records & settled Q&A fold cleanly in outlin
 
 test("Flow 3: closed project note syncs external Codex rounds & skips unchanged reads; background external follow-up avoids 1200-char truncation", async () => {
   const { JournalSync } = await loadPluginBundle("export * from './src/journal/sync.js';");
-  const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
+  const { Delegator } = await loadPluginBundle("export * from './src/delegation/delegation.js';");
   const codexSid = "22222222-3333-4444-8555-666666666601";
   const bgSid = "33333333-4444-5555-8666-777777777702";
   const { plugin, files, reads } = makeVaultFixture({
@@ -444,7 +444,7 @@ test("Flow 3: closed project note syncs external Codex rounds & skips unchanged 
 
 test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mirrors & DONE keepIds", async () => {
   const { AutoLog } = await loadPluginBundle("export * from './src/journal/autolog.js';");
-  const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
+  const { Delegator } = await loadPluginBundle("export * from './src/delegation/delegation.js';");
   const { markBound } = await loadPluginBundle("export * from './src/notes/delegation.js';");
   const { resolveMirrorLine, updateMirrorBlock } = await loadPluginBundle("export * from './src/notes/sessions.js';");
   const { planJournal, renderJournal } = await loadPluginBundle("export * from './src/journal/organize.js';");
@@ -989,7 +989,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
 });
 
 test("Flow 7: Magpie/native-default model mode clears stale job.model on continueSession while preserving explicit model", { timeout: 15000 }, async () => {
-  const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
+  const { Delegator } = await loadPluginBundle("export * from './src/delegation/delegation.js';");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-magpie-cont-"));
   let delegator;
   try {
@@ -1055,7 +1055,7 @@ rl.on('line', (line) => {
 });
 
 test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempotently, keeps cross-day anchors, and handles bound sync", async () => {
-  const { ensureProjectNoteMirrorForJob } = await loadPluginBundle("export * from './src/delegation-writeback.js';");
+  const { ensureProjectNoteMirrorForJob } = await loadPluginBundle("export * from './src/delegation/writeback.js';");
   const { AutoLog } = await loadPluginBundle("export * from './src/journal/autolog.js';");
   const sid = "99999999-1111-4222-8333-444444444401";
   const day = dayKeyToday(DEFAULTS);

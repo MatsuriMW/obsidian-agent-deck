@@ -7,7 +7,7 @@ import { Component, MarkdownRenderer } from "obsidian";
 import * as J from "../../journal/index.js";
 import { ensureVaultFolder } from "../../notes/updates.js";
 import { AGENTS } from "../../constants.js";
-import { blockAt } from "../../delegation-payload.js";
+import { blockAt } from "../../delegation/payload.js";
 import { getElectronRemote, showSaveDialog, vaultBasePath, writeClipboard } from "../../host/host-bridge.js";
 import {
   RECORD_VIEWS, aiRecordGroups, recordViewMode, buildTableModel, buildGroupTableRows,

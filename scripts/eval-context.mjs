@@ -29,7 +29,7 @@ import {
   createContextBundle,
   estimateTokens,
   renderContextBundle,
-} from "../src/harness.js";
+} from "../src/delegation/harness.js";
 import { parseThread, replyPromptText } from "../src/notes/thread-replies.js";
 import { clearVaultIndexCache } from "../src/context-core/index.js";
 import {

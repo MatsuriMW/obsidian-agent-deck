@@ -1,10 +1,10 @@
 import { AGENTS, fmtTok, truncate, journalPath } from "../constants.js";
 import { openLocalPath, isMarkdownView } from "../host/host-bridge.js";
-import { computeTaskMetrics } from "../task-metrics.js";
-import { blockAt } from "../delegation-payload.js";
-import { openSession as openSessionRaw } from "../session-launcher.js";
-import { pickPermissionOption } from "../acp-runner.js";
-import { canOpenClient, activeJob } from "../workflow.js";
+import { computeTaskMetrics } from "../delegation/task-metrics.js";
+import { blockAt } from "../delegation/payload.js";
+import { openSession as openSessionRaw } from "../delegation/session-launcher.js";
+import { pickPermissionOption } from "../delegation/acp-runner.js";
+import { canOpenClient, activeJob } from "../delegation/workflow.js";
 import { isTempPath, recentProjectFolders, sameFolder } from "../projects/folders.js";
 import { dispatchRefresh } from "../ui/editor/editor-refresh.js";
 import * as J from "../journal/index.js";
@@ -18,7 +18,7 @@ import { parseLinkLine } from "../menubar/state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "../journal/spiral-compat.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
-export { resolveThreadBlockLine, owningSessionTask } from "../delegation-payload.js";
+export { resolveThreadBlockLine, owningSessionTask } from "../delegation/payload.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
 const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;

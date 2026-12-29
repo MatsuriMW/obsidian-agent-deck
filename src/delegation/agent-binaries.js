@@ -2,8 +2,8 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { getAgentCapability } from "./agent-registry.js";
-import { redactSecrets, spawnCli, killChildProcess } from "./security.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { redactSecrets, spawnCli, killChildProcess } from "../security.js";
 import {
   expandedPathEntries,
   findInPathDirs,
@@ -14,8 +14,8 @@ import {
   parseWindowsRegProxy,
   cleanEnv,
 } from "./cli-env.js";
-import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, platformBasename, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "./infra/platform.js";
-import { t } from "./i18n.js";
+import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, platformBasename, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "../infra/platform.js";
+import { t } from "../i18n.js";
 
 export {
   expandedPathEntries,

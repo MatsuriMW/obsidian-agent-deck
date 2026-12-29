@@ -35,7 +35,7 @@ import {
   sanitizeFilename,
 } from "../src/infra/platform.js";
 import { execCli, quoteWinCmdArg } from "../src/security.js";
-import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "../src/cli-env.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "../src/delegation/cli-env.js";
 import {
   findNodeBinary,
   cursorEventsDir,

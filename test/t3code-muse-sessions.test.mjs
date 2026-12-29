@@ -26,9 +26,9 @@ import {
   buildMuseConversation,
 } from "../src/adapters/muse-sessions.js";
 import { AgentUsage, USAGE_CACHE_VERSION } from "../src/readers.js";
-import { readConversation } from "../src/conversation.js";
-import { detectInstalledHarnesses } from "../src/harness-detect.js";
-import { T3CodeRunner } from "../src/delegation-runners.js";
+import { readConversation } from "../src/delegation/conversation.js";
+import { detectInstalledHarnesses } from "../src/delegation/harness-detect.js";
+import { T3CodeRunner } from "../src/delegation/runners.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { writeMockNodeBin } from "./helpers/mock-cli.mjs";
 import * as J from "../src/journal/index.js";

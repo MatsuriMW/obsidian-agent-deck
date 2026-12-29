@@ -2,12 +2,12 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { AGENTS, AGENT_ORDER } from "./constants.js";
-import { canDelegateDrop, delegateAgents } from "./agent-registry.js";
+import { AGENTS, AGENT_ORDER } from "../constants.js";
+import { canDelegateDrop, delegateAgents } from "../agent-registry.js";
 import { canRunInBackground } from "./agent-binaries.js";
-import { expandedPathEntries } from "./delegation-runners.js";
-import { listDrivers } from "./drivers/index.js";
-import { expandHome, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath } from "./infra/platform.js";
+import { expandedPathEntries } from "./runners.js";
+import { listDrivers } from "../drivers/index.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath } from "../infra/platform.js";
 
 // 版本号跟着“探测规则本身”变：v2 补了 TeleAgent 的探测、并剔除了 cursor 里插件自建的目录；v3 新增 Cindy；v4 新增 Orca；v5 新增 Trae；v6 新增 ChatCut；v7 更新 Cursor 改名 Grok Build 探测；v8 扩展 Windows GrokBuild/grok-build 变体路径。
 // 启动时只要 data.harnessesDetected.version 落后，就自动按新规则重跑一次，

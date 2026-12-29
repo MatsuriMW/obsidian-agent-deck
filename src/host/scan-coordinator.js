@@ -15,7 +15,7 @@ import { syncBtwFeedToVault } from "../notes/recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "../remote-ssh/config.js";
 import { AgentUsage, collectRemoteHostDays } from "../readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "../ui/settings/agents.js";
-import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "../harness-detect.js";
+import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "../delegation/harness-detect.js";
 import { safeRun } from "../core/runtime-guard.js";
 import { refreshAgentWatchers, closeAllAgentWatchers } from "../agent-watchers.js";
 import { effectiveDayCutoff } from "../journal/spiral-compat.js";

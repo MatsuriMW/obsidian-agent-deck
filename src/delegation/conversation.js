@@ -1,20 +1,20 @@
-import { resolveDataPaths } from "./data-paths.js";
-import { ensureVaultFolder, updateNote, serializeNote } from "./notes/updates.js";
+import { resolveDataPaths } from "../data-paths.js";
+import { ensureVaultFolder, updateNote, serializeNote } from "../notes/updates.js";
 // Read conversation text on demand; usage summaries intentionally truncate prompts.
 import fs from "fs";
-import { AGENTS } from "./constants.js";
-import { desktopMessages } from "./desktop-sessions.js";
-import { getDriver } from "./drivers/index.js";
-import { parseStandardJsonlConversation } from "./drivers/jsonl-helpers.js";
-import { buildGenericJsonlConversation } from "./adapters/generic-jsonl-sessions.js";
-import * as J from "./journal/index.js";
+import { AGENTS } from "../constants.js";
+import { desktopMessages } from "../desktop-sessions.js";
+import { getDriver } from "../drivers/index.js";
+import { parseStandardJsonlConversation } from "../drivers/jsonl-helpers.js";
+import { buildGenericJsonlConversation } from "../adapters/generic-jsonl-sessions.js";
+import * as J from "../journal/index.js";
 import { decompress } from "fzstd";
 import { createHash } from "crypto";
-import { t } from "./i18n.js";
-import { cleanUserPrompt } from "./core/prompt-text.js";
-import { normalizeEol, sanitizeFilename } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
+import { t } from "../i18n.js";
+import { cleanUserPrompt } from "../core/prompt-text.js";
+import { normalizeEol, sanitizeFilename } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
 
 export function conversationMessages(agent, source, transcriptText = "", sid = "") {
   const convFromSource = getDriver(agent)?.conversation?.fromSource;

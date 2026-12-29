@@ -16,11 +16,11 @@ process.env.HOME = tmpRoot;
 
 const GB = await import("../src/adapters/grok-bot-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
-const { conversationMessages, conversationTitle, conversationMarkdown, readConversation, archiveConversation } = await import("../src/conversation.js");
+const { conversationMessages, conversationTitle, conversationMarkdown, readConversation, archiveConversation } = await import("../src/delegation/conversation.js");
 const J = await import("../src/journal/index.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday, startOfDay } = await import("../src/constants.js");
 const { getAgentCapability, usesDeckSessionLink } = await import("../src/agent-registry.js");
-const { AGENT_APPS } = await import("../src/delegation.js");
+const { AGENT_APPS } = await import("../src/delegation/delegation.js");
 const { AgentDeckSettingsTab } = await import("../src/ui/settings/settings.js");
 const { AGENT_IMAGES } = await import("../src/agent-assets.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
@@ -449,11 +449,11 @@ const {
   buildKimiCodeConversation,
 } = await import("../src/adapters/kimicode-sessions.js");
 const { DEFAULTS, deepMerge } = await import("../src/constants.js");
-const { Delegator } = await import("../src/delegation.js");
-const { resolveInstalledAgentBinary } = await import("../src/delegation-runners.js");
+const { Delegator } = await import("../src/delegation/delegation.js");
+const { resolveInstalledAgentBinary } = await import("../src/delegation/runners.js");
 const { canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
-const { destinations, defaultDestination } = await import("../src/workflow.js");
+const { destinations, defaultDestination } = await import("../src/delegation/workflow.js");
 
 test("discoverKimiCodeSessions discovers wire.jsonl + state.json + workspaces.json", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-kimi-"));
@@ -794,15 +794,15 @@ const { acpAgents,
   cliHandoffAgents,
   usesDeckSessionLink,
   getAgentCapability } = await import('../src/agent-registry.js');
-const { acpSpawnArgs, findAgentBinary, AcpRunner } = await import('../src/delegation-runners.js');
+const { acpSpawnArgs, findAgentBinary, AcpRunner } = await import('../src/delegation/runners.js');
 const { desktopSessions, desktopMessages } = await import('../src/desktop-sessions.js');
 const { resolveSqliteBinary } = await import('../src/infra/sqlite.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
 const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/readers.js');
-const { readConversation } = await import('../src/conversation.js');
-const { detectInstalledHarnesses } = await import('../src/harness-detect.js');
-const { destinations, defaultDestination, canOpenClient } = await import('../src/workflow.js');
-const { isCliSession, AGENT_APPS } = await import('../src/delegation.js');
+const { readConversation } = await import('../src/delegation/conversation.js');
+const { detectInstalledHarnesses } = await import('../src/delegation/harness-detect.js');
+const { destinations, defaultDestination, canOpenClient } = await import('../src/delegation/workflow.js');
+const { isCliSession, AGENT_APPS } = await import('../src/delegation/delegation.js');
 const J = await import('../src/journal/index.js');
 
 function createMinimaxFixtureDb(dbPath, nowMs) {
@@ -1143,15 +1143,15 @@ if (process.platform === "win32") {
 
 const TS = await import("../src/adapters/trae-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
-const { conversationMessages, conversationMarkdown, readConversation } = await import("../src/conversation.js");
+const { conversationMessages, conversationMarkdown, readConversation } = await import("../src/delegation/conversation.js");
 const { extractToolCallsFromJsonl } = await import("../src/security-audit.js");
 const J = await import("../src/journal/index.js");
 const { AGENTS, DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { canDelegateDrop, canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
-const { Delegator } = await import("../src/delegation.js");
-const { resolveInstalledAgentBinary } = await import("../src/delegation-runners.js");
-const { destinations, defaultDestination } = await import("../src/workflow.js");
-const { detectInstalledHarnesses, HARNESS_DETECTION_VERSION } = await import("../src/harness-detect.js");
+const { Delegator } = await import("../src/delegation/delegation.js");
+const { resolveInstalledAgentBinary } = await import("../src/delegation/runners.js");
+const { destinations, defaultDestination } = await import("../src/delegation/workflow.js");
+const { detectInstalledHarnesses, HARNESS_DETECTION_VERSION } = await import("../src/delegation/harness-detect.js");
 
 function runHook(scriptPath, event, payload, homeDir) {
   const out = execFileSync(process.execPath, [scriptPath, event], {

@@ -5,7 +5,7 @@ import path from "node:path";
 import { Notice, Modal } from "obsidian";
 import { AGENTS } from "../../constants.js";
 import { modelCatalogAgents } from "../../agent-registry.js";
-import { normalizeCustomAcpId, normalizeCustomAcpEntry } from "../../custom-acp.js";
+import { normalizeCustomAcpId, normalizeCustomAcpEntry } from "../../delegation/custom-acp.js";
 import {
   CUSTOM_TRACKING_FORMATS,
   defaultCustomTrackingDir,

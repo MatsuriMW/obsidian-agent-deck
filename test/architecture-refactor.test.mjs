@@ -21,13 +21,13 @@ import {
   buildDelegationPayload,
   createDelegationRunner,
   HarnessPipeline,
-} from "../src/harness.js";
+} from "../src/delegation/harness.js";
 import {
   fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, subtreeEnd, ancestorLines,
   itemLineFor, parentItem, contentSpan, blockLinesForRange, groupRowsEdit, collectSelectedRootLines,
 } from "../src/core/outline.js";
 import { registerAgentIngestor, getAgentIngestor, ingestAgentLine } from "../src/agent-ingestors.js";
-import { registerRunnerClass, getRunnerClasses } from "../src/delegation-runners.js";
+import { registerRunnerClass, getRunnerClasses } from "../src/delegation/runners.js";
 
 test("ManagedTimers tracks and disposes all timers and ignores new ones after dispose", () => {
   let nextId = 1;
@@ -368,7 +368,7 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
     toggleRecordPin,
   } = await loadPluginBundle(`
     export { idlePillMetaText } from "./src/ui/editor/editor.js";
-    export { Delegator } from "./src/delegation.js";
+    export { Delegator } from "./src/delegation/delegation.js";
     export { sessionProgressText, jobProgress } from "./src/notes/sessions.js";
     export { toggleRecordPin } from "./src/notes/delegation.js";
   `);
@@ -385,8 +385,8 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
   const redir = redirectHiddenTailTransaction(btwLine, new Set(), { nextHead: btwLine.length - 3 });
   assert.deepEqual(redir, { head: ranges[0].from });
 
-  const { AntigravityRunner, ClaudeRunner, QoderRunner, T3CodeRunner } = await import("../src/delegation-runners.js");
-  const { AcpRunner } = await import("../src/acp-runner.js");
+  const { AntigravityRunner, ClaudeRunner, QoderRunner, T3CodeRunner } = await import("../src/delegation/runners.js");
+  const { AcpRunner } = await import("../src/delegation/acp-runner.js");
   const { CodexDesktopRunner } = await import("../src/adapters/codex-desktop.js");
   const fakePlugin = { jobs: {}, settings: { delegate: {} }, vaultPath: "/tmp", saveSettings: async () => {}, refreshUI: () => {} };
   const delegator = new Delegator(fakePlugin);
@@ -440,7 +440,7 @@ test("Batch 2 regressions: L0 outline/platform unified primitives and disambigua
   const { BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } = await import("../src/constants.js");
   const { PROPOSAL_ONLY_RE } = await import("../src/core/memory-query-core.js");
   const { findVerbatimQuoteMatch } = await import("../src/dream/parser.js");
-  const { writeLinuxDispatchClipboard } = await import("../src/teleagent-dispatch-linux.js");
+  const { writeLinuxDispatchClipboard } = await import("../src/delegation/teleagent-dispatch-linux.js");
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const viewCardsBundle = await loadPluginBundle(`
     export { fallbackSessionPromptTitle } from "./src/ui/sidebar/view-cards.js";
