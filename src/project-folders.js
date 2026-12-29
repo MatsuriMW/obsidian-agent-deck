@@ -17,7 +17,7 @@ import {
 import { extractWorktreeRepoHint, isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./host/session-paths.js";
 import { isPathExcluded, normalizeProjectKey } from "./core/memory-query-core.js";
 import { getAgentCapability } from "./agent-registry.js";
-import { formatHostProjectLabel } from "./remote-ssh-config.js";
+import { formatHostProjectLabel } from "./remote-ssh/host-labels.js";
 
 export { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix };
 

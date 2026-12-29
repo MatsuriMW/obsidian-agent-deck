@@ -24,8 +24,7 @@ export const LEGACY_ROOT_JS_FILES = new Set([
   "plugin-commands.js", "plugin-diagnostics.js", "plugin-persistence.js", "project-attention-model.js",
   "project-folders.js", "project-route.js", "project-rules.js", "project-task-actions.js",
   "project-task-index.js", "project-task-model.js", "project-workbench.js", "readers.js",
-  "recent-questions.js", "remote-ssh-config.js", "remote-ssh-manifest.js", "remote-ssh-sync.js",
-  "remote-ssh-wire.js", "reply-actions.js", "reply-inbox.js", "scan-worker-client.js",
+  "recent-questions.js", "reply-actions.js", "reply-inbox.js", "scan-worker-client.js",
   "scan-worker-payload.js", "scan-worker.js", "scheduled-delegation.js", "security-audit.js",
   "security.js", "session-groups.js", "session-launcher.js", "session-titles.js",
   "skill-card-context.js", "spiral-compat.js", "staged-queue-controller.js", "staged-queue.js",
@@ -78,7 +77,6 @@ export const LEGACY_HIGH_EXPORT_FILES = new Set([
   "project-attention-model.js",
   "project-folders.js",
   "project-task-model.js",
-  "remote-ssh-config.js",
   "ui-lifecycle.js",
   "ui/project-board/project-board-chrome.js",
 ]);

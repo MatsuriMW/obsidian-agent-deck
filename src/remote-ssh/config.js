@@ -1,17 +1,15 @@
-// Pure configuration, path/cache resolution, and unified host filter helpers
-// for read-only SSH remote agent tracking.
+// Pure SSH remote host configuration, ID validation/migration, ~/.ssh/config parsing,
+// and cache-root/directory-presence helpers for read-only SSH remote agent tracking.
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AGENTS } from "./constants.js";
 import {
   agentDeckHomeDir,
   expandHome,
   guardWinReservedFilename,
   isPathInsideDir,
   isWinReservedFilename,
-  normPath,
   pathKey,
   platformBasename,
   platformIsAbsolute,
@@ -19,8 +17,7 @@ import {
   splitLines,
   splitShellArgs,
   stripBom,
-  stripWinLongPrefix,
-} from "./infra/platform.js";
+} from "../infra/platform.js";
 
 const REMOTE_HOST_ID_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const UNSAFE_SSH_HOST_RE = /[\s;&|`$'"\\<>(){}[\]*?!~]/;
@@ -131,12 +128,6 @@ export function remoteHostSourceSignature(entry) {
     rec[key] = cleanRemoteOverridePath(entry?.[key]);
   }
   return JSON.stringify(rec);
-}
-
-/** Return the display label for a supported remote tracking agent ID. */
-export function remoteAgentLabel(id) {
-  const spec = REMOTE_AGENT_SPECS.find((s) => s.id === id);
-  return AGENTS[id]?.name || spec?.shortLabel || id;
 }
 
 function hasControlChar(str) {
@@ -406,160 +397,6 @@ export function remoteCacheRoot(opts = {}) {
   return path.join(agentDeckHomeDir(opts), "remote-cache");
 }
 
-/** Return the local cache directory for a specific remote host ID. */
-export function remoteHostCacheDir(hostId, opts = {}) {
-  const cleanId = normalizeRemoteHostId(hostId);
-  if (!cleanId) return "";
-  return path.join(remoteCacheRoot(opts), cleanId);
-}
-
-/** Return JSONL mirror roots (`[dir, agent, entry]`) for enabled remote hosts. */
-export function remoteHostRoots(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (!base || !isRemoteCacheSourceMatched(entry, base)) continue;
-    for (const spec of REMOTE_AGENT_SPECS) {
-      if (!entry.agents.includes(spec.id)) continue;
-      for (const [dir, agent] of spec.localRoots(base)) out.push([dir, agent, entry]);
-    }
-  }
-  return out;
-}
-
-/** Return cached remote Codex directories (`~/.agent-deck/remote-cache/<host>/codex`) for enabled hosts. */
-export function remoteCodexDirs(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled || !entry.agents.includes("codex")) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (base && isRemoteCacheSourceMatched(entry, base)) out.push(path.join(base, "codex"));
-  }
-  return out;
-}
-
-/** Remove a remote host's local mirror cache directory safely (with Windows lock retries). */
-export function purgeRemoteHostCache(hostId, opts = {}) {
-  const target = remoteHostCacheDir(hostId, opts);
-  const root = remoteCacheRoot(opts);
-  if (!target || !isPathInsideDir(target, root)) return false;
-  try {
-    rmWithRetrySync(target);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Purge a remote host's mirror cache and confirm its directory no longer exists. */
-export function ensureRemoteHostCachePurged(hostId, opts = {}) {
-  const dir = remoteHostCacheDir(hostId, opts);
-  if (!dir) return false;
-  const ok = purgeRemoteHostCache(hostId, opts);
-  return Boolean(ok && !fs.existsSync(dir));
-}
-
-/** Return SQLite mirror DB paths (`[dbPath, agent, entry]`) for enabled remote hosts. */
-export function remoteHostDatabases(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (!base || !isRemoteCacheSourceMatched(entry, base)) continue;
-    for (const spec of REMOTE_AGENT_SPECS) {
-      if (!entry.agents.includes(spec.id)) continue;
-      for (const [db, agent] of spec.localDbs(base)) out.push([db, agent, entry]);
-    }
-  }
-  return out;
-}
-
-/** Return cached remote Gemini CLI base directories for enabled hosts. */
-export function remoteGeminiDirs(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled || !entry.agents.includes("gemini")) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (base && isRemoteCacheSourceMatched(entry, base)) out.push(path.join(base, "gemini"));
-  }
-  return out;
-}
-
-/** Return cached remote Kimi dir pairs (`[codeDir, cliDir]`) per enabled host. */
-export function remoteKimiCodeDirGroups(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled || !entry.agents.includes("kimicode")) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (base && isRemoteCacheSourceMatched(entry, base)) out.push([path.join(base, "kimicode", "code"), path.join(base, "kimicode", "cli")]);
-  }
-  return out;
-}
-
-/** Resolve the remote host ID if `filePath` resides inside the remote cache root, else `""`. */
-export function resolveRemoteHostForPath(filePath, settings = null, opts = {}) {
-  const raw = String(filePath || "").trim();
-  if (!raw) return "";
-  const root = normPath(stripWinLongPrefix(remoteCacheRoot(opts), { uncStyle: "posix" })).replace(/\/+$/, "") + "/";
-  const flat = normPath(stripWinLongPrefix(raw, { uncStyle: "posix" }));
-  const caseFold = process.platform === "win32" || /^[a-z]:\//i.test(flat);
-  const prefixMatches = caseFold
-    ? flat.toLowerCase().startsWith(root.toLowerCase())
-    : flat.startsWith(root);
-  if (!prefixMatches) return "";
-  const rest = flat.slice(root.length);
-  const seg = rest.split("/")[0] || "";
-  const cleanId = normalizeRemoteHostId(seg);
-  if (!cleanId) return "";
-  const configured = listRemoteHosts(settings).find((h) => h.id === cleanId);
-  return configured ? configured.id : cleanId;
-}
-
-/** Resolve human-readable display label for a remote host ID. */
-export function remoteHostLabel(hostId, settings = null) {
-  const clean = normalizeRemoteHostId(hostId);
-  if (!clean) return "";
-  const hit = listRemoteHosts(settings).find((h) => h.id === clean);
-  return hit?.label || hit?.host || clean;
-}
-
-/** Match an item/session/row against a host filter (`null`/`"all"` = all, `""`/`"local"` = local only, else exact `hostId`). */
-export function matchesHostFilter(item, filter) {
-  if (filter === null || filter === undefined || filter === "all") return true;
-  const rh = item?.remoteHost || "";
-  if (filter === "" || filter === "local") return !rh;
-  return rh === filter;
-}
-
-/** Collect deduplicated remote host IDs from configured settings and observed data items. */
-export function collectHostChoices(settings, items = []) {
-  const seen = new Set();
-  const out = [];
-  for (const h of listRemoteHosts(settings)) {
-    if (!seen.has(h.id)) {
-      seen.add(h.id);
-      out.push(h.id);
-    }
-  }
-  for (const item of items || []) {
-    const id = item?.remoteHost;
-    if (id && !seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  return out;
-}
-
-/** Format a project label with `<Host>:` prefix when backed by a remote host. */
-export function formatHostProjectLabel(hostId, projectName, settings = null) {
-  const base = String(projectName || "");
-  if (!hostId) return base;
-  const prefix = remoteHostLabel(hostId, settings);
-  return prefix && base ? `${prefix}:${base}` : (prefix || base);
-}
-
 export function inspectDirPresence(dir) {
   try {
     return fs.readdirSync(dir).length > 0 ? { state: "non-empty", code: "" } : { state: "empty", code: "" };
@@ -567,27 +404,5 @@ export function inspectDirPresence(dir) {
     return err?.code === "ENOENT"
       ? { state: "missing", code: "ENOENT" }
       : { state: "unreadable", code: String(err?.code || "ERR") };
-  }
-}
-
-/** Return false when `baseDir/.sync-manifest.json` records a different SSH source signature than `entry`. */
-export function isRemoteCacheSourceMatched(entry, baseDir) {
-  if (!entry || !baseDir) return false;
-  const manifestFile = path.join(baseDir, ".sync-manifest.json");
-  let raw = "";
-  try {
-    raw = fs.readFileSync(manifestFile, "utf8");
-  } catch (err) {
-    if (err?.code !== "ENOENT") return false;
-    const { state } = inspectDirPresence(baseDir);
-    return state === "missing" || state === "empty";
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    const saved = typeof parsed?.source === "string" ? parsed.source : "";
-    if (!saved) return false;
-    return saved === remoteHostSourceSignature(entry);
-  } catch {
-    return false;
   }
 }

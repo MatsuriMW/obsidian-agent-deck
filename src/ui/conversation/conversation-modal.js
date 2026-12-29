@@ -5,7 +5,7 @@ import { Modal, Notice, MarkdownRenderer, Component } from "obsidian";
 import { readConversation, archiveConversation, conversationTitle } from "../../conversation.js";
 import { buildSessionBtwList } from "../../recent-questions.js";
 import { AGENTS } from "../../constants.js";
-import { remoteHostLabel } from "../../remote-ssh-config.js";
+import { remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";

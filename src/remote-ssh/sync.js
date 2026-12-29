@@ -7,19 +7,21 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { cleanEnv, findInPathDirs } from "./cli-env.js";
-import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, splitEnvPath, writeAtomicSync } from "./infra/platform.js";
-import { killChildProcess } from "./security.js";
+import { cleanEnv, findInPathDirs } from "../cli-env.js";
+import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, splitEnvPath, writeAtomicSync } from "../infra/platform.js";
+import { killChildProcess } from "../security.js";
 import {
   REMOTE_SQLITE_AGENTS,
   isSafeRelPath,
   listRemoteHosts,
   normalizeRemoteHostEntry,
-  purgeRemoteHostCache,
-  remoteHostCacheDir,
   remoteHostSourceSignature,
   validateSshHost,
-} from "./remote-ssh-config.js";
+} from "./config.js";
+import {
+  purgeRemoteHostCache,
+  remoteHostCacheDir,
+} from "./cache-paths.js";
 import {
   buildUsedTargetMap,
   buildWireManifestWithRejected,
@@ -35,7 +37,7 @@ import {
   selectDueRejectedKey,
   serializeManifestForDisk,
   serializeManifestInput,
-} from "./remote-ssh-manifest.js";
+} from "./manifest.js";
 import {
   DEFAULT_BATCH_BUDGET_BYTES,
   MAX_STDOUT_BYTES,
@@ -44,40 +46,44 @@ import {
   packRemoteShellStdin,
   parseRemoteSyncStream,
   shSingleQuote,
-} from "./remote-ssh-wire.js";
+} from "./wire.js";
 
 export {
   REMOTE_AGENT_SPECS,
   REMOTE_MANIFEST_VERSION,
   REMOTE_SSH_PROTOCOL_VERSION,
   REMOTE_TRACKING_AGENTS,
-  collectHostChoices,
-  ensureRemoteHostCachePurged,
-  formatHostProjectLabel,
-  isRemoteCacheSourceMatched,
   listRemoteHosts,
-  matchesHostFilter,
   migrateLegacyRemoteHostIds,
   normalizeRemoteHostEntry,
   normalizeRemoteHostId,
   parseSshConfigHosts,
-  purgeRemoteHostCache,
-  remoteAgentLabel,
   remoteCacheRoot,
+  remoteHostSourceSignature,
+  suggestRemoteHostId,
+  validateSshHost,
+} from "./config.js";
+export {
+  ensureRemoteHostCachePurged,
+  isRemoteCacheSourceMatched,
+  purgeRemoteHostCache,
   remoteCodexDirs,
   remoteGeminiDirs,
   remoteHostCacheDir,
   remoteHostDatabases,
-  remoteHostLabel,
   remoteHostRoots,
-  remoteHostSourceSignature,
   remoteKimiCodeDirGroups,
   resolveRemoteHostForPath,
-  suggestRemoteHostId,
-  validateSshHost,
-} from "./remote-ssh-config.js";
-export { isCaseInsensitiveDir, winSafeRelParts } from "./remote-ssh-manifest.js";
-export { buildRemoteSyncScript, packRemoteShellStdin, parseRemoteSyncStream } from "./remote-ssh-wire.js";
+} from "./cache-paths.js";
+export {
+  collectHostChoices,
+  formatHostProjectLabel,
+  matchesHostFilter,
+  remoteAgentLabel,
+  remoteHostLabel,
+} from "./host-labels.js";
+export { isCaseInsensitiveDir, winSafeRelParts } from "./manifest.js";
+export { buildRemoteSyncScript, packRemoteShellStdin, parseRemoteSyncStream } from "./wire.js";
 
 const DEFAULT_MAX_BATCHES = 8;
 const DEFAULT_SYNC_BUDGET_MS = 55_000;

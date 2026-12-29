@@ -14,7 +14,7 @@ import {
   sameFolder,
   sidebarProjectKey,
 } from "../../project-folders.js";
-import { matchesHostFilter } from "../../remote-ssh-config.js";
+import { matchesHostFilter } from "../../remote-ssh/host-labels.js";
 import { buildVisibleProjectRows, SIDEBAR_PRIORITIES } from "../../session-groups.js";
 import { ALL_PROJECTS_ID, diffEscalations, groupRulerBars, projectAttentionProfile } from "../../project-attention-model.js";
 import {

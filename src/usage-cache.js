@@ -8,7 +8,7 @@ import { promisify } from "util";
 import { compactStringDigest, pathKey, renameWithRetrySync, temporaryFile, writeAtomicSync } from "./infra/platform.js";
 export { compactStringDigest };
 import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
-import { listRemoteHosts, normalizeRemoteHostId, remoteHostSourceSignature } from "./remote-ssh-config.js";
+import { listRemoteHosts, normalizeRemoteHostId, remoteHostSourceSignature } from "./remote-ssh/config.js";
 
 const fsp = fs.promises;
 const gzipAsync = promisify(zlib.gzip);

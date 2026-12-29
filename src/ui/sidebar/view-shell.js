@@ -8,7 +8,7 @@ import { recordOnboardingMilestone } from "./onboarding-card.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { ALL_PROJECTS_ID } from "../../project-attention-model.js";
-import { collectHostChoices, remoteHostLabel } from "../../remote-ssh-config.js";
+import { collectHostChoices, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { RECENT_DAY_OPTIONS } from "../../session-groups.js";
 import { setBroomIcon, setLucide } from "../icons.js";
 import { renderHistorySeedBanner, renderSegControl } from "./staged-queue-ui.js";

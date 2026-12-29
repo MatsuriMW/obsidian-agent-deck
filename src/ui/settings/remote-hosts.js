@@ -5,17 +5,16 @@ import { timeAgo } from "../../constants.js";
 import {
   REMOTE_AGENT_SPECS,
   REMOTE_TRACKING_AGENTS,
-  ensureRemoteHostCachePurged,
   normalizeRemoteHostEntry,
   normalizeRemoteHostId,
   parseSshConfigHosts,
-  purgeRemoteHostCache,
-  remoteAgentLabel,
   remoteHostSourceSignature,
   suggestRemoteHostId,
   validateSshHost,
-} from "../../remote-ssh-config.js";
-import { testRemoteHostConnection } from "../../remote-ssh-sync.js";
+} from "../../remote-ssh/config.js";
+import { ensureRemoteHostCachePurged, purgeRemoteHostCache } from "../../remote-ssh/cache-paths.js";
+import { remoteAgentLabel } from "../../remote-ssh/host-labels.js";
+import { testRemoteHostConnection } from "../../remote-ssh/sync.js";
 import { t } from "../../i18n.js";
 import { createSubDetails } from "./controls.js";
 

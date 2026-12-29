@@ -10,7 +10,7 @@ import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "../../co
 import { agentDropMeta, workspaceLabel } from "../../workflow.js";
 
 export { fallbackSessionPromptTitle };
-import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
+import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { isAmbientSession } from "../../staged-queue.js";
 import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "../../core/ui-reactive.js";
 import { isActiveNowSession } from "../../session-groups.js";

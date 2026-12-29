@@ -7,7 +7,7 @@ import { expandHome, osLocalAppDataDir, osUserDataDir } from "./infra/platform.j
 import { querySqliteRows } from "./infra/sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
 import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
-import { remoteCodexDirs } from "./remote-ssh-config.js";
+import { remoteCodexDirs } from "./remote-ssh/cache-paths.js";
 import { buildFilesBySid } from "./usage-summary.js";
 import {
   codexStateFiles,

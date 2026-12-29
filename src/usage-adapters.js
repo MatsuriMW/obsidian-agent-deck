@@ -16,7 +16,7 @@ import { getDriver, listProjectDrivers, listSessionBatchDrivers, listSqliteDrive
 import { normalizeClientProjectFolders } from "./project-folders.js";
 import { isPlaceholderClientTitle } from "./host/session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
-import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
+import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh/cache-paths.js";
 import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "./adapters/sqlite-session-helpers.js";
 import { buildFilesBySid } from "./usage-summary.js";
 
