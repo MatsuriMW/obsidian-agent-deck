@@ -100,32 +100,69 @@ function isExportCapExempt(rel) {
   return EXPORT_CAP_EXEMPT_BASENAMES.has(base) || /-contract\.js$/i.test(base);
 }
 
+function normalizeArchRel(rel) {
+  return path.posix.normalize(String(rel || "").replace(/\\/g, "/")).replace(/^(?:\.\/|\/)+/, "");
+}
+
 function countTopLevelExportedFunctions(ast) {
-  let count = 0;
-  for (const node of ast.body || []) {
-    if (node.type === "ExportDefaultDeclaration" && node.declaration?.type === "FunctionDeclaration") {
-      count += 1;
-    } else if (node.type === "ExportNamedDeclaration" && node.declaration) {
-      if (node.declaration.type === "FunctionDeclaration") {
-        count += 1;
-      } else if (node.declaration.type === "VariableDeclaration") {
-        for (const decl of node.declaration.declarations || []) {
-          const initType = decl.init?.type;
-          if (initType === "ArrowFunctionExpression" || initType === "FunctionExpression") {
-            count += 1;
+  const localFunctions = new Set();
+  const body = ast.body || [];
+  for (const node of body) {
+    if (node.type === "FunctionDeclaration" && node.id?.name) {
+      localFunctions.add(node.id.name);
+    } else if (node.type === "VariableDeclaration") {
+      for (const decl of node.declarations || []) {
+        const initType = decl.init?.type;
+        if (decl.id?.type === "Identifier" && (initType === "ArrowFunctionExpression" || initType === "FunctionExpression")) {
+          localFunctions.add(decl.id.name);
+        }
+      }
+    }
+  }
+
+  const exportedNames = new Set();
+  let defaultCount = 0;
+  for (const node of body) {
+    if (node.type === "ExportDefaultDeclaration") {
+      const decl = node.declaration;
+      const declType = decl?.type;
+      if (declType === "FunctionDeclaration" || declType === "ArrowFunctionExpression" || declType === "FunctionExpression") {
+        if (declType === "FunctionDeclaration" && decl.id?.name) {
+          exportedNames.add(decl.id.name);
+        } else {
+          defaultCount += 1;
+        }
+      } else if (declType === "Identifier" && localFunctions.has(decl.name)) {
+        exportedNames.add(decl.name);
+      }
+    } else if (node.type === "ExportNamedDeclaration") {
+      if (node.declaration) {
+        if (node.declaration.type === "FunctionDeclaration" && node.declaration.id?.name) {
+          exportedNames.add(node.declaration.id.name);
+        } else if (node.declaration.type === "VariableDeclaration") {
+          for (const decl of node.declaration.declarations || []) {
+            const initType = decl.init?.type;
+            if (decl.id?.type === "Identifier" && (initType === "ArrowFunctionExpression" || initType === "FunctionExpression")) {
+              exportedNames.add(decl.id.name);
+            }
+          }
+        }
+      } else if (!node.source) {
+        for (const spec of node.specifiers || []) {
+          if (spec.type === "ExportSpecifier" && spec.local?.type === "Identifier" && localFunctions.has(spec.local.name)) {
+            exportedNames.add(spec.local.name);
           }
         }
       }
     }
   }
-  return count;
+  return exportedNames.size + defaultCount;
 }
 
 export function checkGenericFilenameRatchet(filesByRel, legacySet = LEGACY_GENERIC_FILES) {
   const errors = [];
-  const normalizeRel = (rel) => path.posix.normalize(String(rel || "").replace(/\\/g, "/")).replace(/^\.\//, "");
-  const normalized = new Set(Object.keys(filesByRel || {}).map(normalizeRel));
-  const normalizedLegacy = new Set([...legacySet].map(normalizeRel));
+  const normalized = new Set(Object.keys(filesByRel || {}).map(normalizeArchRel));
+  const normalizedLegacy = new Set([...legacySet].map(normalizeArchRel));
   const hint = formatSemanticDirHint();
   for (const rel of [...normalized].sort()) {
     if (normalizedLegacy.has(rel)) continue;
@@ -159,9 +196,10 @@ export function checkExportedFunctionCap(
 ) {
   const errors = [];
   const seenCounts = new Map();
+  const normalizedLegacy = new Set([...legacySet].map(normalizeArchRel));
   const hint = formatSemanticDirHint();
   for (const rawRel of Object.keys(filesByRel || {}).sort()) {
-    const rel = String(rawRel).replace(/\\/g, "/");
+    const rel = normalizeArchRel(rawRel);
     if (isExportCapExempt(rel)) continue;
     let ast;
     try {
@@ -171,13 +209,13 @@ export function checkExportedFunctionCap(
     }
     const count = countTopLevelExportedFunctions(ast);
     seenCounts.set(rel, count);
-    if (count > maxExports && !legacySet.has(rel)) {
+    if (count > maxExports && !normalizedLegacy.has(rel)) {
       errors.push(
         `Exported function cap exceeded: src/${rel} exports ${count} top-level functions (limit ${maxExports}). Split by domain responsibility into ${hint}`,
       );
     }
   }
-  for (const legacy of [...legacySet].sort()) {
+  for (const legacy of [...normalizedLegacy].sort()) {
     if (!seenCounts.has(legacy)) {
       errors.push(
         `Exported function cap ratchet: stale entry "src/${legacy}" in LEGACY_HIGH_EXPORT_FILES no longer exists or is exempt; remove it to tighten the ratchet`,

@@ -1085,6 +1085,7 @@ test("checkGenericFilenameRatchet enforces zero-legacy names, allows scoped doma
   const bypass = arch.checkGenericFilenameRatchet({
     "./core/service.js": "",
     "core//service.js": "",
+    "/core/service.js": "",
   });
   assert.equal(bypass.length, 1, bypass.join("\n"));
   assert.ok(bypass[0].includes("src/core/service.js"), bypass[0]);
@@ -1098,10 +1099,18 @@ test("checkExportedFunctionCap blocks bloated new modules, skips exempt files, a
     if (i % 3 === 2) return `export const f${i} = function() {};`;
     return `export function f${i}() {}`;
   }).join("\n");
+  const listExportModule = [
+    ...Array.from({ length: 20 }, (_, i) => `function lf${i}() {}`),
+    "export default () => {};",
+    `export { ${Array.from({ length: 20 }, (_, i) => `lf${i}`).join(", ")}, lf0 as lf0Alias };`,
+    'export { reexported } from "./other.js";',
+  ].join("\n");
 
   const errs = arch.checkExportedFunctionCap(
     {
+      "core/exact-20.js": makeExports(20),
       "core/bloated.js": makeExports(21),
+      "./core//list-bloated.js": listExportModule,
       "core/legacy-big.js": makeExports(25),
       "core/shrunk.js": makeExports(10),
       "core/index.js": makeExports(25),
@@ -1112,8 +1121,10 @@ test("checkExportedFunctionCap blocks bloated new modules, skips exempt files, a
     },
     { maxExports: 20, legacySet: new Set(["core/legacy-big.js", "core/shrunk.js", "core/deleted.js"]) },
   );
-  assert.equal(errs.length, 3, errs.join("\n"));
+  assert.equal(errs.length, 4, errs.join("\n"));
+  assert.ok(!errs.some((e) => e.includes("exact-20.js")));
   assert.ok(errs.some((e) => e.includes("src/core/bloated.js") && e.includes("21")));
+  assert.ok(errs.some((e) => e.includes("src/core/list-bloated.js") && e.includes("21")));
   assert.ok(errs.some((e) => e.includes("stale entry") && e.includes("src/core/shrunk.js")));
   assert.ok(errs.some((e) => e.includes("stale entry") && e.includes("src/core/deleted.js")));
 });
