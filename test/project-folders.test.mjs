@@ -574,7 +574,7 @@ test("linked pending jobs keep the same project when the first session arrives",
 });
 
 test("journal group ordering validates associations once per pass and picks up changes", async () => {
-  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const { buildJournalOrdering } = await import("../src/journal/ordering.js");
   const source = normalizeProjectFolder(path.join(os.homedir(), "work", "secondary"));
   const primary = normalizeProjectFolder(path.join(os.homedir(), "work", "primary"));
   let reads = 0;

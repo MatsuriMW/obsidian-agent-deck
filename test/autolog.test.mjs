@@ -8,11 +8,11 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, fmtClock, trackedRounds, startOfDay } = await import("../src/constants.js");
-const { readJournalLayout } = await import("../src/journal-layout.js");
-const { AutoLog } = await import("../src/autolog.js");
+const { readJournalLayout } = await import("../src/journal/layout.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
 const { resolveCliModel, codexCliArgs } = await import("../src/delegation.js");
-const { JournalSync } = await import("../src/sync.js");
-const J = await import("../src/journal.js");
+const { JournalSync } = await import("../src/journal/sync.js");
+const J = await import("../src/journal/index.js");
 
 test("AutoLog journal rules, layout sections, thresholds, and cross-day continuity", async () => {
 let fail = 0;
@@ -472,7 +472,7 @@ for (const wiki of [false, true]) {
 }
 
 { // 合并保留本任务 AI 轮次，保留待办、手写内容与更深层子任务。
-  const J=await import("../src/journal.js");
+  const J=await import("../src/journal/index.js");
   const text="- DOING 任务 ^ad-merge1\n\t- 💬 完成第一轮。\n\t- 💬 第2轮：完成第二轮。\n\t- ❓ 第2轮：用户追问\n\t- TODO 手动待办\n\t- 手写备注\n\t- 子任务\n\t\t- 💬 第2轮：子任务自己的记录\n";
   const args={blockId:"ad-merge1",detail:"brief",granularity:"round",compact:{through:2,text:"完成基础功能，新增配置；发布仍待验证。"},rounds:[{n:1,said:"完成第一轮。"},{n:2,said:"完成第二轮。"},{n:3,said:"完成第三轮。"}]};
   const out=J.syncSessionEntry(text,args).text;
@@ -533,8 +533,8 @@ for (const wiki of [false, true]) {
 }
 
 {
-  const { planJournal, renderJournal } = await import('../src/organize-journal.js');
-  const { readJournalLayout } = await import('../src/journal-layout.js');
+  const { planJournal, renderJournal } = await import('../src/journal/organize.js');
+  const { readJournalLayout } = await import('../src/journal/layout.js');
   const layout={order:['notes','done','active'],titles:{done:'Completed',active:'In progress',notes:'Personal notes'}};
   const base=renderJournal(planJournal('- DONE Existing ^ad-done\n- DOING Running ^ad-running\n\nPersonal text\n',{layout}));
   const next=new AutoLog(fakePlugin(base,[])).placeBlock(base,['- DOING New task ^ad-new','  - 💬 Keep this result']);
@@ -570,7 +570,7 @@ for (const wiki of [false, true]) {
   const p=fakePlugin('',[x]);const al=new AutoLog(p);
   al.ask=async()=>new Map([[x.sid,{label:'整理日志',slug:'journal-cleanup',summary:'',matchKey:null,skip:false}]]);
   await al.run();
-  const {makeBlockId}=await import('../src/journal.js');
+  const {makeBlockId}=await import('../src/journal/index.js');
   const id=makeBlockId(x.sid,x.agent,'journal-cleanup');
   check('auto naming produces an agent/task/suffix ID',p.journal.includes('^'+id),p.journal);
   p.journal=p.journal.replace('整理日志','改过的标题');await al.run();
@@ -763,7 +763,7 @@ for (const wiki of [false, true]) {
     p.journal);
 }
 { // 同一个会话被模型换了标题：按会话认领已有条目，不能再建第二个
-  const { turnMarker } = await import('../src/journal.js');
+  const { turnMarker } = await import('../src/journal/index.js');
   const sid = '11111111-2222-3333-4444-555555555555';
   const journal = [
     '- DONE 🤖 18:15-18:18 **agent-deck -> 旧标题**',
@@ -1224,7 +1224,7 @@ for (const wiki of [false, true]) {
 }
 { // Issue #14: cross-day continuation reference in today's journal (idempotent update, hand-edit protection, no-blockId fallback, organize/hygiene)
   const { dayKey } = await import("../src/constants.js");
-  const { planJournal, renderJournal } = await import("../src/organize-journal.js");
+  const { planJournal, renderJournal } = await import("../src/journal/organize.js");
   const { stripInternalIdentifiers } = await import("../src/harness.js");
   const { cleanUserNoteLine, aiGeneratedLineIndices } = await import("../src/context-core/note-hygiene.js");
 

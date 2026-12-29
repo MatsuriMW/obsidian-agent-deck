@@ -7,7 +7,7 @@ import { desktopMessages } from "./desktop-sessions.js";
 import { getDriver } from "./drivers/index.js";
 import { parseStandardJsonlConversation } from "./drivers/jsonl-helpers.js";
 import { buildGenericJsonlConversation } from "./adapters/generic-jsonl-sessions.js";
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { decompress } from "fzstd";
 import { createHash } from "crypto";
 import { t } from "./i18n.js";

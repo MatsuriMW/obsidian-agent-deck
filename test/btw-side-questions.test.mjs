@@ -28,8 +28,8 @@ import {
   cleanCompletedIdentifiers,
   kwLine,
   syncSessionEntry,
-} from "../src/journal.js";
-import { aiRecordGroups, buildTableModel, parseAiRecordRow, recordBadgeLabel } from "../src/ai-records.js";
+} from "../src/journal/index.js";
+import { aiRecordGroups, buildTableModel, parseAiRecordRow, recordBadgeLabel } from "../src/journal/ai-records.js";
 import { aiGeneratedLineIndices, cleanUserNoteLine } from "../src/context-core/note-hygiene.js";
 
 function makeCtx(usage) {

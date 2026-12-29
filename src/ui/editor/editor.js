@@ -14,7 +14,7 @@
 import { Decoration, ViewPlugin, EditorView } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import { refreshEffect, dispatchRefresh } from "./editor-refresh.js";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { hasCrossDayRefMarker } from "../../core/outline.js";
 import { aiRecordDisplayExtension } from "../record-views/record-display.js";
 import { matchRobotMark } from "../record-views/record-icons.js";

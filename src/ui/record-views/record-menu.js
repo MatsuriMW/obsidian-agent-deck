@@ -1,6 +1,6 @@
 // AI 记录右键菜单的纯逻辑：行解析、母任务定位、置顶分区。
 // 与 Obsidian 的 Menu/Editor 解耦，方便单测；菜单本身仍在 main.js 里组装。
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 
 export const RECORD_MENU_SECTION = "agent-deck-record";
 

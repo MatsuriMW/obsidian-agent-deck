@@ -226,7 +226,7 @@ test("formatCaptureBlock and appendCaptureToJournal place captures in handwritte
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
 const { parseScheduledTask, tickScheduledDelegation } = await import('../src/scheduled-delegation.js');
-const { syncSessionEntry } = await import('../src/journal.js');
+const { syncSessionEntry } = await import('../src/journal/index.js');
 const { taskMention } = await import('../src/task-mentions.js');
 
 const time = (day, hour, minute, second = 0) => new Date(2026, 11, day, hour, minute, second).getTime();
@@ -497,10 +497,10 @@ const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { writeMockNodeBin, cleanupDelegatorDir } = await import('./helpers/mock-cli.mjs');
 
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 const { Delegator, isCliSession } = await import('../src/delegation.js');
 const { cleanBackgroundText, clearBackgroundPending, backgroundQuestion, backgroundRounds } = await import('../src/background-output.js');
-const { JournalSync } = await import('../src/sync.js');
+const { JournalSync } = await import('../src/journal/sync.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const longReply = '# 原文\n\n' + '中文内容🙂 保留全部空格与代码。\n'.repeat(400) + '\n```js\nconst text = "末尾 END";\n```\n';
 function fixture(note) {

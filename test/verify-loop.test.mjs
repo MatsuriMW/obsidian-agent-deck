@@ -682,7 +682,7 @@ test("fast mode routes multi-device sync, session-paths, journal core, tsconfig,
   assert.ok(spSuites.includes("test/project-folders.test.mjs"));
   assert.ok(spSuites.includes("test/path-layer-properties.test.mjs"));
 
-  const jcPlan = planVerification({ changedFiles: ["src/journal-core.js", "src/journal-ordering.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const jcPlan = planVerification({ changedFiles: ["src/journal/core.js", "src/journal/ordering.js"], featureMap: FEATURE_MAP, mode: "fast" });
   const jcSuites = jcPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
   assert.ok(jcSuites.includes("test/autolog.test.mjs"));
   assert.ok(jcSuites.includes("test/organize-journal.test.mjs"));

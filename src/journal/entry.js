@@ -1,9 +1,9 @@
 // Agent Deck — journal session-entry writeback, round ordering, and mirror embeds.
 
-import { detailForRound } from "./core/log-detail.js";
-import { condenseUserPrompt, parseBtwPrompt } from "./core/prompt-text.js";
-import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
-import { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeLastLine, parseMirrorRef } from "./core/outline.js";
+import { detailForRound } from "../core/log-detail.js";
+import { condenseUserPrompt, parseBtwPrompt } from "../core/prompt-text.js";
+import { detectEol, normalizeEol, restoreEol } from "../infra/platform.js";
+import { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeLastLine, parseMirrorRef } from "../core/outline.js";
 import {
   blockIdOf,
   stripBlockId,
@@ -20,7 +20,7 @@ import {
   detailExcerpt,
   tailSentence,
   recordSentence,
-} from "./journal-text.js";
+} from "./text.js";
 import {
   AUTO_MARK,
   BTW_RE,
@@ -43,7 +43,7 @@ import {
   shortSessionId,
   turnMarker,
   uniqueTaskLine,
-} from "./journal-core.js";
+} from "./core.js";
 
 const resultUnder = (lines, n) => childMark(lines, n, (l) => (RESULT_RE.test(l) ? {} : null));
 

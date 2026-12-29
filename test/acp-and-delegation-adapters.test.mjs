@@ -34,7 +34,7 @@ const { AgentUsage, projectName, normalizeProjectRoot, USAGE_CACHE_VERSION } = a
 const { conversationMessages, readConversation } = await import('../src/conversation.js');
 const { destinations, defaultDestination, canOpenClient } = await import('../src/workflow.js');
 const { Delegator } = await import('../src/delegation.js');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 
 test("Task 1: cross-agent ACP registry generalization & permission matching", () => {
   assert.ok(acpAgents().includes("hermes"));

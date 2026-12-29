@@ -6,7 +6,7 @@ import "./helpers/register-obsidian-stub.mjs";
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 const { RECORD_VIEWS,
   aiRecordGroups,
   recordViewMode,
@@ -15,7 +15,7 @@ const { RECORD_VIEWS,
   buildTableModel,
   parentTaskTitle,
   recordBadgeLabel,
-  timelineSpanMeta } = await import('../src/ai-records.js');
+  timelineSpanMeta } = await import('../src/journal/ai-records.js');
 
 test("record views", async () => {
 // 1. View preference defaults and top-level / nested detection.
@@ -1023,8 +1023,8 @@ const {
   recordIconsExtension,
   applyRecordIcons,
 } = await import("../src/ui/record-views/record-icons.js");
-const { syncSessionEntry } = await import("../src/journal.js");
-const { isBriefRecord, parseAiRecordRow, aiRecordGroups, adBlockIdRanges } = await import("../src/ai-records.js");
+const { syncSessionEntry } = await import("../src/journal/index.js");
+const { isBriefRecord, parseAiRecordRow, aiRecordGroups, adBlockIdRanges } = await import("../src/journal/ai-records.js");
 const { recordCopyText } = await import("../src/ui/record-views/record-menu.js");
 
 // 1. 圆圈轮次前缀匹配：新格式 + 历史 💬 格式，跳过 ❓ / 📋 / 累计总结
@@ -1396,9 +1396,9 @@ console.log("PASS record-icons: round badge, agent desktop mark, bold task/concl
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
 
-const J=await import('../src/journal.js');const {AutoLog}=await import('../src/autolog.js');
-const {JournalSync}=await import('../src/sync.js');
-const {planJournal,renderJournal}=await import('../src/organize-journal.js');
+const J=await import('../src/journal/index.js');const {AutoLog}=await import('../src/journal/autolog.js');
+const {JournalSync}=await import('../src/journal/sync.js');
+const {planJournal,renderJournal}=await import('../src/journal/organize.js');
 const {DEFAULT_RECORD_RULES,resolveRecordRules}=await import('../src/constants.js');
 const agents=['claude','codex','dsh','workbuddy','antigravity','opencode','qoder','cursor','grokbot'];
 const url='https://example.com/project/very-long-reference-document?source=all-agent-clients';
@@ -1497,7 +1497,7 @@ test('recordRules layer: defaults, clamping, boldAutoTitle idempotency, mergeTas
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { syncSessionEntry } = await import('../src/journal.js');
+const { syncSessionEntry } = await import('../src/journal/index.js');
 
 test("log detail", async () => {
 const base='- DOING task ^ad-detail-new';
@@ -1543,7 +1543,7 @@ assert.ok(evidence.every(b=>b.path==='copy/development-log.md'),'copied logs kee
 const code=write(base,'detailed',[{n:1,ask:'请验证',said:'运行验证：\n```sh\nnpm test\n```\n结果全部通过。'}]);
 assert.ok(code.includes('npm test'),'detailed excerpts preserve commands inside code blocks');
 
-const {adBlockIdRanges}=await import('../src/ai-records.js');
+const {adBlockIdRanges}=await import('../src/journal/ai-records.js');
 const marked=syncSessionEntry(base,{blockId:'ad-detail-new',sid:'11111111-2222-3333-4444-555555555555',detail:'standard',granularity:'round',rounds:[round]}).text;
 assert.ok(adBlockIdRanges(marked).some(r=>marked.slice(r.from,r.to).includes('ad-turn:')),'source identities are hidden in the editor');
 

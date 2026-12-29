@@ -1,4 +1,4 @@
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { runJournalModel } from "./llm.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

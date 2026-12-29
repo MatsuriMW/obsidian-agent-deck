@@ -172,8 +172,8 @@ console.log("PASS editor-drop tests");
 });
 
 test("dropping a session back onto its own task rebinds in place", async () => {
-  const { resolveSessionDrop } = await import("../src/journal-tree.js");
-  const { shortSessionId } = await import("../src/journal-core.js");
+  const { resolveSessionDrop } = await import("../src/journal/tree.js");
+  const { shortSessionId } = await import("../src/journal/core.js");
   const sid = "0123abcd-1111-2222-3333-444455556666";
   const own = `ad-fix-${shortSessionId(sid)}`;
   const lines = [`- DOING 🤖 **Fix login** ^${own}`, "- TODO 手写任务"];
@@ -188,8 +188,8 @@ test("dropping a session back onto its own task rebinds in place", async () => {
 });
 
 test("same-session retitling preserves the original header fields and link subtree", async () => {
-  const { bindInto, resolveSessionDrop } = await import("../src/journal-tree.js");
-  const { linkLine } = await import("../src/journal-core.js");
+  const { bindInto, resolveSessionDrop } = await import("../src/journal/tree.js");
+  const { linkLine } = await import("../src/journal/core.js");
   const sid = "0123abcd-1111-2222-3333-444455556666";
   const header = "- **09:30** [ ] TODO [#A] 🤖 **Fix login** ^user-task";
   const link = linkLine("  ", "codex", "Fix login", sid) + " ^user-link";
@@ -204,7 +204,7 @@ test("same-session retitling preserves the original header fields and link subtr
 });
 
 test("dropping a session elsewhere does not duplicate a handwritten block ID", async () => {
-  const { bindInto } = await import("../src/journal-tree.js");
+  const { bindInto } = await import("../src/journal/tree.js");
   const original = "- TODO Handwritten ^user-task\n\n";
   const result = bindInto(original, 1, {
     sid: "0123abcd-1111-2222-3333-444455556666",

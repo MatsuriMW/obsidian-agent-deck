@@ -637,7 +637,7 @@ test("Obsidian review Shift-Left: checkNoRegexLookbehind and CSS lint rules", ()
 });
 
 test("lookbehind-free regex replacements preserve edge-case behavior", async () => {
-  const { sentences } = await import("../src/journal-text.js");
+  const { sentences } = await import("../src/journal/text.js");
   const { matchVerbatimQuote } = await import("../src/memory/store.js");
   const { extractWikilinkRefs } = await import("../src/core/outline.js");
   const { stripSessionPathTokens } = await import("../src/core/session-title-core.js");

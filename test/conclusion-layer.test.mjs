@@ -22,7 +22,7 @@ const {
   summarizeTurn,
   summarizeMerge,
   previewConclusion,
-} = await import("../src/conclusion.js");
+} = await import("../src/journal/conclusion.js");
 
 test("resolveConclusionConfig normalizes style, bounds, and custom fields", () => {
   const def = resolveConclusionConfig({});
@@ -63,7 +63,7 @@ test("prepareReplyForSummary folds long code blocks and large tables while prese
     "| r6 | v6 |",
   ].join("\n");
   const raw = [
-    "先说结论：关键问题在 `src/sync.js`。",
+    "先说结论：关键问题在 `src/journal/sync.js`。",
     bigCode,
     shortErr,
     bigTable,
@@ -71,7 +71,7 @@ test("prepareReplyForSummary folds long code blocks and large tables while prese
   ].join("\n\n");
 
   const prepared = prepareReplyForSummary(raw, { head: 200, tail: 200 });
-  assert.ok(prepared.includes("先说结论：关键问题在 `src/sync.js`。"), prepared);
+  assert.ok(prepared.includes("先说结论：关键问题在 `src/journal/sync.js`。"), prepared);
   assert.ok(prepared.includes("[代码块]"), prepared);
   assert.ok(prepared.includes("ERR_FAIL: line 12"), prepared);
   assert.ok(prepared.includes("（略 4 行表格）"), prepared);
@@ -83,7 +83,7 @@ test("buildTurnConclusionPrompt handles all 4 styles and auto-appends task/reply
     assert.ok(CONCLUSION_STYLES[style]);
     const p = buildTurnConclusionPrompt({
       ask: "修一下测试",
-      reply: "已经改好了 `src/conclusion.js`，单测通过。",
+      reply: "已经改好了 `src/journal/conclusion.js`，单测通过。",
       mode: "brief",
       cfg: { conclusionStyle: style, conclusionMaxCode: 90, conclusionMaxQA: 200, summaryPrompt: "带文件名" },
     });
@@ -155,7 +155,7 @@ test("summarizeTurn, summarizeMerge, previewConclusion, conclusionGuidanceForAut
 
   const turn = await summarizeTurn({
     ask: "请把结论总结抽象成单独一层",
-    reply: "已新增 src/conclusion.js，npm test 通过，Windows 真机未测。",
+    reply: "已新增 src/journal/conclusion.js，npm test 通过，Windows 真机未测。",
     mode: "brief",
     cfg: { conclusionStyle: "structured", conclusionMaxCode: 100 },
     runModel: mockModel,
@@ -202,7 +202,7 @@ test("summarizeTurn, summarizeMerge, previewConclusion, conclusionGuidanceForAut
 // 💬 结论取「这一轮最后的落点」，而不是回复开头那段铺垫。
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const { conclusionSentence, answerConclusion, conclusionKind, oneSentenceConclusion, syncSessionEntry, sampleReplyForSummary } = await import('../src/journal.js');
+const { conclusionSentence, answerConclusion, conclusionKind, oneSentenceConclusion, syncSessionEntry, sampleReplyForSummary } = await import('../src/journal/index.js');
 
 const BRIEF = '- DOING 修复缓存 ^ad-tail';
 
@@ -383,13 +383,13 @@ test("reply metadata is removed before extracting, sampling, or writing a round"
 });
 
 test("keeps markup shown inside a fenced example", async () => {
-  const { stripReplyMetadata } = await import("../src/journal.js");
+  const { stripReplyMetadata } = await import("../src/journal/index.js");
   const example = ["示例", "```xml", engineFooter, "```"].join("\n");
   assert.equal(stripReplyMetadata(example + '\n::browser-complete{title="Checked the view"}'), example);
 });
 
 test("repairs only a matching generated round with a metadata-only result", async () => {
-  const { turnMarker } = await import("../src/journal.js");
+  const { turnMarker } = await import("../src/journal/index.js");
   const sid = "test-session";
   const own = turnMarker(sid, 2);
   const foreign = turnMarker("other-session", 3);
@@ -412,7 +412,7 @@ test("repairs only a matching generated round with a metadata-only result", asyn
 {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 const url='https://example.com/documentation/very-long-reference-page?section=tracking&token=example';
 const file='/Users/example/Documents/Very Long Project Folder/implementation-notes.md';
 test('brief summaries shorten address labels while keeping full working targets beyond the text cap',()=>{

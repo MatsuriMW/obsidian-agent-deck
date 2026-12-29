@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { updateNote } from '../src/notes/updates.js';
-import * as J from '../src/journal.js';
+import * as J from '../src/journal/index.js';
 
 test('40 concurrent updates preserve every agent record and manual note', async () => {
   let note = '- TODO 手写内容\n';

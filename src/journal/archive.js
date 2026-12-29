@@ -1,8 +1,8 @@
-import * as J from './journal.js';
-import { ignoredMarkdownLines } from "./core/outline.js";
-import { t } from "./i18n.js";
-import { renderJournal, roundsIn } from "./organize-journal.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import * as J from './index.js';
+import { ignoredMarkdownLines } from "../core/outline.js";
+import { t } from "../i18n.js";
+import { renderJournal, roundsIn } from "./organize.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const ARCHIVE_TITLE = '# 已完成的 AI 任务';
 

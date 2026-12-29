@@ -1,6 +1,6 @@
 // Journal bounded context: daily notes, auto-log, marker self-healing, archives, and shared journal policy.
 
-import * as journalActions from "../journal-actions.js";
+import * as journalActions from "../journal/actions.js";
 import { openJournalMore } from "../ui/modals/dialog.js";
 import { buildDomainSurface } from "./resolve-context.js";
 

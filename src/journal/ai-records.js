@@ -1,8 +1,8 @@
 // AI 记录的显示范围；只管直属记录，不隐藏手写笔记与子任务。
-import * as J from "./journal.js";
-import { HIDDEN_AD_COMMENT_RE, JOURNAL_PROJECT_HEADING_RE, LAYOUT_MARKER_EXACT_RE } from "./core/outline.js";
-import { CHILD_GROUP, childAnchorMatch, hasChildAnchors, isChildRecordLine } from "./journal-child-executions.js";
-import { t } from "./i18n.js";
+import * as J from "./index.js";
+import { HIDDEN_AD_COMMENT_RE, JOURNAL_PROJECT_HEADING_RE, LAYOUT_MARKER_EXACT_RE } from "../core/outline.js";
+import { CHILD_GROUP, childAnchorMatch, hasChildAnchors, isChildRecordLine } from "./child-executions.js";
+import { t } from "../i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;
 export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|✍️|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
 export const DONE_SUBAGENT_BODY_RE = /^(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+(?:(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?)\s+)?🤖(?:\s|$))/;

@@ -68,7 +68,7 @@ import {
   pickNativeFolder,
   showSaveDialog,
 } from "../src/host/host-bridge.js";
-import { collectWorklog } from "../src/daily-worklog.js";
+import { collectWorklog } from "../src/journal/daily-worklog.js";
 import {
   CLIENT_BRIDGE_SCHEMA_VERSION,
   PLUGIN_API_VERSION,
@@ -947,7 +947,7 @@ test("readObsidianTasksStatuses integrates custom status symbols across applySta
   const { applyStatusChoice, applyBatchStatusChoice } = await loadPluginBundle(
     "export { applyStatusChoice, applyBatchStatusChoice } from './src/ui/keyword/task-status.js';",
   );
-  const { cleanCompletedIdentifiers, collectDeferredCleanupIds, DONE_CLEANUP_GRACE_MS } = await import("../src/journal-core.js");
+  const { cleanCompletedIdentifiers, collectDeferredCleanupIds, DONE_CLEANUP_GRACE_MS } = await import("../src/journal/core.js");
   const t0 = 1_700_000_000_000;
   let noteText = "- [i] 跟进回归 📅 2026-12-10 🔁 every week ^ad-tasks-1\n";
   const plugin = {

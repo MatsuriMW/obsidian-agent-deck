@@ -18,16 +18,16 @@ import { recommendPrimaryAgents, settingsAgentOrder } from "../ui/settings/agent
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "../harness-detect.js";
 import { safeRun } from "../core/runtime-guard.js";
 import { refreshAgentWatchers, closeAllAgentWatchers } from "../agent-watchers.js";
-import { effectiveDayCutoff } from "../spiral-compat.js";
+import { effectiveDayCutoff } from "../journal/spiral-compat.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { t } from "../i18n.js";
 import { KERNEL_EVENTS } from "../kernel/event-bus.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import { ensureHistoryScopes, withHistoryAtLeast } from "../history-scope.js";
 
 export { agentCatalog } from "../agent-registry.js";
-export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralUsageSnapshot } from "../spiral-compat.js";
+export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralUsageSnapshot } from "../journal/spiral-compat.js";
 export {
   extStateSig, refreshExternalState, pollExternalState, applyExternalState, lineProgressInfo, liveSessions, recentSessions,
 } from "../external-state.js";

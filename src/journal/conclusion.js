@@ -4,10 +4,10 @@
 // 提示词模板构建（含自定义提示词与占位符替换）、模型输出解析与退化拦截、本地规则兜底，以及设置页样例试跑。
 // 依赖严格单向：只引用 ./journal.js、./prompt-text.js、./llm.js，禁止反向引入。
 
-import * as J from "./journal.js";
-import { currentLanguage } from "./i18n.js";
-import { condenseUserPrompt } from "./core/prompt-text.js";
-import { runJournalModel } from "./llm.js";
+import * as J from "./index.js";
+import { currentLanguage } from "../i18n.js";
+import { condenseUserPrompt } from "../core/prompt-text.js";
+import { runJournalModel } from "../llm.js";
 
 const CONCLUSION_STYLES_EN = {
   balanced: {

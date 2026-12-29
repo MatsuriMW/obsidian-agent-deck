@@ -20,13 +20,13 @@ export async function resolve(spec, ctx, next) {
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, startOfDay } = await import("../src/constants.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { parseAntigravityAnnotation } = await import("../src/usage-adapters.js");
-const { AutoLog } = await import("../src/autolog.js");
-const { JournalSync } = await import("../src/sync.js");
-const { planJournal, renderJournal } = await import("../src/organize-journal.js");
-const { archiveCompletedTo } = await import("../src/journal-archive.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
+const { JournalSync } = await import("../src/journal/sync.js");
+const { planJournal, renderJournal } = await import("../src/journal/organize.js");
+const { archiveCompletedTo } = await import("../src/journal/archive.js");
 const { applyStatusChoice, suggestedStatus } = await import("../src/ui/keyword/task-status.js");
 const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
-const J = await import("../src/journal.js");
+const J = await import("../src/journal/index.js");
 
 function makeVaultPlugin({ files = {}, meta = {}, summaryByDay = {}, cfg = {}, archived = [], archivedClaude = [] } = {}) {
   const settings = deepMerge(DEFAULTS, cfg);

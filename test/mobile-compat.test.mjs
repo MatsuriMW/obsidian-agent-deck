@@ -229,7 +229,7 @@ test("bundled main.js boots cleanly in a zero-Node Obsidian Mobile environment",
     assert.equal(plugin.isLocalTrackingEnabled(), false);
     assert.equal(plugin.store.get("2026-12-15")?.out, 50000, "synced usage.json loads via Vault adapter");
 
-    const { makeBlockId } = await import("../src/journal-core.js");
+    const { makeBlockId } = await import("../src/journal/core.js");
     assert.equal(
       plugin.api.makeBlockId("sid-tablet-1", "claude"),
       makeBlockId("sid-tablet-1", "claude"),

@@ -1,10 +1,10 @@
 // Multi-block journal outline mutations: dropKind, clocksLast, bindInto, nestTask, mergeTasks.
 
-import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "./constants.js";
-import { t } from "./i18n.js";
-import { detectEol, normalizeEol } from "./infra/platform.js";
-import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "./core/outline.js";
-import { blockIdOf, boldAutoTitle, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./journal-text.js";
+import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "../constants.js";
+import { t } from "../i18n.js";
+import { detectEol, normalizeEol } from "../infra/platform.js";
+import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "../core/outline.js";
+import { blockIdOf, boldAutoTitle, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./text.js";
 import {
   AGENT_KW_RE,
   AUTO_MARK,
@@ -33,7 +33,7 @@ import {
   taskItems,
   uniqueTaskLine,
   workKey,
-} from "./journal-core.js";
+} from "./core.js";
 
 const EMPTY_ITEM_RE = /^(\s*(?:[-*+]|\d+[.)]))\s*$/;
 

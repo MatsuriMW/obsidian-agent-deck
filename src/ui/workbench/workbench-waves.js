@@ -13,7 +13,7 @@ import { updateNote } from "../../notes/updates.js";
 import { defaultDestination, destinations } from "../../workflow.js";
 import { safeRun } from "../../core/runtime-guard.js";
 import { judgeWave, newFindings, syncSeen, STEWARD_WATCH_MS } from "../../steward-watch.js";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import {
   extractTaskBoardGroups,
   buildTaskBoardModel,

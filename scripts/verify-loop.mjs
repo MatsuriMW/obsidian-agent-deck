@@ -21,7 +21,7 @@ const MAIN_WARN_REMAINING_BYTES = 300 * 1024;
 const CSS_MAX_BYTES = 512 * 1024;
 const CSS_WARN_REMAINING_BYTES = 64 * 1024;
 
-const SHALLOW_DIRS = new Set([".", "src", "src/core", "src/ui", "src/host", "src/infra", "src/projects", "src/memory", "src/notes", "scripts", "test", "docs"]);
+const SHALLOW_DIRS = new Set([".", "src", "src/core", "src/ui", "src/host", "src/infra", "src/projects", "src/memory", "src/notes", "src/journal", "scripts", "test", "docs"]);
 
 export function normalizeRelPath(filePath) {
   return String(filePath || "")
@@ -516,7 +516,7 @@ export function planVerification({
       matchedSrcFiles.add(file);
     }
 
-    if (file === "src/journal-core.js" || file === "src/journal-session-state.js" || file === "src/journal-ordering.js") {
+    if (file === "src/journal/core.js" || file === "src/journal/session-state.js" || file === "src/journal/ordering.js") {
       testSuites.add("test/autolog.test.mjs");
       testSuites.add("test/organize-journal.test.mjs");
       testSuites.add("test/fast-check-properties.test.mjs");

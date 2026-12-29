@@ -4,7 +4,7 @@ import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, truncate, journalPath, defaultModelFor, isDelegatedSession } from "./constants.js";
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { readScheduledClaim } from "./scheduled-delegation.js";
 import { setAmbientSession } from "./staged-queue.js";
 import { payloadName as buildPayloadName } from "./delegation-payload.js";

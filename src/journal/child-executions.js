@@ -1,10 +1,10 @@
 // Child executions are journal records, without task keywords or separate time blocks.
 // Agents opt in through the `nestChildExecutions` capability; every reader of the
 // three HTML-comment anchors below goes through the helpers exported here.
-import * as J from "./journal.js";
-import { AGENTS, fmtTok } from "./constants.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { t } from "./i18n.js";
+import * as J from "./index.js";
+import { AGENTS, fmtTok } from "../constants.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { t } from "../i18n.js";
 
 export const CHILD_GROUP = /<!-- ad-child-group:([a-z0-9]+) -->\s*$/;
 const CHILD_MARK = "<!-- ad-child:";

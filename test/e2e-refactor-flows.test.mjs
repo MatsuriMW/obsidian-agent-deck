@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_AGENT_IDS, dayKeyToday } from "../src/constants.js";
 import { syncCustomTrackingRegistry } from "../src/custom-tracking.js";
-import { linkLine, parseLink } from "../src/journal-core.js";
+import { linkLine, parseLink } from "../src/journal/core.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { USAGE_CACHE_VERSION } from "../src/usage-cache.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
@@ -939,7 +939,7 @@ test("E2E Flow 4: staged-queue controller, note tree ops, journal DONE/reopen & 
     const mod = await loadPluginBundle(`
       export * from "./src/staged-queue-controller.js";
       export { mergeTaskLines, nestTaskLines } from "./src/notes/delegation.js";
-      export { markRecordDone, reopenArchivedRecord, nestTask } from "./src/journal.js";
+      export { markRecordDone, reopenArchivedRecord, nestTask } from "./src/journal/index.js";
       export { setTaskLineStatus } from "./src/ui/keyword/task-status.js";
       export { extractTaskBlock, buildTaskViewHtmlDocument } from "./src/ui/record-views/task-export.js";
       export { TASK_EXPORT_STYLE } from "./src/ui/record-views/task-export-style.js";

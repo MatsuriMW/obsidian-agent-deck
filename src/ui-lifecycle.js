@@ -12,7 +12,7 @@ import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRa
 import { DASHBOARD_TYPE } from "./ui/review/review-view.js";
 import { askApiConsentInApp } from "./ui/modals/dialog.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { MEMORY_BOARD_TYPE } from "./ui/memory/memory-board.js";
 import { PROJECT_TASK_BOARD_TYPE } from "./ui/project-board/project-task-board.js";
 import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate, preloadActiveLocale } from "./i18n.js";

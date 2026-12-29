@@ -1,7 +1,7 @@
 import { Notice, MarkdownView } from 'obsidian';
-import { dayKeyToday } from './constants.js';
-import { t } from './i18n.js';
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { dayKeyToday } from '../constants.js';
+import { t } from '../i18n.js';
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export function unorganizedRecordKeys(plan) {
   const occurrences = new Map();

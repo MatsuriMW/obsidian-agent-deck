@@ -4,7 +4,7 @@ import { ignoredMarkdownLines, frontmatterEnd } from "../core/outline.js";
 import { sameFolder } from "../infra/platform.js";
 import { FollowUpModal } from "../ui/modals/dialog.js";
 import { updateNote } from "./updates.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import {
   QUESTION_RE, parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
   anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer, locateQuestion,

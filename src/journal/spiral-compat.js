@@ -2,20 +2,20 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { AGENT_ORDER, dayKey, isDelegatedSession, unionSegs } from "./constants.js";
-import { agentCatalog } from "./agent-registry.js";
-import { shortSessionId } from "./journal-core.js";
-import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
-import { SUMMARY_VERSION } from "./usage-store.js";
-import { vaultConfigDir } from "./host/host-bridge.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { isTempPath, normalizeProjectFolder, pathKey } from "./infra/platform.js";
-import { extractConciseSummary } from "./projects/attention-model.js";
-import { canLinkJournalFolder, journalFolderLinks, projectFolderEntries, projectNameForFolder, sameFolder, sidebarProjectKey } from "./projects/folders.js";
-import { resolveEffectiveProjectMeta } from "./projects/rules.js";
-import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "./projects/session-groups.js";
-import { normalizeProjectRoot } from "./host/session-paths.js";
-import { activeJob } from "./workflow.js";
+import { AGENT_ORDER, dayKey, isDelegatedSession, unionSegs } from "../constants.js";
+import { agentCatalog } from "../agent-registry.js";
+import { shortSessionId } from "./core.js";
+import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
+import { SUMMARY_VERSION } from "../usage-store.js";
+import { vaultConfigDir } from "../host/host-bridge.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { isTempPath, normalizeProjectFolder, pathKey } from "../infra/platform.js";
+import { extractConciseSummary } from "../projects/attention-model.js";
+import { canLinkJournalFolder, journalFolderLinks, projectFolderEntries, projectNameForFolder, sameFolder, sidebarProjectKey } from "../projects/folders.js";
+import { resolveEffectiveProjectMeta } from "../projects/rules.js";
+import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "../projects/session-groups.js";
+import { normalizeProjectRoot } from "../host/session-paths.js";
+import { activeJob } from "../workflow.js";
 
 const fsp = fs.promises;
 

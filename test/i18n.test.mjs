@@ -325,7 +325,7 @@ test("Issue #71: dynamic lookup tables, prompts, delegation, and context-core em
   );
   const { cleanBackgroundText } = await import("../src/background-output.js");
   const { memorySection } = await import("../src/dream/parser.js");
-  const { buildTurnConclusionPrompt } = await import("../src/conclusion.js");
+  const { buildTurnConclusionPrompt } = await import("../src/journal/conclusion.js");
   const { plannerPrompt } = await import("../src/memory/planner.js");
   const { buildStewardPrompt } = await import("../src/projects/workbench-wave-model.js");
   const { buildCustomTrackingPrompt } = await import("../src/adapters/generic-jsonl-sessions.js");

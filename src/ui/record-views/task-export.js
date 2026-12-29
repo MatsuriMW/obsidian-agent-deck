@@ -4,7 +4,7 @@ import fsp from "fs/promises";
 import os from "os";
 import pathMod from "path";
 import { Component, MarkdownRenderer } from "obsidian";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { ensureVaultFolder } from "../../notes/updates.js";
 import { AGENTS } from "../../constants.js";
 import { blockAt } from "../../delegation-payload.js";
@@ -14,13 +14,13 @@ import {
   recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
   tokenizeInlineMarkdown, trackedBlockIds, collectGroupSids, blockSessionMap,
   formatTimelineAt, formatTimelineFull,
-} from "../../ai-records.js";
+} from "../../journal/ai-records.js";
 import { allowedHrefSchemes } from "../../agent-registry.js";
 import { guardWinReservedFilename, pathKey, stripControlChars } from "../../infra/platform.js";
 import { TASK_EXPORT_STYLE } from "./task-export-style.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { resolveEffectiveDayCutoff } from "../../spiral-compat.js";
+import { resolveEffectiveDayCutoff } from "../../journal/spiral-compat.js";
 
 const SAFE_HREF_RE = new RegExp(`^(?:${allowedHrefSchemes().map((s) => `${s}:`).join("|")}|/|#|\\.\\.?/)`, "i");
 

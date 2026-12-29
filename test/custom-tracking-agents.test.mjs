@@ -32,7 +32,7 @@ import { buildLiveSessions } from "../src/usage-summary.js";
 import { packFile, unpackFile, USAGE_CACHE_VERSION } from "../src/usage-cache.js";
 import { discoverCustomSqliteDbs } from "../src/usage-adapters.js";
 import { ingestClaudeLine } from "../src/agent-ingestors.js";
-import { linkLine, parseLink } from "../src/journal-core.js";
+import { linkLine, parseLink } from "../src/journal/core.js";
 import { conversationMessages, readConversation } from "../src/conversation.js";
 import { applyHarnessDetection } from "../src/harness-detect.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
@@ -618,7 +618,7 @@ test("QA regressions: journal link round-trip, AutoLog.agentOn, snake_case sessi
 
     // 4. AutoLog.agentOn & watchCustomTrackingDirs cleanup on disable
     const bundle = await loadPluginBundle(`
-      export { AutoLog } from "./src/autolog.js";
+      export { AutoLog } from "./src/journal/autolog.js";
       export { watchCustomTrackingDirs, closeCustomTrackingWatchers } from "./src/agent-watchers.js";
       export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/custom-tracking.js";
       export { DEFAULTS, deepMerge } from "./src/constants.js";

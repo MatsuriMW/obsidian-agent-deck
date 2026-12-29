@@ -23,7 +23,7 @@ import { isAnswerArchiveLine, isHandoffHeaderLine } from "../context-core/note-h
 import { ancestorLines } from "../core/outline.js";
 import { folderExists, sameFolder } from "../projects/folders.js";
 import { resolveTaskProjectState } from "../ui/project-folder-picker.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import { t } from "../i18n.js";
 import { updateNote } from "./updates.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";

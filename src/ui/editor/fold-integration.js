@@ -1,6 +1,6 @@
 import { MarkdownView } from "obsidian";
 import { foldedRanges, unfoldEffect } from "@codemirror/language";
-import { aiRecordGroups, recordIsOpen } from "../../ai-records.js";
+import { aiRecordGroups, recordIsOpen } from "../../journal/ai-records.js";
 import { setRecordsOpenEffect } from "../record-views/record-display.js";
 import { RECORD_FOLD_COMMANDS, foldTargets } from "../../core/fold-actions.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";

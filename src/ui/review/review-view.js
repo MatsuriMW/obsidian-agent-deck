@@ -10,7 +10,7 @@ import { t } from "../../i18n.js";
 import { createMemoSelector, patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 import { collectHostChoices, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "../../spiral-compat.js";
+import { resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "../../journal/spiral-compat.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
 // Foldable sections that start folded; dashboardCollapsed only stores deviations from this.

@@ -2,7 +2,7 @@
 
 import { Decoration, WidgetType, EditorView } from "@codemirror/view";
 import { StateEffect, StateField, Prec } from "@codemirror/state";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { setLucide } from "../icons.js";
 import { AGENTS, SESSION_MIME, ITEM_MIME } from "../../constants.js";
 import { isPrimaryMod } from "../../host/host-bridge.js";

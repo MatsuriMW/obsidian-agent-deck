@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
-import { RECORD_ICON_RE, hasPinMarker } from "../journal.js";
-import { AI_RECORD_RE } from "../ai-records.js";
+import { RECORD_ICON_RE, hasPinMarker } from "../journal/index.js";
+import { AI_RECORD_RE } from "../journal/ai-records.js";
 import { LIST_RE, width, fencedLines, frontmatterEnd, parseMirrorRef } from "../core/outline.js";
 import { isPathExcluded, isPrivateFrontmatter } from "../core/memory-query-core.js";
 import { TASK_KWS } from "../context-core/note-hygiene.js";

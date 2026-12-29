@@ -1,10 +1,10 @@
 // Agent Deck — core journal line grammar, identifiers, links, and clocks.
 
 import { createHash } from "crypto";
-import { AGENTS, AGENT_ORDER, agentBlockPrefix, pad, fmtTok, fmtClock, unionSegs } from "./constants.js";
-import { t } from "./i18n.js";
-import { detectEol, normalizeEol } from "./infra/platform.js";
-import { LIST_RE, TASK_KWS, width, fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, safeDecodeUri } from "./core/outline.js";
+import { AGENTS, AGENT_ORDER, agentBlockPrefix, pad, fmtTok, fmtClock, unionSegs } from "../constants.js";
+import { t } from "../i18n.js";
+import { detectEol, normalizeEol } from "../infra/platform.js";
+import { LIST_RE, TASK_KWS, width, fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, safeDecodeUri } from "../core/outline.js";
 import {
   TIME_RANGE_PREFIX_RE,
   TIME_SPAN_PREFIX_RE,
@@ -16,7 +16,7 @@ import {
   RECORD_PROVENANCE_TEST_RE,
   summarizeAutoTitle,
   boldAutoTitle,
-} from "./journal-text.js";
+} from "./text.js";
 
 export { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, TASK_KWS };
 const STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;

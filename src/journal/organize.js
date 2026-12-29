@@ -1,8 +1,8 @@
-import * as J from './journal.js';
-import { readJournalLayout, renderJournalLayout, builtinJournalLayout } from './journal-layout.js';
-import { splitFrontMatterLines, findAiInsertPosition } from './journal-policy.js';
+import * as J from './index.js';
+import { readJournalLayout, renderJournalLayout, builtinJournalLayout } from './layout.js';
+import { splitFrontMatterLines, findAiInsertPosition } from './policy.js';
 import { parseSpiralFixedEvents } from './spiral-compat.js';
-import { CONTINUATION_RE, PROJECT_HEADING_RE, entryOrderData, isCustomOrdering, isTimeOrdering, projectHeadingLine } from './journal-ordering.js';
+import { CONTINUATION_RE, PROJECT_HEADING_RE, entryOrderData, isCustomOrdering, isTimeOrdering, projectHeadingLine } from './ordering.js';
 
 // Journal layout
 //

@@ -6,7 +6,7 @@ import { ConfirmDialogModal } from "./confirm-dialog.js";
 export { ConfirmDialogModal };
 import { dayKeyToday, resolveRecordRules } from "../../constants.js";
 import { setLucide } from "../icons.js";
-import { archivePath } from "../../journal-archive.js";
+import { archivePath } from "../../journal/archive.js";
 import {
   worklogDir,
   isoWeekInfo,
@@ -16,7 +16,7 @@ import {
   worklogDayFromFile,
   worklogLabel,
   worklogProviders,
-} from "../../daily-worklog.js";
+} from "../../journal/daily-worklog.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
