@@ -1,8 +1,8 @@
 // Delegation bounded context: jobs, note delegation, session navigation, workbench waves, and reply inbox.
 
-import * as noteSessions from "../note-sessions.js";
-import * as noteDelegation from "../note-delegation.js";
-import * as replyActions from "../reply-actions.js";
+import * as noteSessions from "../notes/sessions.js";
+import * as noteDelegation from "../notes/delegation.js";
+import * as replyActions from "../notes/reply-actions.js";
 import * as waveCmds from "../ui/workbench/workbench-waves.js";
 import { tickScheduledDelegation } from "../scheduled-delegation.js";
 import { buildDomainSurface } from "./resolve-context.js";

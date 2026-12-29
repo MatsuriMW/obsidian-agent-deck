@@ -137,7 +137,7 @@ test('primary changes recover old history and preserve it on later non-primary u
 });
 
 test('manual binding persists the note path and task identity used by conversation archive links',async()=>{
- const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/note-delegation.js'; export { MarkdownView } from 'obsidian';");
+ const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/notes/delegation.js'; export { MarkdownView } from 'obsidian';");
  const view=new MarkdownView();
  const cm={state:{doc:{toString:()=>'- TODO 手动绑定验收\n'}}};
  view.file={path:'Agent Deck/Tests/binding.md'};view.editor={cm,transaction(){}};
@@ -150,7 +150,7 @@ test('manual binding persists the note path and task identity used by conversati
 });
 
 test('manual drop uses the same project-prefixed auto title and never nests a duplicate session task',async()=>{
- const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/note-delegation.js'; export { MarkdownView } from 'obsidian';");
+ const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/notes/delegation.js'; export { MarkdownView } from 'obsidian';");
  const sid='f1231fbc-e62b-4d35-8698-e8af2b88d4d1';
  const plugin={settings:{recordRules:{boldTitle:true,projectPrefix:true,projectWikiLink:true,showTimeRange:false,titleMax:22}},
    app:{workspace:{iterateAllLeaves(fn){fn({view})}}},usage:{meta:new Map([[sid,{cwd:"/work/example-project",title:'核对任务看板',agent:'codex',state:'run'}]]),summary:()=>null},liveSessions:()=>[],

@@ -11,7 +11,7 @@ import { RUNTIME_STATE_KEYS } from "../local-state-db.js";
 import { saveRuntimeState } from "../plugin-persistence.js";
 import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "../usage-cache.js";
 import { applyScanDelta } from "../scan-worker-client.js";
-import { syncBtwFeedToVault } from "../recent-questions.js";
+import { syncBtwFeedToVault } from "../notes/recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "../remote-ssh/config.js";
 import { AgentUsage, collectRemoteHostDays } from "../readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "../ui/settings/agents.js";

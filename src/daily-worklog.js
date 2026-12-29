@@ -7,7 +7,7 @@ import { agentText } from "./harness.js";
 import * as J from "./journal.js";
 import { JOURNAL_PROVIDERS, runJournalModel } from "./llm.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { ensureVaultFolder, updateNote } from "./note-updates.js";
+import { ensureVaultFolder, updateNote } from "./notes/updates.js";
 import { frontmatterEnd, ignoredMarkdownLines } from "./core/outline.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { currentLanguage, t } from "./i18n.js";

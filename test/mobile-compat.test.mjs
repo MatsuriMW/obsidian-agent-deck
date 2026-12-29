@@ -430,7 +430,7 @@ test("workspace fallbacks, sync-safe redetect, fallback usage.json, and vault di
   } = await loadPluginBundle(`
     export { activateView, openPanelOnce, checkAttention } from "./src/ui-lifecycle.js";
     export { openMemoryBoard } from "./src/memory/commands.js";
-    export { openReplyInbox } from "./src/reply-actions.js";
+    export { openReplyInbox } from "./src/notes/reply-actions.js";
     export { redetectHarnesses } from "./src/host/scan-coordinator.js";
     export { exportDiagnostics, checkBinary } from "./src/plugin-diagnostics.js";
     export { UsageStore } from "./src/usage-store.js";

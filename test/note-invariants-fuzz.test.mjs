@@ -4,7 +4,7 @@ import { sliceFrontmatter, parseFrontmatterBlock, parseYamlListValue, fencedLine
 import { cleanUserNoteLines, aiGeneratedLineIndices, isInternalTaskBlockId } from "../src/context-core/note-hygiene.js";
 import { planJournal, renderJournal } from "../src/organize-journal.js";
 import * as J from "../src/journal.js";
-import { updateNote, commitNoteIfUnchanged } from "../src/note-updates.js";
+import { updateNote, commitNoteIfUnchanged } from "../src/notes/updates.js";
 
 function mulberry32(seed) {
   let a = seed >>> 0;

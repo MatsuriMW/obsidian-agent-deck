@@ -8,9 +8,9 @@ import { resolveRegisteredProjectNote } from "./projects/folders.js";
 import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { openSession } from "./session-launcher.js";
 import { readConversation } from "./conversation.js";
-import { updateNote } from "./note-updates.js";
-import { lastQuestionLine, appendQuestionText, makeQuestionId } from "./thread-replies.js";
-import { inboxAdd } from "./reply-inbox.js";
+import { updateNote } from "./notes/updates.js";
+import { lastQuestionLine, appendQuestionText, makeQuestionId } from "./notes/thread-replies.js";
+import { inboxAdd } from "./notes/reply-inbox.js";
 import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds, backgroundQuestion } from "./background-output.js";
 import { cleanUserPrompt, isPayloadWrapperPrompt } from "./core/prompt-text.js";
@@ -19,7 +19,7 @@ import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
 import { t } from "./i18n.js";
 import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { buildSessionBtwList } from "./recent-questions.js";
+import { buildSessionBtwList } from "./notes/recent-questions.js";
 
 export function recordDeliveredJobMemories(delegator, job) {
   if (!job.contextStats?.memoryIds?.length || job.contextStats.memoryDelivered) return;

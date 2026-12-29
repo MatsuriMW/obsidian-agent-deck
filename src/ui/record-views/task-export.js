@@ -5,7 +5,7 @@ import os from "os";
 import pathMod from "path";
 import { Component, MarkdownRenderer } from "obsidian";
 import * as J from "../../journal.js";
-import { ensureVaultFolder } from "../../note-updates.js";
+import { ensureVaultFolder } from "../../notes/updates.js";
 import { AGENTS } from "../../constants.js";
 import { blockAt } from "../../delegation-payload.js";
 import { getElectronRemote, showSaveDialog, vaultBasePath, writeClipboard } from "../../host/host-bridge.js";

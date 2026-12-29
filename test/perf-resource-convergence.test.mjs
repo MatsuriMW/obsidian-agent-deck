@@ -173,7 +173,7 @@ test("AgentDeckView._renderAgentGrid calls liveSessions once across many cards a
       "src/ui/editor/editor.js": "export const SESSION_MIME='test';",
     },
   });
-  const { lineMap } = await loadPluginBundle("export { lineMap } from './src/note-sessions.js';");
+  const { lineMap } = await loadPluginBundle("export { lineMap } from './src/notes/sessions.js';");
 
   const makeEl = () => {
     const node = {

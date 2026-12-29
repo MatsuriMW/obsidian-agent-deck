@@ -105,7 +105,7 @@ test("Task 1: expandedPathEntries discovers nvm/uv/bun/conda/npm-global without 
 });
 
 test("Task 1: requestAcpPermission queues concurrent modals and auto-approves queued requests once enabled", async () => {
-  const { requestAcpPermission } = await loadPluginBundle("export { requestAcpPermission } from './src/note-sessions.js';");
+  const { requestAcpPermission } = await loadPluginBundle("export { requestAcpPermission } from './src/notes/sessions.js';");
 
   const opened = [];
   class FakeModal {
@@ -729,7 +729,7 @@ rl.on("line", (line) => {
 });
 
 test("连续两项 ACP 审批只在最后一项处理后恢复运行，取消不复活", async () => {
-  const { requestAcpPermission } = await loadPluginBundle("export { requestAcpPermission } from './src/note-sessions.js';");
+  const { requestAcpPermission } = await loadPluginBundle("export { requestAcpPermission } from './src/notes/sessions.js';");
   for (const cancel of [false, true]) {
     const opened = [], responses = [];
     class Dialog {

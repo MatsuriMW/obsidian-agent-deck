@@ -14,7 +14,7 @@ import { isPathContainedIn } from "../context-core/config.js";
 import { canPickNativeFolder, pickNativeFolder, vaultConfigDir, vaultEntry, writeClipboard } from "../host/host-bridge.js";
 import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "../context-core/index.js";
 import { formatPublishPreview, planSharedMemoryPublish, publishSharedMemory } from "../context-core/shared-memory.js";
-import { serializeNote } from "../note-updates.js";
+import { serializeNote } from "../notes/updates.js";
 import { MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./store.js";
 import { recommendedGraphSettings } from "./graph.js";
 import { MEMORY_BOARD_TYPE } from "../ui/memory/memory-board.js";

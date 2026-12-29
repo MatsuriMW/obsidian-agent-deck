@@ -40,7 +40,7 @@ import {
   setupBoardColumnLayout,
 } from "./fractal-board-dom.js";
 import { uninstalledAgentsFor } from "../../agent-binaries.js";
-import { updateNote } from "../../note-updates.js";
+import { updateNote } from "../../notes/updates.js";
 import { mentionTrigger } from "../../task-mentions.js";
 import { findTaskByBlockId } from "../../journal.js";
 import { applyBatchStatusChoice } from "../keyword/task-status.js";

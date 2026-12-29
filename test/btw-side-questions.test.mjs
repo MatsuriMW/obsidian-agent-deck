@@ -20,7 +20,7 @@ import { buildLiveSessions, buildRecentSessions, summarizeDay } from "../src/usa
 import { SessionTitleManager } from "../src/session-titles.js";
 import { isReservedMemoryFile } from "../src/memory/store.js";
 import { applyScanDelta } from "../src/scan-worker-client.js";
-import { buildRecentQuestions, buildSessionBtwList, syncBtwFeedToVault } from "../src/recent-questions.js";
+import { buildRecentQuestions, buildSessionBtwList, syncBtwFeedToVault } from "../src/notes/recent-questions.js";
 import {
   BTW_RE,
   RECORD_LINE_RE,

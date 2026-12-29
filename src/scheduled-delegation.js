@@ -3,7 +3,7 @@ import { blockAt, hasLink } from "./delegation-payload.js";
 import { isVaultFile } from "./host/host-bridge.js";
 import { LIST_RE, blockIdOf, ensureBlockId, kwLine, makeBlockId, stripBlockId, uniqueTaskLine } from "./journal.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { commitNoteIfUnchanged, serializeNote, updateNote } from "./note-updates.js";
+import { commitNoteIfUnchanged, serializeNote, updateNote } from "./notes/updates.js";
 import { frontmatterEnd, ignoredMarkdownLines } from "./core/outline.js";
 import { compactStringDigest } from "./infra/platform.js";
 import { activeJob, destinations } from "./workflow.js";

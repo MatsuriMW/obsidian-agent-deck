@@ -33,9 +33,9 @@ import {
   fillAnswer,
   appendQuestionText,
   lastQuestionLine,
-} from "../src/thread-replies.js";
+} from "../src/notes/thread-replies.js";
 import { JournalSync } from "../src/sync.js";
-import { commitNoteIfUnchanged, ensureVaultFolder, updateNote } from "../src/note-updates.js";
+import { commitNoteIfUnchanged, ensureVaultFolder, updateNote } from "../src/notes/updates.js";
 import { conclusionKind, summarizeAutoTitle } from "../src/journal-text.js";
 import {
   isScratchCwd,
@@ -606,7 +606,7 @@ test("Windows reserved device filenames handle extensions and superscripts, and 
   assert.equal(sanitizeWinPathSegment("CON.jsonl"), "CON_.jsonl");
 
   const { delegateViewRow, delegateTarget } = await loadPluginBundle(
-    "export { delegateViewRow, delegateTarget } from './src/note-delegation.js';",
+    "export { delegateViewRow, delegateTarget } from './src/notes/delegation.js';",
   );
   const crlfNote = "- TODO 第一项\r\n- TODO 第二项\r\n";
   let delegatedItem = null;

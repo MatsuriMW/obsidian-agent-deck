@@ -333,7 +333,7 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
 
   // sourceViewForPath finds a source-mode leaf even if an earlier leaf for the same path is in preview mode
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
-  const { sourceViewForPath } = await loadPluginBundle("export { sourceViewForPath } from './src/note-sessions.js';");
+  const { sourceViewForPath } = await loadPluginBundle("export { sourceViewForPath } from './src/notes/sessions.js';");
   const previewView = { file: { path: "split.md" }, editor: { getValue: () => "stale" }, getMode: () => "preview" };
   const sourceView = { file: { path: "split.md" }, editor: { getValue: () => "live" }, getMode: () => "source" };
   const splitPlugin = {

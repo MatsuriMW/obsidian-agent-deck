@@ -30,7 +30,7 @@ import {
   estimateTokens,
   renderContextBundle,
 } from "../src/harness.js";
-import { parseThread, replyPromptText } from "../src/thread-replies.js";
+import { parseThread, replyPromptText } from "../src/notes/thread-replies.js";
 import { clearVaultIndexCache } from "../src/context-core/index.js";
 import {
   vaultFind,

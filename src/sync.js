@@ -1,4 +1,4 @@
-import { updateNote } from "./note-updates.js";
+import { updateNote } from "./notes/updates.js";
 // Agent Deck — 会话回写日记.
 //
 // 日记里用 🔗 绑着的会话，这一块负责把会话的变化写回任务行：
@@ -16,7 +16,7 @@ import { hasAgentCapability } from "./agent-registry.js";
 import { dayKey, dayKeyToday, dayMinute, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
-import { buildSessionBtwList } from "./recent-questions.js";
+import { buildSessionBtwList } from "./notes/recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
 import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
 import { canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";

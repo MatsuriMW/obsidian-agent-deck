@@ -1,7 +1,7 @@
 // UI lifecycle, workspace views, welcome showcase, custom locales, attention alerts,
 // update prompts, and live editor/vault note read-write helpers.
 import { legacyDataPaths, resolveDataPaths } from "./data-paths.js";
-import { ensureVaultFolder } from "./note-updates.js";
+import { ensureVaultFolder } from "./notes/updates.js";
 import fs from "fs";
 import path from "path";
 import { execFile } from "child_process";

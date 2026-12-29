@@ -23,7 +23,7 @@
     "src/kernel/event-bus.js",
     "src/kernel/resolve-context.js",
     "src/context-core/**/*.js",
-    "src/note-updates.js",
+    "src/notes/updates.js",
     "src/data-directory.js",
     "src/dream/dream.js",
     "src/delegation.js",

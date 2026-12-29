@@ -39,7 +39,7 @@ export function checkDirectiveComments(filesByRel) {
   return errors;
 }
 
-const UI_GRAMMAR_CONSUMER_RE = /^(?:main|note-sessions|external-state|menubar\/[^/]+|ui\/(?:sidebar|review|editor|project-board|fractal-board)\/[^/]+)\.js$/;
+const UI_GRAMMAR_CONSUMER_RE = /^(?:main|notes\/sessions|external-state|menubar\/[^/]+|ui\/(?:sidebar|review|editor|project-board|fractal-board)\/[^/]+)\.js$/;
 const RAW_GRAMMAR_MARKER_RE = /ad-cont:|ad-child(?:-group|-detail)?:|ad-journal-project|agent-deck:(?:layout|section):|<!--\s*\/?agent-deck-project\b/;
 
 // Titles may contain the brand name. Only flag path literals or direct root joins.
@@ -127,12 +127,12 @@ const SESSION_TITLE_CONSUMER_FILES = new Set([
   "projects/task-model.js",
   "projects/attention-model.js",
   "ui/review/review-data.js",
-  "note-sessions.js",
+  "notes/sessions.js",
   "client-bridge.js",
   "conversation.js",
   "external-state.js",
-  "note-delegation.js",
-  "recent-questions.js",
+  "notes/delegation.js",
+  "notes/recent-questions.js",
   "spiral-compat.js",
 ]);
 const DUPLICATE_TITLE_SYMBOLS = new Set([

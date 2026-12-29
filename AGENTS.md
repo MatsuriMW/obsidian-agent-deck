@@ -21,7 +21,7 @@
 ## 始终遵守
 
 - 禁解密客户端数据库，禁引入 TypeScript 编译链（允许仅作 `devDependency` 的零编译链 `tsc --noEmit --checkJs` 静态校验）、重型 UI 框架或强依赖可选插件。正文禁自造引用、Dataview 查询或外部插件专有语法。机器锚点留在插件状态或 HTML 注释中。注入前剥离 `^ad-*` 和各 Agent 语义任务号，保留 `^mem-*` 和 6 位块号。
-- 保护手写正文、代码块、已有链接和用户改过的标题。模型等待放在 `src/note-updates.js` 写锁外。缺失的用量、模型、活跃时长不估算，步骤数不换算百分比，裁剪或降级须明示。
+- 保护手写正文、代码块、已有链接和用户改过的标题。模型等待放在 `src/notes/updates.js` 写锁外。缺失的用量、模型、活跃时长不估算，步骤数不换算百分比，裁剪或降级须明示。
 - `private: true` 和 `excludedDirs` 优先于溯源，导出和共享须脱敏。AI 自动日志子树及插件生成文件不进通用检索或 Dreaming。MCP 提案只追加 `status: proposed`，未经确认不进默认检索、自动注入或共享，不覆盖笔记。
 - 只改根因所属层。客户端差异进适配器，公共语义进共享层。入口、视图、菜单栏消费 `AGENTS` 和规范化结果，禁按客户端特判、二次清洗、复制规则或用延时和裸样式掩盖问题。临时兼容限适配器或桥接层，注明触发及移除条件。
 - 插件只改 `src/` 正本，禁直改构建产物、合成的 `src/menubar.swift` 和库内安装文件。单文件上限及包体预算见领域约束。零循环依赖，L0 不引内部模块，禁止反引 `src/main.js`。增删改名同步架构索引，全 Spec 不留失效路径。持久化、缓存、索引、脚本或跨端协议变更须递增对应版本常量并同步架构规范。
@@ -73,6 +73,6 @@ npm run lint && npm run verify:models && npm run build && npm test && npm run ev
 
 ## 审查重点（Review Focus）
 
-- **笔记写回与隐私**：模型等待必须在 `src/note-updates.js` 写锁外；保护手写正文、代码块与 `^mem-*` / 6 位块号（注入前剥离 `^ad-*`）；`private: true` / `excludedDirs` 优先于溯源；MCP 提案只追加 `status: proposed`，未经确认不进检索或注入。
+- **笔记写回与隐私**：模型等待必须在 `src/notes/updates.js` 写锁外；保护手写正文、代码块与 `^mem-*` / 6 位块号（注入前剥离 `^ad-*`）；`private: true` / `excludedDirs` 优先于溯源；MCP 提案只追加 `status: proposed`，未经确认不进检索或注入。
 - **跨端与契约漂移**：路径/原子写走 `src/infra/platform.js`、宿主 API 走 `src/host/host-bridge.js`、子进程走 `src/security.js`（`windowsHide: true`）、定时器走 `ManagedTimers`；新增 Node 依赖或导出须同步 `scripts/esbuild-mobile-shims.mjs`；持久化、缓存、索引、脚本或跨端协议变更须递增版本常量并同步 `docs/specs/`。
 - **跳过不审**：构建产物（`main.js`、`styles.css`）、合成的 `src/menubar.swift`、`package-lock.json`。

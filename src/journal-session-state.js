@@ -3,7 +3,7 @@
 // 统一承载 AutoLog 与 JournalSync 共享的归档判定、镜像块 ID 保护集合，
 // 以及跨天续聊锚点补齐、跨天引用同步、项目笔记镜像同步与历史未完任务归档收口。
 
-import { serializeNote, updateNote } from "./note-updates.js";
+import { serializeNote, updateNote } from "./notes/updates.js";
 import { taskBindingMap } from "./ai-records.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { AGENTS, journalPath, resolveRecordRules, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";

@@ -112,7 +112,7 @@ const M = await loadPluginBundle(`
   export { parseMirrorRef } from "./src/core/outline.js";
   export { aiRecordGroups } from "./src/ai-records.js";
   export { splitTask } from "./src/journal.js";
-  export { parseThread } from "./src/thread-replies.js";
+  export { parseThread } from "./src/notes/thread-replies.js";
   export { buildDelegationPayload, extractWikilinkRefs } from "./src/harness.js";
   export { pickMemories } from "./src/dream/dream.js";
   export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory/store.js";

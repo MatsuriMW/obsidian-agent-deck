@@ -938,7 +938,7 @@ test("E2E Flow 4: staged-queue controller, note tree ops, journal DONE/reopen & 
   try {
     const mod = await loadPluginBundle(`
       export * from "./src/staged-queue-controller.js";
-      export { mergeTaskLines, nestTaskLines } from "./src/note-delegation.js";
+      export { mergeTaskLines, nestTaskLines } from "./src/notes/delegation.js";
       export { markRecordDone, reopenArchivedRecord, nestTask } from "./src/journal.js";
       export { setTaskLineStatus } from "./src/ui/keyword/task-status.js";
       export { extractTaskBlock, buildTaskViewHtmlDocument } from "./src/ui/record-views/task-export.js";

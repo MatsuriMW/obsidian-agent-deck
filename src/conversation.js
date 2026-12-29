@@ -1,5 +1,5 @@
 import { resolveDataPaths } from "./data-paths.js";
-import { ensureVaultFolder, updateNote, serializeNote } from "./note-updates.js";
+import { ensureVaultFolder, updateNote, serializeNote } from "./notes/updates.js";
 // Read conversation text on demand; usage summaries intentionally truncate prompts.
 import fs from "fs";
 import { AGENTS } from "./constants.js";

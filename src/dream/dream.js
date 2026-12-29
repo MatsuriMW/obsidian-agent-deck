@@ -2,7 +2,7 @@
 import { resolveDataPaths } from "../data-paths.js";
 import { vaultEntry } from "../host/host-bridge.js";
 import { dayKey, journalPath } from "../constants.js";
-import { ensureVaultFolder } from "../note-updates.js";
+import { ensureVaultFolder } from "../notes/updates.js";
 import { buildGeneratedMatchers, isGeneratedVaultFile } from "../context-core/note-hygiene.js";
 import { collectDreamEvidence, evidenceBlocks } from "./evidence.js";
 import { runJournalModel } from "../llm.js";
