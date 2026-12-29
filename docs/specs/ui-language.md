@@ -1,6 +1,6 @@
 # 界面语言 / UI language
 
-> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar-ipc.js`、`src/menubar.js`、`src/menubar/*.swift`、`src/host/host-bridge.js`（`vaultConfigDir`）
+> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar/state.js`、`src/menubar/ipc.js`、`src/menubar/menubar.js`、`src/menubar/*.swift`、`src/host/host-bridge.js`（`vaultConfigDir`）
 
 默认跟随 Obsidian 自己的界面语言自动切换，也可在「设置 → 关于 → 界面语言」里手动指定并持久化到 `data.json`（`settings.uiLanguage`），更新插件不会重置。
 
@@ -52,7 +52,7 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 
 ## macOS 菜单栏
 
-Swift helper 源码分片维护在 `src/menubar/*.swift`（`npm run build` 前由 `scripts/sync-menubar-swift.mjs` 合并生成 `src/menubar.swift`，严禁直接修改合成产物）。插件经 [`src/menubar-state.js`](../../src/menubar-state.js) / [`src/menubar-ipc.js`](../../src/menubar-ipc.js) / [`src/menubar.js`](../../src/menubar.js) 通过 Unix Domain Socket NDJSON（失败回退 `menubar.json`）附带 `labels` 映射（中文原文 → 当前语言文本）。Swift 侧统一走 `L("中文原文")` 查表，查不到回退中文；加新菜单栏文案须同步改 `src/menubar/*.swift` 与 `src/locales/en/menubar.js`。
+Swift helper 源码分片维护在 `src/menubar/*.swift`（`npm run build` 前由 `scripts/sync-menubar-swift.mjs` 合并生成 `src/menubar.swift`，严禁直接修改合成产物）。插件经 [`src/menubar/state.js`](../../src/menubar/state.js) / [`src/menubar/ipc.js`](../../src/menubar/ipc.js) / [`src/menubar/menubar.js`](../../src/menubar/menubar.js) 通过 Unix Domain Socket NDJSON（失败回退 `menubar.json`）附带 `labels` 映射（中文原文 → 当前语言文本）。Swift 侧统一走 `L("中文原文")` 查表，查不到回退中文；加新菜单栏文案须同步改 `src/menubar/*.swift` 与 `src/locales/en/menubar.js`。
 
 ## 测试与 Shift-Left 门禁
 

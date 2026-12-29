@@ -388,10 +388,10 @@ test("hidden ProjectTaskBoardView, scheduled-delegation cache, MemoryGraphView c
 
   // MenuBarBridge._heartbeatTick skips buildMenuBarState when idle & IPC connected,
   // and direct update() skips isAliveAsync when IPC is connected.
-  const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", {
+  const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar/menubar.js';", {
     define: { "process.platform": '"darwin"' },
     extraStubs: {
-      "./menubar.swift": 'export default "";',
+      "../menubar.swift": 'export default "";',
       "./agent-assets.js": "export function agentImageBuffer(){return null}",
     },
   });

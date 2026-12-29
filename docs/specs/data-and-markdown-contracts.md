@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar/ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 
 ## 1. 日记任务行与 AI 记录
@@ -68,7 +68,7 @@
   - `~/.agent-deck/state.sqlite`（v2）按库隔离运行态与本机配置（`RUNTIME_STATE_KEYS`/`LOCAL_CONFIG_KEYS`/`device_id`，临时库跳过）；`data.json` 留共享配置与 `sharedByName`（`onExternalSettingsChange()` 热重载）。`usage-devices/<deviceId>.json` 与旧 `usage.json` 按 CRDT 合并（含残差与本地优先于 SSH）。`autoLog` 冲突回滚 `autoLogSeen`，清理借 `onlyOwnedIds` 护他机 `DONE`。
   - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（v3，含 `projectLayouts`）；切视图不改写原文。
 - **版本门禁**：解析、日汇总、数据库及 FTS 结构变动分别递增 `USAGE_CACHE_VERSION`、`SUMMARY_VERSION`、`LOCAL_STATE_DB_VERSION`、`FTS_SCHEMA_VERSION`。
-- **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/core/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
+- **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar/ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/core/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
 - **项目与等待**：`sessionProjectResolver` 解析登记名，合并 linked/bare-mirror/临时 `git worktree`（线索归并，禁污染登记与派发根），手写双链优先。跨天续聊别名统一经 `formatCrossDayAlias()` 去重。默认去工作树，同名加父路径，子代理继承父链。仅计 `needs-approval`、`queued`、活跃后台及 30m 内 `wait`/`quiet`。
 - **Dashboard 回顾**：仅统计真实已存 token、去重耗时与会话数（缺失不估算，不改日记或调模型），无 `🔗` 条目结合日期与 `autoLogState` 溯源项目。

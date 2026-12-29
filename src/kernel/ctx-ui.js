@@ -9,7 +9,7 @@ import {
   buildMenuBarState as buildMenuBarStateHelper,
   menuBarSessionTitle as menuBarSessionTitleHelper,
   setMenuBarSessionPinned as setMenuBarSessionPinnedHelper,
-} from "../menubar-state.js";
+} from "../menubar/state.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
 export function createUiContext(plugin) {

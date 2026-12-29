@@ -925,7 +925,7 @@ test("AgentDeckPlugin end-to-end wave orchestration triggers Steward on completi
     "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
     "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
     "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
-    "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
+    "./menubar/menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
   const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';", {
     pngLoader: "dataurl",
@@ -1238,7 +1238,7 @@ test("Regression: existing-parent indent, readiness balancing, copilot stages, m
     "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
     "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
     "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
-    "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
+    "./menubar/menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
 
   class MiniNode {
@@ -1562,7 +1562,7 @@ test("Round 2 regression: worker quota recovery, replacement job adoption, queue
     "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
     "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
     "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
-    "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
+    "./menubar/menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
   try {
     const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';", {
@@ -2110,7 +2110,7 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
     "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
     "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
     "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
-    "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
+    "./menubar/menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
   globalThis.__createMiniNode = (tag, opts) => new MiniNode(tag, opts);
   globalThis.__notices = [];

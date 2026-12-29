@@ -696,7 +696,7 @@ test("custom tracking bugfixes: glyph, openSession, canOpenClient, force rescan,
     const bundle = await loadPluginBundle(`
       export { openSession } from "./src/note-sessions.js";
       export { canOpenClient } from "./src/workflow.js";
-      export { buildMenuBarState } from "./src/menubar-state.js";
+      export { buildMenuBarState } from "./src/menubar/state.js";
       export { scanNow } from "./src/host/scan-coordinator.js";
       export { closeCustomTrackingWatchers } from "./src/agent-watchers.js";
       export { AgentUsage } from "./src/readers.js";

@@ -20,7 +20,7 @@ import { AgentDeckSettingsTab } from "./ui/settings/settings.js";
 import { createEditorExtension } from "./ui/editor/editor.js";
 import { keywordMarksExtension, keywordIconsExtension, keywordPostProcessor } from "./ui/keyword/keyword-style.js";
 import { recordIconsExtension, recordIconsPostProcessor } from "./ui/record-views/record-icons.js";
-import { MenuBarBridge } from "./menubar.js";
+import { MenuBarBridge } from "./menubar/menubar.js";
 import { SessionTitleManager } from "./session-titles.js";
 import { integrateRecordFolding } from "./ui/editor/fold-integration.js";
 import { renderAIRecords } from "./ui/record-views/record-display.js";

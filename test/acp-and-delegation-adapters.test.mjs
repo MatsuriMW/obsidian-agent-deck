@@ -494,7 +494,7 @@ test("Task 3: QwenWork (千问办公) JSONL session tracking, honest zero-token 
 
 
 
-const { buildMenuBarState } = await import("../src/menubar-state.js");
+const { buildMenuBarState } = await import("../src/menubar/state.js");
 
 test("Menu bar snapshot matches Sidebar Now classification (project / status / flat) and ribbon omits Memory table", async () => {
   const { default: AgentDeckPlugin } = await loadPluginBundle("export { default } from './src/main.js';");

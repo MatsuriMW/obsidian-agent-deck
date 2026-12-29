@@ -9,17 +9,17 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { execFile, spawn } from "child_process";
-import source from "./menubar.swift";
+import source from "../menubar.swift";
 const getSwiftSource = () => (typeof source === "function" ? source() : source);
-import { agentImageBuffer } from "./agent-assets.js";
-import { AGENT_ORDER } from "./constants.js";
-import { t } from "./i18n.js";
-import { ManagedTimers, safeRun } from "./core/runtime-guard.js";
-import { agentDeckHomeDir, renameWithRetrySync } from "./infra/platform.js";
-import { isDesktopHost } from "./host/host-bridge.js";
-import { applyClientCommand, drainCommandDir, drainCommandDirAsync } from "./client-bridge.js";
-import { MenuBarIpcServer } from "./menubar-ipc.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { agentImageBuffer } from "../agent-assets.js";
+import { AGENT_ORDER } from "../constants.js";
+import { t } from "../i18n.js";
+import { ManagedTimers, safeRun } from "../core/runtime-guard.js";
+import { agentDeckHomeDir, renameWithRetrySync } from "../infra/platform.js";
+import { isDesktopHost } from "../host/host-bridge.js";
+import { applyClientCommand, drainCommandDir, drainCommandDirAsync } from "../client-bridge.js";
+import { MenuBarIpcServer } from "./ipc.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const fsp = fs.promises;
 

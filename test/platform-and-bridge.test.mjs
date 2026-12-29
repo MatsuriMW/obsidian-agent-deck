@@ -222,10 +222,10 @@ test("host-bridge delegates to app.hostBridge overrides and resolves vault confi
 });
 
 test("MenuBarBridge yields when app.isDesktopHost is true or local tracking is disabled on darwin", async () => {
-  const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", {
+  const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar/menubar.js';", {
     define: { "process.platform": '"darwin"' },
     extraStubs: {
-      "./menubar.swift": 'export default "swift";',
+      "../menubar.swift": 'export default "swift";',
       "./agent-assets.js": "export function agentImageBuffer(){ return null; }",
     },
   });
