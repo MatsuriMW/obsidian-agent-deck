@@ -8,7 +8,6 @@
     "src/adapters/generic-jsonl-sessions.js::exports::hasSqliteMagicHeaderAsync",
     "src/adapters/generic-jsonl-sessions.js::exports::resolveDirEntrySync",
     "src/adapters/jsonl-ingestor-core.js::exports::isPromptText",
-    "src/client-bridge.js::exports::buildClientSnapshot",
     "src/constants.js::exports::esc",
     "src/context-core/config.js::exports::stripWinPrefix",
     "src/context-core/mcp-clients.js::exports::readDshCordisHook",
@@ -59,6 +58,11 @@
     "src/memory/store.js::exports::SHARED_MEMORY_DIR_DEFAULT",
     "src/notes/sessions.js::exports::owningSessionTask",
     "src/notes/sessions.js::exports::resolveThreadBlockLine",
+    "src/plugin/client-bridge.js::exports::buildClientSnapshot",
+    "src/plugin/welcome-demo.js::exports::SHOWCASE_BOARD_KEY",
+    "src/plugin/welcome-demo.js::exports::SHOWCASE_MIRROR_SOURCE_KEY",
+    "src/plugin/welcome-demo.js::exports::SHOWCASE_RECORD_KEYS",
+    "src/plugin/welcome-demo.js::exports::STARTER_RECORD_KEY",
     "src/projects/rules.js::exports::resolveProjectRuleFiles",
     "src/remote-ssh/sync.js::exports::REMOTE_AGENT_SPECS",
     "src/remote-ssh/sync.js::exports::REMOTE_TRACKING_AGENTS",
@@ -121,10 +125,6 @@
     "src/ui/sidebar/view.js::exports::RECENT_DAY_OPTIONS",
     "src/ui/sidebar/view.js::exports::filterRecentRows",
     "src/ui/sidebar/view.js::exports::matchesHostFilter",
-    "src/ui/sidebar/view.js::exports::planRecentDisplay",
-    "src/welcome-demo.js::exports::SHOWCASE_BOARD_KEY",
-    "src/welcome-demo.js::exports::SHOWCASE_MIRROR_SOURCE_KEY",
-    "src/welcome-demo.js::exports::SHOWCASE_RECORD_KEYS",
-    "src/welcome-demo.js::exports::STARTER_RECORD_KEY"
+    "src/ui/sidebar/view.js::exports::planRecentDisplay"
   ]
 }

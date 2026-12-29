@@ -1,6 +1,6 @@
 // UI & diagnostics bounded context: views, menubar helpers, settings, locales, updates, and host notices.
 
-import * as pluginDiag from "../plugin-diagnostics.js";
+import * as pluginDiag from "../plugin/diagnostics.js";
 import {
   createBoardProject as createBoardProjectHelper,
   openProjectTaskBoard as openProjectTaskBoardHelper,

@@ -10,7 +10,7 @@ import * as obsidianNs from "obsidian";
 import { AGENTS, normalizeLoadedSettings } from "./constants.js";
 import { agentDeckHomeDir } from "./infra/platform.js";
 import { hostManagesPluginUpdates, isDesktopHost, vaultBasePath, vaultConfigDir } from "./host/host-bridge.js";
-import { PLUGIN_API_VERSION, createClientBridge } from "./client-bridge.js";
+import { PLUGIN_API_VERSION, createClientBridge } from "./plugin/client-bridge.js";
 import { AgentUsage, UsageStore, SUMMARY_VERSION } from "./tracking/readers.js";
 import { contextCore } from "./context-core/index.js";
 import { Delegator } from "./delegation/delegation.js";
@@ -50,8 +50,8 @@ import { migrateLegacyRemoteHostIds } from "./remote-ssh/config.js";
 import { hygieneProjectRegistry } from "./projects/folders.js";
 import { ScanWorkerClient } from "./tracking/scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
-import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin-commands.js";
-import { applyExternalSettingsChange } from "./plugin-persistence.js";
+import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin/commands.js";
+import { applyExternalSettingsChange } from "./plugin/persistence.js";
 
 setHostLanguageDetector(() => obsidianNs.getLanguage?.() || obsidianNs.moment?.locale?.() || "");
 

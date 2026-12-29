@@ -161,14 +161,14 @@ test("Theorem A2: UI_SUBLAYER_ALLOW strict DAG + topological rank proof & 250-tr
     "infra/platform.js", "core/outline.js", "core/memory-query-core.js", "memory/graph.js", "memory/store.js", "infra/sqlite.js",
   ]);
   const pool = [
-    "infra/platform.js", "data-paths.js", "memory/graph.js", "core/outline.js", "constants.js", "main.js", "tracking/readers.js", "ui-lifecycle.js",
+    "infra/platform.js", "data-paths.js", "memory/graph.js", "core/outline.js", "constants.js", "main.js", "tracking/readers.js", "plugin/ui-lifecycle.js",
     "context-core/index.js", "context-core/vault-ops.js", "context-core/memory-ops.js",
     "drivers/index.js", "drivers/claude.js", "drivers/jsonl-helpers.js",
     "adapters/cursor-sessions.js",
     "ui/icons.js", "ui/modals/dialog.js", "ui/editor/editor.js",
     "ui/sidebar/view.js", "ui/review/review-view.js", "ui/settings/settings.js",
   ];
-  const isUiPres = (rel) => /^(?:ui\/(?!settings\/).+\.js|(?:main|menubar(?:-[^/]+)?|workbench-note|ui-lifecycle)\.js)$/.test(rel);
+  const isUiPres = (rel) => /^(?:ui\/(?!settings\/).+\.js|(?:main|menubar\/[^/]+|projects\/workbench-note|plugin\/ui-lifecycle)\.js)$/.test(rel);
 
   const rng = mulberry32(0xa2000002);
   for (let trial = 0; trial < 250; trial += 1) {

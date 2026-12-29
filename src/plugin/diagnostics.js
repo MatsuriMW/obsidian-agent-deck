@@ -1,24 +1,24 @@
 // Custom agent registry synchronization, CLI binary health checks, permission guard adapter,
 // redacted diagnostics export, and offline historical security audit runner.
-import { resolveDataPaths } from "./data-paths.js";
+import { resolveDataPaths } from "../data-paths.js";
 import fs from "fs";
 import path from "path";
-import { AGENTS, STORE_VERSION, MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "./constants.js";
-import { agentDeckHomeDir } from "./infra/platform.js";
-import { openLocalPath, vaultConfigDir, writeClipboard } from "./host/host-bridge.js";
-import { SUMMARY_VERSION } from "./tracking/usage-store.js";
-import { USAGE_CACHE_VERSION } from "./tracking/usage-cache.js";
-import { evaluatePermissionPolicy, spawnCli, killChildProcess } from "./security.js";
+import { AGENTS, STORE_VERSION, MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "../constants.js";
+import { agentDeckHomeDir } from "../infra/platform.js";
+import { openLocalPath, vaultConfigDir, writeClipboard } from "../host/host-bridge.js";
+import { SUMMARY_VERSION } from "../tracking/usage-store.js";
+import { USAGE_CACHE_VERSION } from "../tracking/usage-cache.js";
+import { evaluatePermissionPolicy, spawnCli, killChildProcess } from "../security.js";
 import { runSecurityAudit, renderSecurityAuditReport, parseAuditConfig } from "./security-audit.js";
 import { readRecentTraces, checkExternalAssets, buildDiagnosticReport } from "./trace.js";
-import { cleanEnv, findAgentBinary, resolveExecutableWithFallback } from "./delegation/agent-binaries.js";
-import { openTerminal } from "./delegation/terminals.js";
-import { detectJournalProviders } from "./llm.js";
-import { t } from "./i18n.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { syncCustomAcpRegistry, parseCustomAcpEnv } from "./delegation/custom-acp.js";
-import { syncCustomTrackingRegistry, defaultCustomTrackingDir } from "./tracking/custom-tracking.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { cleanEnv, findAgentBinary, resolveExecutableWithFallback } from "../delegation/agent-binaries.js";
+import { openTerminal } from "../delegation/terminals.js";
+import { detectJournalProviders } from "../llm.js";
+import { t } from "../i18n.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { syncCustomAcpRegistry, parseCustomAcpEnv } from "../delegation/custom-acp.js";
+import { syncCustomTrackingRegistry, defaultCustomTrackingDir } from "../tracking/custom-tracking.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export * from "./ui-lifecycle.js";
 

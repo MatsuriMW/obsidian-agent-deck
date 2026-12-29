@@ -6,7 +6,7 @@ import {
 } from "../../constants.js";
 import { agentIcon } from "../icons.js";
 import { t } from "../../i18n.js";
-import { syncModelGroups } from "../../model-groups.js";
+import { syncModelGroups } from "../../plugin/model-groups.js";
 import { settingsAgentOrder } from "./agents.js";
 import { delegateAgents, cliHandoffAgents, modelCatalogAgents, canDelegateDrop, hasAgentCapability } from "../../agent-registry.js";
 import { canRunInBackground } from "../../delegation/agent-binaries.js";

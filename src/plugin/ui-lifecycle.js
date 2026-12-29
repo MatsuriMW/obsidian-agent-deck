@@ -1,31 +1,31 @@
 // UI lifecycle, workspace views, welcome showcase, custom locales, attention alerts,
 // update prompts, and live editor/vault note read-write helpers.
-import { legacyDataPaths, resolveDataPaths } from "./data-paths.js";
-import { ensureVaultFolder } from "./notes/updates.js";
+import { legacyDataPaths, resolveDataPaths } from "../data-paths.js";
+import { ensureVaultFolder } from "../notes/updates.js";
 import fs from "fs";
 import path from "path";
 import { execFile } from "child_process";
 import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
-import { AGENTS, VIEW_TYPE } from "./constants.js";
-import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw, vaultConfigDir, vaultEntry } from "./host/host-bridge.js";
-import { DASHBOARD_TYPE } from "./ui/review/review-view.js";
-import { askApiConsentInApp } from "./ui/modals/dialog.js";
-import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
-import * as J from "./journal/index.js";
-import { MEMORY_BOARD_TYPE } from "./ui/memory/memory-board.js";
-import { PROJECT_TASK_BOARD_TYPE } from "./ui/project-board/project-task-board.js";
-import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate, preloadActiveLocale } from "./i18n.js";
-import { syncResolvedUiLanguage } from "./plugin-persistence.js";
-import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./core/update-check.js";
-import { REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
+import { AGENTS, VIEW_TYPE } from "../constants.js";
+import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw, vaultConfigDir, vaultEntry } from "../host/host-bridge.js";
+import { DASHBOARD_TYPE } from "../ui/review/review-view.js";
+import { askApiConsentInApp } from "../ui/modals/dialog.js";
+import { dispatchRefresh } from "../ui/editor/editor-refresh.js";
+import * as J from "../journal/index.js";
+import { MEMORY_BOARD_TYPE } from "../ui/memory/memory-board.js";
+import { PROJECT_TASK_BOARD_TYPE } from "../ui/project-board/project-task-board.js";
+import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate, preloadActiveLocale } from "../i18n.js";
+import { syncResolvedUiLanguage } from "./persistence.js";
+import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "../core/update-check.js";
+import { REPLY_INBOX_TYPE } from "../ui/reply-inbox/reply-inbox-view.js";
 import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, starterPath, applyShowcaseDefaults, applyStarterDefaults, buildShowcaseMarkdown, buildStarterGuideMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
-import { activeJob } from "./delegation/workflow.js";
-import { createFreshOnboardingState } from "./core/onboarding-model.js";
-import { isActiveNowSession } from "./projects/workbench.js";
-import { KERNEL_EVENTS } from "./kernel/event-bus.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { countFocusActive, isAmbientSession, resolveWipLimit, shouldNudgeSlotPull } from "./delegation/staged-queue.js";
+import { activeJob } from "../delegation/workflow.js";
+import { createFreshOnboardingState } from "../core/onboarding-model.js";
+import { isActiveNowSession } from "../projects/workbench.js";
+import { KERNEL_EVENTS } from "../kernel/event-bus.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { countFocusActive, isAmbientSession, resolveWipLimit, shouldNudgeSlotPull } from "../delegation/staged-queue.js";
 
 export function setupRibbon(plugin) {
   if (resolveKernelContext(plugin).ui.ribbonEl) { resolveKernelContext(plugin).ui.ribbonEl.remove(); resolveKernelContext(plugin).ui.ribbonEl = null; }

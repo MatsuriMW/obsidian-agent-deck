@@ -25,7 +25,7 @@ import {
   resetJournalFailoverState,
 } from "../src/llm.js";
 import { DEFAULTS } from "../src/constants.js";
-import { RunTrace } from "../src/trace.js";
+import { RunTrace } from "../src/plugin/trace.js";
 import { writeMockNodeBin, rmDirSafe } from "./helpers/mock-cli.mjs";
 
 function isAlive(pid) {

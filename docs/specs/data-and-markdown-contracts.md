@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/tracking/readers.js`、`src/tracking/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/journal/spiral-compat.js`、`src/journal/conclusion.js`、`src/notes/updates.js`、`src/journal/autolog.js`、`src/journal/sync.js`、`src/menubar/ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/tracking/`、`src/plugin/persistence.js`、`src/drivers/`、`src/journal/`、`src/notes/updates.js`、`src/menubar/ipc.js`、`src/memory/`、`src/dream/`
 
 
 ## 1. 日记任务行与 AI 记录

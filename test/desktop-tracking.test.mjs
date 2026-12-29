@@ -75,7 +75,7 @@ test('disabled and scoped scans do not read desktop databases',async()=>{
  const f=fixture('qoder');try {f.usage.settings.primaryAgents=[];f.usage.settings.agents.qoder=false;await f.usage.scan();assert.equal(f.usage.files.size,0);f.usage.settings.agents.qoder=true;await f.usage.scan({agent:'claude'});assert.equal(f.usage.files.size,0);}finally{fs.rmSync(f.dir,{recursive:true,force:true})}
 });
 test('organize journal has the default Ctrl+Alt+L shortcut',async()=>{
- const { registerPluginCommands } = await loadPluginBundle("export { registerPluginCommands } from './src/plugin-commands.js';");
+ const { registerPluginCommands } = await loadPluginBundle("export { registerPluginCommands } from './src/plugin/commands.js';");
  const commands = [];
  registerPluginCommands({ addCommand(cmd) { commands.push(cmd); }, app: { workspace: {} }, settings: {} });
  assert.equal(commands[0]?.id, 'quick-capture-thought');

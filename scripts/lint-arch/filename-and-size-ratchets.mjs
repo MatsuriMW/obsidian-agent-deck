@@ -2,13 +2,12 @@ import path from "node:path";
 
 import { normalizeArchRel, parseModuleAst } from "./ast-primitives.mjs";
 
-export const LEGACY_ROOT_JS_FILES = new Set([
-  "agent-assets.js", "agent-registry.js", "client-bridge.js", "constants.js",
-  "data-directory.js", "data-paths.js", "i18n.js", "llm.js",
-  "model-groups.js", "plugin-commands.js", "plugin-diagnostics.js", "plugin-persistence.js",
-  "security-audit.js", "security.js", "trace.js", "ui-lifecycle.js",
-  "welcome-demo.js",
+export const ALLOWED_ROOT_FOUNDATION_FILES = new Set([
+  "main.js", "agent-registry.js", "constants.js", "data-paths.js",
+  "i18n.js", "llm.js", "security.js",
 ]);
+
+export const LEGACY_ROOT_JS_FILES = new Set();
 
 export const SEMANTIC_DIR_HINTS = Object.freeze({
   "core/": "pure domain logic (L0)",
@@ -16,6 +15,16 @@ export const SEMANTIC_DIR_HINTS = Object.freeze({
   "host/": "host runtime, lifecycle, and coordinator adapters",
   "ui/": "views, modals, and UI components",
   "drivers/": "client adapters behind drivers/index.js",
+  "delegation/": "delegation, ACP, terminals, and task flow",
+  "dream/": "Dreaming memory consolidation and maintenance",
+  "journal/": "journal grammar, autolog, sync, and conclusions",
+  "memory/": "memory store, graph, and workspace commands",
+  "menubar/": "macOS menu bar bridge, state, IPC, and Swift sources",
+  "notes/": "note delegation, sessions, updates, and reply inbox",
+  "plugin/": "plugin commands, diagnostics, persistence, and bridge",
+  "projects/": "project boards, folders, rules, and workbench models",
+  "remote-ssh/": "remote SSH sync, config, and mirror manifest",
+  "tracking/": "usage scanning, caches, workers, and session metadata",
 });
 
 function formatSemanticDirHint() {
@@ -47,10 +56,10 @@ export const LEGACY_HIGH_EXPORT_FILES = new Set([
   "memory/store.js",
   "notes/delegation.js",
   "notes/sessions.js",
+  "plugin/ui-lifecycle.js",
   "projects/attention-model.js",
   "projects/folders.js",
   "projects/task-model.js",
-  "ui-lifecycle.js",
   "ui/project-board/project-board-chrome.js",
 ]);
 
@@ -192,7 +201,7 @@ export function checkRootFlatnessRatchet(jsRels, legacySet = LEGACY_ROOT_JS_FILE
   const hint = formatSemanticDirHint();
   for (const rel of jsRels) {
     const norm = String(rel || "").replace(/\\/g, "/");
-    if (!norm.includes("/") && norm.endsWith(".js") && norm !== "main.js") {
+    if (!norm.includes("/") && norm.endsWith(".js") && !ALLOWED_ROOT_FOUNDATION_FILES.has(norm)) {
       rootFiles.add(norm);
       if (!legacySet.has(norm)) {
         errors.push(`Root flatness ratchet: new file src/${norm} must be placed in a semantic subdirectory: ${hint}`);
@@ -212,7 +221,7 @@ export const FILE_SIZE_CAPS = {
   overrides: {
     "main.js": 650,
     "host/host-bridge.js": 320,
-    "client-bridge.js": 360,
+    "plugin/client-bridge.js": 360,
   },
 };
 

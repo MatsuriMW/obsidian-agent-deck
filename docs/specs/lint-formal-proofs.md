@@ -44,7 +44,7 @@ Executable offline checker: [`scripts/verify-models.mjs`](../../scripts/verify-m
 | Model | Target Module | Safety Invariants | Negative Mutation Witness |
 | --- | --- | --- | --- |
 | **`NoteUpdateProtocol`** | `src/notes/updates.js` | `NoWriteDuringIme`, `NoStaleOverwrite`, `NoWriteToDeletedNote`, `NoNestedLockDeadlock` | `-CAS` caught (`NoStaleOverwrite`) |
-| **`DataDirectoryMigration`** | `src/data-directory.js` | `NoFileLost`, `CheckpointPreservedOnPartialState`, `DreamSuppressedDuringMigration` | `-checkpoint` caught (`CheckpointPreservedOnPartialState`) |
+| **`DataDirectoryMigration`** | `src/plugin/data-directory.js` | `NoFileLost`, `CheckpointPreservedOnPartialState`, `DreamSuppressedDuringMigration` | `-checkpoint` caught (`CheckpointPreservedOnPartialState`) |
 | **`TaskCheckpointProtocol`** | `src/context-core/task-handoff.js` | `NoSilentOverwrite`, `NoCrossTaskContamination`, `IdempotentReplayPreservesRevision` | `-CAS` / `-exactTaskId` / `-idempotency` caught |
 
 Additional `fast-check` properties in [`test/fast-check-properties.test.mjs`](../../test/fast-check-properties.test.mjs) cover `mergeUsageDayRecords` CRDT laws (commutativity, associativity with mixed listless residuals, idempotence, local-beats-SSH dedupe) and `formatCrossDayAlias` idempotence/stripping invariants.

@@ -469,7 +469,7 @@ const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
 const { AGENT_ORDER } = await import('../src/constants.js');
 const { settingsAgentOrder, moveSettingsAgent, recommendPrimaryAgents } = await import('../src/ui/settings/agents.js');
-const { syncModelGroups } = await import('../src/model-groups.js');
+const { syncModelGroups } = await import('../src/plugin/model-groups.js');
 
 test('two settings orders are independent, validated and survive reload', () => {
   const settings = { ui: { agentOrders: { delegation: ['codex', 'unknown', 'codex'], tracking: ['qoder'] } } };
@@ -580,7 +580,7 @@ const { normalizeVersion,
   checkLatestRelease,
   UPDATE_CHECK_INTERVAL_MS,
   UPDATE_CHECK_POLL_MS } = await import('../src/core/update-check.js');
-const { majorMinorOf, shouldOpenShowcaseForVersion } = await import('../src/welcome-demo.js');
+const { majorMinorOf, shouldOpenShowcaseForVersion } = await import('../src/plugin/welcome-demo.js');
 
 test("version normalization and comparison", () => {
   assert.equal(normalizeVersion("v1.13.14"), "1.13.14");
@@ -684,7 +684,7 @@ test("checkForUpdates throttles failed auto-checks and awaits in-flight checks f
       "export async function requestUrl(req) { return globalThis.__adTestRequestUrl(req); }",
     );
   const { checkForUpdates, promptUpdate, registerPluginCommands } = await loadPluginBundle(
-    "export { checkForUpdates, promptUpdate } from './src/plugin-diagnostics.js';\nexport { registerPluginCommands } from './src/plugin-commands.js';",
+    "export { checkForUpdates, promptUpdate } from './src/plugin/diagnostics.js';\nexport { registerPluginCommands } from './src/plugin/commands.js';",
     { obsidianStub: customObsidian },
   );
 

@@ -1,13 +1,13 @@
 import { MarkdownView } from "obsidian";
-import { hostManagesPluginUpdates, isDesktopHost } from "./host/host-bridge.js";
-import { blockAt } from "./delegation/payload.js";
-import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "./ui/record-views/record-menu.js";
-import * as J from "./journal/index.js";
-import { t } from "./i18n.js";
-import { selectedTaskLines, openBatchStatusMenu, populateBatchStatusMenu } from "./ui/keyword/task-status.js";
-import { jumpBackToBoard } from "./ui/project-board/project-board-chrome.js";
-import { activeJob } from "./delegation/workflow.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { hostManagesPluginUpdates, isDesktopHost } from "../host/host-bridge.js";
+import { blockAt } from "../delegation/payload.js";
+import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "../ui/record-views/record-menu.js";
+import * as J from "../journal/index.js";
+import { t } from "../i18n.js";
+import { selectedTaskLines, openBatchStatusMenu, populateBatchStatusMenu } from "../ui/keyword/task-status.js";
+import { jumpBackToBoard } from "../ui/project-board/project-board-chrome.js";
+import { activeJob } from "../delegation/workflow.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export function registerPluginMenus(plugin) {
   if (typeof resolveKernelContext(plugin).host.app.workspace?.on !== "function") return;

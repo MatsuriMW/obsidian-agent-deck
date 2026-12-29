@@ -3,9 +3,9 @@
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
-import { redactSecrets } from "./security.js";
-import { agentDeckHomeDir, isTestRuntime } from "./infra/platform.js";
-import { resolvePluginScriptsDir } from "./context-core/config.js";
+import { redactSecrets } from "../security.js";
+import { agentDeckHomeDir, isTestRuntime } from "../infra/platform.js";
+import { resolvePluginScriptsDir } from "../context-core/config.js";
 
 const TRACE_SCHEMA_VERSION = 1;
 const DEFAULT_TRACE_DIR = () => path.join(agentDeckHomeDir(), "traces");

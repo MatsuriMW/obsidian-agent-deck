@@ -24,7 +24,7 @@ test("settings stratification isolates local paths/runtime keys, writes pre-spli
     initLocalStateDb,
     savePluginSettings,
     applyExternalSettingsChange,
-  } = await loadPluginBundle("export { initLocalStateDb, savePluginSettings, applyExternalSettingsChange } from './src/plugin-persistence.js';");
+  } = await loadPluginBundle("export { initLocalStateDb, savePluginSettings, applyExternalSettingsChange } from './src/plugin/persistence.js';");
 
   await withTempDir(async (dir) => {
     const vaultPath = path.join(dir, "vault");
@@ -465,7 +465,7 @@ test("AutoLog.processDay rolls back autoLogSeen when optimistic note write fails
 });
 
 test("hasLegacyLocalPaths detects legacy sidebarProjects folders and path: keys without projectFolders", async () => {
-  const { initLocalStateDb } = await loadPluginBundle("export { initLocalStateDb } from './src/plugin-persistence.js';");
+  const { initLocalStateDb } = await loadPluginBundle("export { initLocalStateDb } from './src/plugin/persistence.js';");
   for (const [label, sp] of [
     ["folders", { version: 3, folders: ["/Users/mac/old-dir"] }],
     ["details path:", { version: 3, details: { "path:/Users/mac/old-dir": { priority: "A" } } }],
@@ -501,7 +501,7 @@ test("mergeUsageDayRecords preserves mixed listless + list-bearing semilattice a
   assert.equal(left.fresh, 240);
   assert.equal(left.cached, 60);
 
-  const { initLocalStateDb } = await loadPluginBundle("export { initLocalStateDb } from './src/plugin-persistence.js';");
+  const { initLocalStateDb } = await loadPluginBundle("export { initLocalStateDb } from './src/plugin/persistence.js';");
   await withTempDir(async (dir) => {
     const db = initLocalStateDb({ vaultPath: dir, settings: normalizeLoadedSettings({}).settings, jobs: {} }, {});
     try {

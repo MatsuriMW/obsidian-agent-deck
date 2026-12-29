@@ -13,7 +13,7 @@ export const DRIVER_PUBLIC_ENTRYPOINTS = new Set([
   "drivers/jsonl-helpers.js",
 ]);
 
-const UI_PRESENTATION_FILE_RE = /^(?:ui\/(?!settings\/).+\.js|(?:main|menubar\/[^/]+|projects\/workbench-note|ui-lifecycle)\.js)$/;
+const UI_PRESENTATION_FILE_RE = /^(?:ui\/(?!settings\/).+\.js|(?:main|menubar\/[^/]+|projects\/workbench-note|plugin\/ui-lifecycle)\.js)$/;
 
 export const UI_SUBLAYER_ALLOW = {
   "ui-shared": new Set(["ui-shared"]),

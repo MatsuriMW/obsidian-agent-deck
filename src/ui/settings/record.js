@@ -1,7 +1,7 @@
 // Agent Deck — settings tab: Recording, Journal, Summary Models & UI Maintenance.
 
 import { resolveDataPaths } from "../../data-paths.js";
-import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../../data-directory.js";
+import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../../plugin/data-directory.js";
 import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, DEFAULTS, resolveRecordRules, journalPath, detectJournalFormat,

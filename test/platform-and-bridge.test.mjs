@@ -76,7 +76,7 @@ import {
   drainCommandDir,
   buildClientSessions,
   createClientBridge,
-} from "../src/client-bridge.js";
+} from "../src/plugin/client-bridge.js";
 import { qoderDesktopDbPaths, inferWorkspaceRoot } from "../src/tracking/readers.js";
 import { stepText } from "../src/tracking/agent-ingestors.js";
 import { buildProjectGroups } from "../src/projects/session-groups.js";
@@ -226,7 +226,7 @@ test("MenuBarBridge yields when app.isDesktopHost is true or local tracking is d
     define: { "process.platform": '"darwin"' },
     extraStubs: {
       "../menubar.swift": 'export default "swift";',
-      "./agent-assets.js": "export function agentImageBuffer(){ return null; }",
+      "../plugin/agent-assets.js": "export function agentImageBuffer(){ return null; }",
     },
   });
   const desktopHostBridge = new MenuBarBridge({

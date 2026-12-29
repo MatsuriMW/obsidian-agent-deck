@@ -57,7 +57,7 @@ test("ESLint AST guards catch direct violations, optional-chaining bypasses, and
   assert.ok(adjHtml.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("insertAdjacentHTML")));
 
   // 5. Hardcoded .obsidian path (string literal + template literal bypass) blocked outside allowlist
-  const dotObsidian = await lintText(eslint, 'export const p = ".obsidian/plugins/agent-deck/data.json";\n', "src/plugin-commands.js");
+  const dotObsidian = await lintText(eslint, 'export const p = ".obsidian/plugins/agent-deck/data.json";\n', "src/plugin/commands.js");
   assert.ok(dotObsidian.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes(".obsidian")));
 
   const dotObsidianTpl = await lintText(eslint, 'export const p = (v) => `${v}/.obsidian/plugins/agent-deck`;\n', "src/context-core/vault-ops.js");
@@ -396,9 +396,10 @@ test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversize
       path.join(tmpDir, "README.md"),
       '<img src="assets/hero.png" />\n<img src="assets/demo.gif" />\n',
     );
+    fs.mkdirSync(path.join(tmpDir, "src", "plugin"), { recursive: true });
     fs.writeFileSync(
-      path.join(tmpDir, "src", "agent-assets.js"),
-      'import claude from "../assets/agents/claude.png"; export default { claude };\n',
+      path.join(tmpDir, "src", "plugin", "agent-assets.js"),
+      'import claude from "../../assets/agents/claude.png"; export default { claude };\n',
     );
     assert.deepEqual(arch.checkAssetHygiene(tmpDir), []);
 
@@ -541,7 +542,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
     "ui/sidebar/view-cards.js": 'import { resolveSessionDisplayTitle } from "../../core/session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
     "menubar/state.js": 'import { resolveSessionDisplayTitle } from "../core/session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
     "notes/recent-questions.js": 'import { resolveSessionDisplayTitle } from "../core/session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
-    "client-bridge.js": "export const build = (x) => x.title;",
+    "plugin/client-bridge.js": "export const build = (x) => x.title;",
     "host/session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
     "tracking/session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
     "core/session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
@@ -553,7 +554,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
   assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/menubar/state.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/notes/recent-questions.js") && e.includes("menuBarAutoTitles")));
-  assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
+  assert.ok(errs.some((e) => e.includes("src/plugin/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/journal/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
@@ -917,7 +918,7 @@ const { CLIENT_BRIDGE_SCHEMA_VERSION,
   CLIENT_BRIDGE_COMMANDS,
   PLUGIN_API_METHODS,
   PLUGIN_API_META_KEYS,
-  createClientBridge } = await import('../src/client-bridge.js');
+  createClientBridge } = await import('../src/plugin/client-bridge.js');
 const { contextCore } = await import('../src/context-core/index.js');
 const { extractPluginApiObjectKeys } = await import('../scripts/lint-arch.mjs');
 
@@ -1031,8 +1032,10 @@ test("checkDirectiveComments enforces reasoned suppress directives and bans @ts-
 
 test("checkRootFlatnessRatchet blocks new root files and flags stale legacy entries", async () => {
   const arch = await import("../scripts/lint-arch.mjs");
+  assert.equal(arch.LEGACY_ROOT_JS_FILES.size, 0, "LEGACY_ROOT_JS_FILES must stay empty after Batch 8");
+  assert.ok(arch.ALLOWED_ROOT_FOUNDATION_FILES.has("main.js"));
   assert.deepEqual(
-    arch.checkRootFlatnessRatchet(["main.js", "legacy.js", "core/new.js"], new Set(["legacy.js"])),
+    arch.checkRootFlatnessRatchet(["main.js", "constants.js", "legacy.js", "core/new.js"], new Set(["legacy.js"])),
     [],
   );
   const errs = arch.checkRootFlatnessRatchet(

@@ -128,7 +128,7 @@ const SESSION_TITLE_CONSUMER_FILES = new Set([
   "projects/attention-model.js",
   "ui/review/review-data.js",
   "notes/sessions.js",
-  "client-bridge.js",
+  "plugin/client-bridge.js",
   "delegation/conversation.js",
   "tracking/external-state.js",
   "notes/delegation.js",

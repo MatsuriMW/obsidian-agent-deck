@@ -107,7 +107,7 @@ const M = await loadPluginBundle(`
   export { default as AgentDeckPlugin } from "./src/main.js";
   export { Delegator, findDraftLink } from "./src/delegation/delegation.js";
   export { registerRunnerClass } from "./src/delegation/runners.js";
-  export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults, buildStarterGuideMarkdown, starterPath, STARTER_RECORD_KEY, applyStarterDefaults } from "./src/welcome-demo.js";
+  export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults, buildStarterGuideMarkdown, starterPath, STARTER_RECORD_KEY, applyStarterDefaults } from "./src/plugin/welcome-demo.js";
   export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/projects/workbench.js";
   export { parseMirrorRef } from "./src/core/outline.js";
   export { aiRecordGroups } from "./src/journal/ai-records.js";
