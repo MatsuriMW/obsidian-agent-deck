@@ -1,7 +1,7 @@
 // Shared project-folder attribution, validation, and picker UI for delegation and workbench modals.
 
 import { ancestorLines } from "../core/outline.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectCandidatesFromTask, projectFolderEntries, projectKey, rememberProjectFolder, resolveProjectForTask, sameFolder, suggestProjectForTask } from "../project-folders.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectCandidatesFromTask, projectFolderEntries, projectKey, rememberProjectFolder, resolveProjectForTask, sameFolder, suggestProjectForTask } from "../projects/folders.js";
 import { isGitWorktreeDir } from "../context-core/task-handoff.js";
 import { t } from "../i18n.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";

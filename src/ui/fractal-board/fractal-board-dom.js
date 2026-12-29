@@ -7,10 +7,10 @@ import {
   boardCardPinKey,
   delegableAgents,
   isTerminalWorkerState,
-} from "../../project-workbench.js";
+} from "../../projects/workbench.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { extractDayFromNotePath } from "../../project-task-model.js";
-import { projectFolderForName, resolveProjectForTask } from "../../project-folders.js";
+import { extractDayFromNotePath } from "../../projects/task-model.js";
+import { projectFolderForName, resolveProjectForTask } from "../../projects/folders.js";
 
 export const BOARD_CARD_MIME = "application/x-agent-deck-board-card";
 

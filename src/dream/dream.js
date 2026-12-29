@@ -19,7 +19,7 @@ import { addDreamEntryLinks, appendDreamLog, clearDreamConflictEdges, inferDream
 import { archiveDeprecatedDreamEntries, importDreamEntries, migrateDreamToStore, restoreArchivedDreamEntry } from "./archive.js";
 import { rewriteDreamSources, runAudit, runBackfillOkfMetadata, runEnsureReverseLinks, runEnsureSourceAnchors, runHealthReport, runPolishShortTitles, runVerifySources } from "./maintenance.js";
 import { registerContextResolver } from "../harness.js";
-import { resolveDispatchFolder, sameFolder } from "../project-folders.js";
+import { resolveDispatchFolder, sameFolder } from "../projects/folders.js";
 import { t } from "../i18n.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 

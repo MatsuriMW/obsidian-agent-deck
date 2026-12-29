@@ -47,7 +47,7 @@ import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-v
 import { renderTaskBoards } from "./ui/fractal-board/fractal-board.js";
 import { compactSettledUsage, loadUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey, usageCachePath } from "./usage-cache.js";
 import { migrateLegacyRemoteHostIds } from "./remote-ssh/config.js";
-import { hygieneProjectRegistry } from "./project-folders.js";
+import { hygieneProjectRegistry } from "./projects/folders.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
 import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin-commands.js";

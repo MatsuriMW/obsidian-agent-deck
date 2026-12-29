@@ -12,7 +12,7 @@ const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mou
   export { setLanguage } from "./src/i18n.js";
 `, {
   extraStubs: {
-    "src/project-task-index.js": `
+    "src/projects/task-index.js": `
       export class ProjectTaskIndex {
         constructor(plugin) { this.driver = plugin.indexDriver; this.driver.instances.push(this); }
         projects() { return this.driver.projects; }

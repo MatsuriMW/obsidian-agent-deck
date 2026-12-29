@@ -2,9 +2,9 @@
 import { AGENTS, AGENT_ORDER } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { agentIcon, setLucide } from "../icons.js";
-import { collectAgentSummaries, groupRulerBars } from "../../project-attention-model.js";
+import { collectAgentSummaries, groupRulerBars } from "../../projects/attention-model.js";
 import { createBoardCard, updateBoardCard } from "./project-board-cards.js";
-import { formatEstimateMinutes } from "../../project-task-model.js";
+import { formatEstimateMinutes } from "../../projects/task-model.js";
 
 /**
  * Render the Agent filter chip bar for project & cross-project workbench views.

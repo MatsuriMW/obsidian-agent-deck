@@ -5,7 +5,7 @@ import { createHash } from "crypto";
 import { createInterface } from "readline";
 import { t } from "../i18n.js";
 import { isScratchCwd } from "../host/session-paths.js";
-import { projectNameForFolder, sameFolder } from "../project-folders.js";
+import { projectNameForFolder, sameFolder } from "../projects/folders.js";
 import { sandboxFor } from "../constants.js";
 import { redactSecrets, spawnCli, killChildProcess } from "../security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs } from "../cli-env.js";

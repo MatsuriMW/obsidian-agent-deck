@@ -29,7 +29,7 @@ const { BOARD_COLUMN_IDS,
   resolveSemanticColorTone,
   sessionAttentionProfile,
   taskAttentionProfile,
-  taskReadDigest } = await import('../src/project-attention-model.js');
+  taskReadDigest } = await import('../src/projects/attention-model.js');
 
 test("normalizePriority maps A/B/C and P0-P3 consistently", () => {
   assert.deepEqual(normalizePriority("A"), { code: "A", tier: "p0", rank: 3 });

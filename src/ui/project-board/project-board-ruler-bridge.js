@@ -19,7 +19,7 @@ import {
   MAX_PINNED_ITEMS,
   diffEscalations,
   groupRulerBars,
-} from "../../project-attention-model.js";
+} from "../../projects/attention-model.js";
 import {
   flashRulerTarget,
   hideAttentionRuler,

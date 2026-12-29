@@ -1,6 +1,6 @@
 // Project task board writeback actions (status, inline fields, subtasks, replies, project notes/logs).
-import { dayKeyToday, journalPath } from "./constants.js";
-import { readJournalLayout } from "./journal-layout.js";
+import { dayKeyToday, journalPath } from "../constants.js";
+import { readJournalLayout } from "../journal-layout.js";
 import {
   ensureProjectFolderOnDisk,
   ensureSidebarProjects,
@@ -10,12 +10,12 @@ import {
   readSidebarProjectDetail,
   rememberProjectFolder,
   sidebarProjectKey,
-} from "./project-folders.js";
-import { normalizeProjectRoot } from "./host/session-paths.js";
-import { isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { applyNoteUpdate, serializeNote, updateNote } from "./note-updates.js";
-import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
-import { vaultEntry } from "./host/host-bridge.js";
+} from "./folders.js";
+import { normalizeProjectRoot } from "../host/session-paths.js";
+import { isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { applyNoteUpdate, serializeNote, updateNote } from "../note-updates.js";
+import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "../infra/platform.js";
+import { vaultEntry } from "../host/host-bridge.js";
 import {
   appendProjectLogIndexEntry,
   appendProjectTodoToText,
@@ -31,9 +31,9 @@ import {
   rewriteTaskLinePriority,
   rewriteTaskLineTitle,
   safeVaultRelPath,
-} from "./project-task-model.js";
-import { applyStatusChoice, locateStatusTask } from "./ui/keyword/task-status.js";
-import { t } from "./i18n.js";
+} from "./task-model.js";
+import { applyStatusChoice, locateStatusTask } from "../ui/keyword/task-status.js";
+import { t } from "../i18n.js";
 
 const STATUS_CHOICES = new Set([
   "TODO", "LATER", "todo4AI", "DOING", "PAUSED", "TOREVIEW", "NEEDOK", "DONE",

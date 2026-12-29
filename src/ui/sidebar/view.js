@@ -25,7 +25,7 @@ import {
 } from "./view-cards.js";
 
 export { AgentCardsModal };
-import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../project-workbench.js";
+import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../projects/workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
 import { renderAmbientSection, renderCollapsedAgentsRow, renderRecentToolbar, renderStagedStrip } from "./staged-queue-ui.js";
 import { isActiveEditorInSourceMode, renderProgressiveNudge, renderResumeCue, renderSidebarOnboardingCard } from "./onboarding-card.js";
@@ -36,7 +36,7 @@ import { matchesHostFilter, remoteHostLabel } from "../../remote-ssh/host-labels
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "../../spiral-compat.js";
 import { renderSidebarProjects } from "./view-projects.js";
-import { RECENT_DAY_OPTIONS, dismissSidebarSession, resolveProjectsDays, resolveRecentDays } from "../../session-groups.js";
+import { RECENT_DAY_OPTIONS, dismissSidebarSession, resolveProjectsDays, resolveRecentDays } from "../../projects/session-groups.js";
 
 export { VIEW_TYPE, RECENT_DAY_OPTIONS };
 export const MAX_RECENT_CARDS = 30;

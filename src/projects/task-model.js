@@ -1,22 +1,22 @@
 // Read-only task projection across project notes and journals; Markdown remains the source of truth.
 
-import { pad } from "./constants.js";
-import { t } from "./i18n.js";
+import { pad } from "../constants.js";
+import { t } from "../i18n.js";
 import {
   LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines,
   stripInlineCodeSpans, extractWikilinkRefs, parseMirrorRef,
-} from "./core/outline.js";
-import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
-import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
+} from "../core/outline.js";
+import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "../journal-core.js";
+import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "../journal-text.js";
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
-import { CHILD_GROUP } from "./journal-child-executions.js";
-import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "./infra/platform.js";
-import { projectKey, sessionProjectResolver } from "./project-folders.js";
-import { normalizeProjectRoot } from "./host/session-paths.js";
-import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
-import { extractInlineClockMinutes, normalizeDateOnly, resolveTaskTimestamp } from "./core/task-timestamp-policy.js";
+import { CHILD_GROUP } from "../journal-child-executions.js";
+import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "../infra/platform.js";
+import { projectKey, sessionProjectResolver } from "./folders.js";
+import { normalizeProjectRoot } from "../host/session-paths.js";
+import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
+import { extractInlineClockMinutes, normalizeDateOnly, resolveTaskTimestamp } from "../core/task-timestamp-policy.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
-import { activeJob } from "./workflow.js";
+import { activeJob } from "../workflow.js";
 
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const recordBody = /^(?:💬|❓|✍️?|📋|⏱|🔗|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/u;

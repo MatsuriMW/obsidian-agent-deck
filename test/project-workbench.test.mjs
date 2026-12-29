@@ -57,7 +57,7 @@ const {
   updateTaskBlockStatusById,
   findActiveWaveForBoard,
   queuedStageMapForWave,
-} = await import("../src/project-workbench.js");
+} = await import("../src/projects/workbench.js");
 const { AGENT_ORDER } = await import("../src/constants.js");
 const { buildDelegationPayload } = await import("../src/harness.js");
 const { journalSources } = await import("../src/analytics.js");
@@ -1494,7 +1494,7 @@ test("Round 2 regression: worker quota recovery, replacement job adoption, queue
     buildCopilotFixPrompt: fixPromptFn,
     parseCopilotPlanResponse: parsePlanFn,
     buildBoardSiblingContext: siblingCtxFn,
-  } = await import("../src/project-workbench.js");
+  } = await import("../src/projects/workbench.js");
 
   // 1. buildCopilotFixPrompt includes allowed agents & goal; parseCopilotPlanResponse keeps roleId
   const fixPrompt = fixPromptFn("not json", { availableAgents: ["codex", "antigravity"], goal: "检查并汇总" });
@@ -1800,7 +1800,7 @@ test("Round 2 regression: worker quota recovery, replacement job adoption, queue
     await plugin.onWorkbenchJobSettled(stwJob);
     assert.equal(wFail.state, "done");
 
-    const { findBoardWaveBanner: findBanner } = await import("../src/project-workbench.js");
+    const { findBoardWaveBanner: findBanner } = await import("../src/projects/workbench.js");
     assert.equal(findBanner(plugin.settings.workbenchWaves, { path: "daily/2026-11-26.md", parentBlockId: savedFailover.parentBlockId })?.id, wFail.id);
     await plugin.dismissWorkbenchWave(wFail.id);
     assert.equal(findBanner(plugin.settings.workbenchWaves, { path: "daily/2026-11-26.md", parentBlockId: savedFailover.parentBlockId }), null);
@@ -1816,7 +1816,7 @@ test("Scope token overlap detection, one-click auto-stagger, and board wave bann
     staggerConflictingStages,
     buildBoardSiblingContext: siblingCtx,
     findBoardWaveBanner,
-  } = await import("../src/project-workbench.js");
+  } = await import("../src/projects/workbench.js");
 
   assert.deepEqual(
     extractScopeTokens("修改 src/main.js 与 https://example.com/a.js 以及 docs/README.md，跳过 v1.13.26"),
@@ -1866,7 +1866,7 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
     collectWaveWorkerReports,
     buildStewardPrompt,
     buildBoardSiblingContext: siblingCtx,
-  } = await import("../src/project-workbench.js");
+  } = await import("../src/projects/workbench.js");
   const { JournalSync } = await import("../src/sync.js");
   const { DEFAULTS } = await import("../src/constants.js");
   const J = await import("../src/journal.js");

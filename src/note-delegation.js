@@ -8,7 +8,7 @@ import { openAgentApp as openAgentAppRaw } from "./session-launcher.js";
 import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
 import { parseTaskHandoff } from "./context-core/task-handoff.js";
 import { ancestorLines } from "./core/outline.js";
-import { folderExists, resolveProjectForTask, sameFolder, sessionProjectLabel } from "./project-folders.js";
+import { folderExists, resolveProjectForTask, sameFolder, sessionProjectLabel } from "./projects/folders.js";
 import { projectNameForSelection, resolveTaskProjectState } from "./ui/project-folder-picker.js";
 import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "./ui/modals/dialog.js";
 import { agentIcon } from "./ui/icons.js";
@@ -18,7 +18,7 @@ import { mentionOptions, mentionTrigger, taskMention } from "./task-mentions.js"
 import { t } from "./i18n.js";
 import { hasAgentCapability, canContinueSession as canContinueSessionHelper, canDelegateDrop } from "./agent-registry.js";
 import { QUESTION_RE, pendingQuestion, latestWrittenAnswer } from "./thread-replies.js";
-import { isActiveNowSession } from "./project-workbench.js";
+import { isActiveNowSession } from "./projects/workbench.js";
 import { countFocusActive, resolveWipLimit } from "./staged-queue.js";
 import {
   getStagedQueueItems,

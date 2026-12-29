@@ -3,7 +3,7 @@
 import { Modal } from "obsidian";
 import { t } from "../../i18n.js";
 import { VaultNotePickerModal } from "./project-meta-modal.js";
-import { defaultProjectNotePath } from "../../project-task-model.js";
+import { defaultProjectNotePath } from "../../projects/task-model.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 import { patchText } from "../../core/ui-reactive.js";
 

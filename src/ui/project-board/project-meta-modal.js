@@ -16,7 +16,7 @@ import {
   projectKey,
   readSidebarProjectDetail,
   sidebarProjectKey,
-} from "../../project-folders.js";
+} from "../../projects/folders.js";
 import {
   applyStructuredRuleEdits,
   createProjectRuleFile,
@@ -25,7 +25,7 @@ import {
   parseProjectRuleMarkdown,
   readProjectRuleSnapshot,
   writeProjectRuleFile,
-} from "../../project-rules.js";
+} from "../../projects/rules.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 
 const { Modal } = obsidian;

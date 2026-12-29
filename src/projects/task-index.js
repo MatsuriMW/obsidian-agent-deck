@@ -1,14 +1,14 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
-import { DEFAULT_PATHS, legacyDataPaths, managedDataPaths, resolveDataPaths } from "./data-paths.js";
-import { isDelegatedSession } from "./constants.js";
-import { listJournalDays } from "./daily-worklog.js";
-import { sessionProjectResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
-import { ALL_PROJECTS_ID } from "./project-attention-model.js";
-import { createPathExclusion, isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { isMarkdownView, readObsidianTasksStatuses } from "./host/host-bridge.js";
-import { normalizeProjectFolder, pathKey } from "./infra/platform.js";
-import { parseFrontmatterBlock } from "./core/outline.js";
-import { normalizeProjectRoot } from "./host/session-paths.js";
+import { DEFAULT_PATHS, legacyDataPaths, managedDataPaths, resolveDataPaths } from "../data-paths.js";
+import { isDelegatedSession } from "../constants.js";
+import { listJournalDays } from "../daily-worklog.js";
+import { sessionProjectResolver, projectKey, sidebarProjectKey } from "./folders.js";
+import { ALL_PROJECTS_ID } from "./attention-model.js";
+import { createPathExclusion, isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { isMarkdownView, readObsidianTasksStatuses } from "../host/host-bridge.js";
+import { normalizeProjectFolder, pathKey } from "../infra/platform.js";
+import { parseFrontmatterBlock } from "../core/outline.js";
+import { normalizeProjectRoot } from "../host/session-paths.js";
 import {
   buildVisibleProjectRows,
   isSidebarProjectHidden,
@@ -23,7 +23,7 @@ import {
   extractDayFromNotePath,
   parseProjectTaskSource,
   resolveProjectLogFolder,
-} from "./project-task-model.js";
+} from "./task-model.js";
 import {
   addProjectSubtask,
   addProjectTodo,
@@ -37,12 +37,12 @@ import {
   setProjectTaskEstimate,
   setProjectTaskPriority,
   setProjectTaskStatus,
-} from "./project-task-actions.js";
-import { locateStatusTask } from "./ui/keyword/task-status.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { KERNEL_EVENTS } from "./kernel/event-bus.js";
-import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
-import { t } from "./i18n.js";
+} from "./task-actions.js";
+import { locateStatusTask } from "../ui/keyword/task-status.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { KERNEL_EVENTS } from "../kernel/event-bus.js";
+import { resolveEffectiveDayCutoff } from "../spiral-compat.js";
+import { t } from "../i18n.js";
 
 // Generated copies are not task owners. Planned tasks and done archives remain eligible.
 function generatedDirs(settings) {

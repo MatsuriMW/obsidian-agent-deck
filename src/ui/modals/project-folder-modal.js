@@ -17,7 +17,7 @@ import {
   pickNativeFolder,
   sidebarProjectKey,
   uniqueProjectLabelForFolder,
-} from "../../project-folders.js";
+} from "../../projects/folders.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 /**

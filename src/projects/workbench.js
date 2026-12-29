@@ -1,14 +1,14 @@
 // Project workbench facade: team presets, copilot task planning, memory briefs, and re-exports.
 
-import { AGENTS, AGENT_ORDER, truncate } from "./constants.js";
-import { currentLanguage, t } from "./i18n.js";
-import { hasAgentCapability } from "./agent-registry.js";
-import { destinations } from "./workflow.js";
-import * as J from "./journal.js";
+import { AGENTS, AGENT_ORDER, truncate } from "../constants.js";
+import { currentLanguage, t } from "../i18n.js";
+import { hasAgentCapability } from "../agent-registry.js";
+import { destinations } from "../workflow.js";
+import * as J from "../journal.js";
 import { resolveRoleAgent } from "./session-groups.js";
 import { extractScopeTokens } from "./fractal-board-model.js";
 import { extractJsonObject } from "./workbench-wave-model.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export * from "./session-groups.js";
 export * from "./fractal-board-model.js";

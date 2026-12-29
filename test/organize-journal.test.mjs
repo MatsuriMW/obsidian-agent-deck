@@ -742,7 +742,7 @@ test("entryOrderData ignores continuation aliases without -> and renderJournal h
 
 test("登记项目的主目录和关联目录只生成一个日记分组，手写项目链接优先", async () => {
   const { buildJournalOrdering } = await import("../src/journal-ordering.js");
-  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
   const primary = path.resolve("/work/primary"), source = path.resolve("/work/secondary");
   const settings = { journalGroupByProject: true, projectFolders: { Alpha: primary, Beta: path.resolve("/work/beta") },
     ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };

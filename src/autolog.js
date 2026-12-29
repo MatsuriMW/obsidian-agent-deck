@@ -18,7 +18,7 @@ import * as J from "./journal.js";
 import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
 import { recordOnboardingAction } from "./core/onboarding-model.js";
-import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
+import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./projects/folders.js";
 import {
   canWriteSession,
   canArchiveSessions,

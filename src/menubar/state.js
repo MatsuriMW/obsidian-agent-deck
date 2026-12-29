@@ -12,7 +12,7 @@ import * as J from "../journal.js";
 import {
   resolveSessionProject, isWaitingSession, isActiveNowSession,
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
-} from "../project-workbench.js";
+} from "../projects/workbench.js";
 import { isAmbientSession } from "../staged-queue.js";
 import { remoteHostLabel } from "../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";

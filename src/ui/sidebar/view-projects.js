@@ -3,7 +3,7 @@ import * as obsidian from "obsidian";
 import { setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
 import { ConfirmDialogModal } from "../modals/confirm-dialog.js";
-import { planProjectRoute } from "../../project-route.js";
+import { planProjectRoute } from "../../projects/route.js";
 import {
   canonicalSidebarProjectKey,
   isRestorableHiddenProject,
@@ -13,10 +13,10 @@ import {
   resolveProjectNote,
   sameFolder,
   sidebarProjectKey,
-} from "../../project-folders.js";
+} from "../../projects/folders.js";
 import { matchesHostFilter } from "../../remote-ssh/host-labels.js";
-import { buildVisibleProjectRows, SIDEBAR_PRIORITIES } from "../../session-groups.js";
-import { ALL_PROJECTS_ID, diffEscalations, groupRulerBars, projectAttentionProfile } from "../../project-attention-model.js";
+import { buildVisibleProjectRows, SIDEBAR_PRIORITIES } from "../../projects/session-groups.js";
+import { ALL_PROJECTS_ID, diffEscalations, groupRulerBars, projectAttentionProfile } from "../../projects/attention-model.js";
 import {
   flashRulerTarget,
   hasVisibleProjectTaskBoard,
@@ -27,7 +27,7 @@ import {
 } from "../project-attention-ruler.js";
 import { ProjectMetaModal } from "../project-board/project-meta-modal.js";
 import { openCreateProjectModal } from "../project-board/project-create-modal.js";
-import { countProjectRefs, resolveEffectiveProjectMeta } from "../../project-rules.js";
+import { countProjectRefs, resolveEffectiveProjectMeta } from "../../projects/rules.js";
 import { fillProjectFolderCard } from "./view-cards.js";
 import { patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 import { vaultEntry } from "../../host/host-bridge.js";

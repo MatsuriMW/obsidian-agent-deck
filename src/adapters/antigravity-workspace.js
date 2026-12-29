@@ -17,7 +17,7 @@ import os from "os";
 import { normalizeFsPath, osUserDataDir } from "../infra/platform.js";
 import { querySqliteRows } from "../infra/sqlite.js";
 import { projectName } from "../host/session-paths.js";
-import { sessionProjectRoot } from "../project-folders.js";
+import { sessionProjectRoot } from "../projects/folders.js";
 
 const OUTSIDE_OF_PROJECT = "outside-of-project";
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

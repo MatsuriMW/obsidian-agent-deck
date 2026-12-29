@@ -7,7 +7,7 @@ import {
   cleanDisplayTaskTitle,
   formatDisplaySummary,
   paginateSummaryList,
-} from "../../project-attention-model.js";
+} from "../../projects/attention-model.js";
 import { flashRulerTarget, renderStepRuler } from "../project-attention-ruler.js";
 import { triggerCardAiPrompt } from "./project-board-actions.js";
 import { createBoardCard, renderBoardMarkdown, updateBoardCard } from "./project-board-cards.js";

@@ -213,7 +213,7 @@ flowchart TB
 | 载荷快照 | `src/delegation.js` `payloadSnapshot` / `writeTaskPayload` | 无草稿时先富化再落盘 `Agent Deck/派发/*.md`；有草稿时按草稿原文幂等富化且保留 `entryMap` / 隐私统计 |
 | 问答写回与信箱 | `src/reply-actions.js` + `src/thread-replies.js` + `src/reply-inbox.js` + `src/ui/reply-inbox/reply-inbox-view.js` + `src/ui/reply-inbox/reply-modal.js` | `^ad-q-*` / `^ad-a-*` 锚点、`stillPending` 校对、焦点归还与剪贴板/外链走 `src/host/host-bridge.js` |
 | 续聊、回写与结论总结 | `src/delegation.js` `continueSession` / `src/journal.js` `syncSessionEntry` / `src/conclusion.js` / `src/host/scan-coordinator.js` | 续聊回传 `✍️` 回答；12 行入站问句检测；`conclusion.js` 分流编码（`90`）/问答（`200`）/合并（`180`）总结；Antigravity 统一走官方 `agy` CLI (`--resume`) |
-| 卡住看护与删除守卫 | `src/ui/workbench/workbench-waves.js` + `src/workbench-wave-model.js` + `src/steward-watch.js` + `src/note-updates.js` | 15 分钟无输出提醒一次；笔记不存在时不写入 |
+| 卡住看护与删除守卫 | `src/ui/workbench/workbench-waves.js` + `src/projects/workbench-wave-model.js` + `src/steward-watch.js` + `src/note-updates.js` | 15 分钟无输出提醒一次；笔记不存在时不写入 |
 | Dashboard 指标与设置页 | `src/analytics.js` + `src/ui/review/review-view.js` + `src/ui/review/review-data.js` + `src/core/ui-reactive.js` + `src/ui/settings/*` | `cacheHitRate`、`tokensPerTurn`、`fresh / out / cached`、项目归属；回顾视图走 `ui-reactive.js` 键值 DOM 协调；5 页设置拆入 `src/ui/settings/*` |
 
 ---

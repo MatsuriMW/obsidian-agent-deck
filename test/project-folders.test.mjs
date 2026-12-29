@@ -13,7 +13,7 @@ const { stripWinLongPrefix, isTempPath,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
   registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject,
-  hygieneProjectRegistry, patchSidebarProjectDetail, resolveProjectNote, sidebarProjectKey, uniqueProjectLabelForFolder } = await import('../src/project-folders.js');
+  hygieneProjectRegistry, patchSidebarProjectDetail, resolveProjectNote, sidebarProjectKey, uniqueProjectLabelForFolder } = await import('../src/projects/folders.js');
 
 test("project folders", async () => {
 const home = os.homedir();
@@ -302,8 +302,8 @@ try {
 });
 
 test("moved session uses assigned project while retaining its launch directory", async () => {
-  const { sessionProjectRoot, sessionProjectLabel } = await import("../src/project-folders.js");
-  const { buildProjectGroups } = await import("../src/session-groups.js");
+  const { sessionProjectRoot, sessionProjectLabel } = await import("../src/projects/folders.js");
+  const { buildProjectGroups } = await import("../src/projects/session-groups.js");
   const cwd = path.join(os.tmpdir(), "old-workspace");
   const root = path.join(os.tmpdir(), "new-workspace");
   const session = { agent: "codex", sid: "moved", cwd, assignedProject: { root, name: "Editorial" } };
@@ -360,7 +360,7 @@ test("Codex assignment refresh reattributes cached days without transcript chang
 });
 
 test("an explicit project wins over an inferred name in either scan order", async () => {
-  const { buildProjectGroups } = await import("../src/session-groups.js");
+  const { buildProjectGroups } = await import("../src/projects/session-groups.js");
   const { summarizeDay } = await import("../src/usage-summary.js");
   const root = normalizeProjectFolder(path.join(os.tmpdir(), "workspace"));
   const agent = "codex";
@@ -379,7 +379,7 @@ test("an explicit project wins over an inferred name in either scan order", asyn
 });
 
 test("daily folder suggestions omit registered descendants, hidden, remote and duplicate sessions", async () => {
-  const { unregisteredJournalFolders, sidebarProjectKey } = await import("../src/project-folders.js");
+  const { unregisteredJournalFolders, sidebarProjectKey } = await import("../src/projects/folders.js");
   const root = path.join(os.homedir(), "workspace");
   const fresh = path.join(root, "new");
   const known = path.join(root, "known");
@@ -524,8 +524,8 @@ test("AI client project discovery reads plaintext workspaces from Codex, DSH, An
 });
 
 test("journal folder links group local sessions without changing execution paths", async () => {
-  const { canLinkJournalFolder, journalFolderResolver, sessionProjectLabel, unregisteredJournalFolders } = await import("../src/project-folders.js");
-  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const { canLinkJournalFolder, journalFolderResolver, sessionProjectLabel, unregisteredJournalFolders } = await import("../src/projects/folders.js");
+  const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
   const base = path.join(os.homedir(), "link-fixture");
   const primary = normalizeProjectFolder(path.join(base, "primary"));
   const source = normalizeProjectFolder(path.join(base, "source"));
@@ -558,7 +558,7 @@ test("journal folder links group local sessions without changing execution paths
 });
 
 test("linked pending jobs keep the same project when the first session arrives", async () => {
-  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
   const source = normalizeProjectFolder(path.join(os.homedir(), "work", "secondary"));
   const primary = normalizeProjectFolder(path.join(os.homedir(), "work", "primary"));
   const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };
@@ -589,7 +589,7 @@ test("journal group ordering validates associations once per pass and picks up c
 });
 
 test("项目解析保留原目录、远端身份与同名根目录，隐藏和重绑使旧关联失效", async () => {
-  const { sessionProjectResolver, sidebarProjectKey } = await import("../src/project-folders.js");
+  const { sessionProjectResolver, sidebarProjectKey } = await import("../src/projects/folders.js");
   const primary = normalizeProjectFolder(path.resolve("/work/primary"));
   const source = normalizeProjectFolder(path.resolve("/work/secondary"));
   const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: {
@@ -640,8 +640,8 @@ test("关联、改名和解绑不会把自动派发改到来源目录，显式�
 });
 
 test("Windows backslash and lowercase drive-letter journalLinks match registered projects", async () => {
-  const { canLinkJournalFolder, journalFolderResolver, sessionProjectResolver } = await import("../src/project-folders.js");
-  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const { canLinkJournalFolder, journalFolderResolver, sessionProjectResolver } = await import("../src/projects/folders.js");
+  const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
   const primary = "D:\\work\\primary";
   const source = "D:\\work\\secondary";
   const link = { source, path: "d:\\work\\primary\\", name: "Alpha" };
@@ -672,8 +672,8 @@ test("sidebar detail and order helpers normalize Windows drive casing and migrat
     canLinkJournalFolder,
     patchSidebarProjectDetail,
     readSidebarProjectDetail,
-  } = await import("../src/project-folders.js");
-  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  } = await import("../src/projects/folders.js");
+  const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
 
   assert.equal(canonicalSidebarProjectKey("path:D:\\work\\Primary\\"), "path:d:/work/primary");
   const legacyKey = "path:D:\\work\\Primary";
@@ -717,7 +717,7 @@ test("sidebar detail and order helpers normalize Windows drive casing and migrat
 });
 
 test("buildProjectFolderTree normalizes tilde projectFolders and drops bare drive roots", async () => {
-  const { buildProjectFolderTree } = await import("../src/session-groups.js");
+  const { buildProjectFolderTree } = await import("../src/projects/session-groups.js");
   const expanded = path.join(os.homedir(), "Projects", "DemoApp");
   const rows = buildProjectFolderTree(
     [{ sid: "s-demo", agent: "codex", cwd: expanded, state: "idle", lastAt: Date.now() }],
@@ -739,8 +739,8 @@ test("generic and Cursor git worktrees auto-attribute to main repo without mergi
     projectName,
     resolveGitWorktreeMainRoot,
   } = await import("../src/host/session-paths.js");
-  const { registeredProjectRoot, sessionProjectResolver, unregisteredJournalFolders } = await import("../src/project-folders.js");
-  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const { registeredProjectRoot, sessionProjectResolver, unregisteredJournalFolders } = await import("../src/projects/folders.js");
+  const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
 
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wt-attr-"));
   try {
@@ -937,7 +937,7 @@ const { default: assert } = await import('node:assert/strict');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
-const { planProjectRoute } = await import('../src/project-route.js');
+const { planProjectRoute } = await import('../src/projects/route.js');
 
 function fixture(t) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "ad-route-"));
@@ -1144,9 +1144,9 @@ const {
   setLanguage,
   writeProjectRuleFile,
 } = await loadPluginBundle(`
-  export * from "./src/project-rules.js";
+  export * from "./src/projects/rules.js";
   export * from "./src/ui/project-board/project-meta-modal.js";
-  export { canPickNativeFile, pickNativeFile } from "./src/project-folders.js";
+  export { canPickNativeFile, pickNativeFile } from "./src/projects/folders.js";
   export { setLanguage } from "./src/i18n.js";
 `);
 setLanguage("en");

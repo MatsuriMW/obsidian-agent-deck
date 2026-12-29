@@ -10,7 +10,7 @@ import { syncModelGroups } from "../../model-groups.js";
 import { settingsAgentOrder } from "./agents.js";
 import { delegateAgents, cliHandoffAgents, modelCatalogAgents, canDelegateDrop, hasAgentCapability } from "../../agent-registry.js";
 import { canRunInBackground } from "../../agent-binaries.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, patchSidebarProjectDetail, pickNativeFolder, projectFolderEntries, sameFolder, sidebarProjectKey } from "../../project-folders.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, patchSidebarProjectDetail, pickNativeFolder, projectFolderEntries, sameFolder, sidebarProjectKey } from "../../projects/folders.js";
 import { getTerminalOptions } from "../../terminals.js";
 import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
 import { resolveWipLimit } from "../../staged-queue.js";
