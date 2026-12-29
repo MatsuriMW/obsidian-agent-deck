@@ -261,7 +261,7 @@ const espree = await import("espree");
 
 test("menubar LABEL_KEYS stay in 3-way sync with src/menubar/*.swift and src/locales/en.js", async () => {
   const root = path.join(import.meta.dirname, "..");
-  const menubarJs = fs.readFileSync(path.join(root, "src", "menubar.js"), "utf8");
+  const menubarJs = fs.readFileSync(path.join(root, "src", "menubar", "menubar.js"), "utf8");
   const ast = espree.parse(menubarJs, { ecmaVersion: "latest", sourceType: "module" });
   const labelKeys = [];
   for (const stmt of ast.body) {
@@ -275,7 +275,7 @@ test("menubar LABEL_KEYS stay in 3-way sync with src/menubar/*.swift and src/loc
       }
     }
   }
-  assert.ok(labelKeys.length > 0, "failed to extract LABEL_KEYS from src/menubar.js");
+  assert.ok(labelKeys.length > 0, "failed to extract LABEL_KEYS from src/menubar/menubar.js");
 
   const dupes = labelKeys.filter((k, idx) => labelKeys.indexOf(k) !== idx);
   assert.deepEqual(dupes, [], `duplicate LABEL_KEYS entries: ${dupes.join(", ")}`);
@@ -308,7 +308,7 @@ test("menubar LABEL_KEYS stay in 3-way sync with src/menubar/*.swift and src/loc
   assert.deepEqual(
     missingFromLabelKeys,
     [],
-    `Swift menubar keys missing from src/menubar.js LABEL_KEYS:\n  ${missingFromLabelKeys.join("\n  ")}`,
+    `Swift menubar keys missing from src/menubar/menubar.js LABEL_KEYS:\n  ${missingFromLabelKeys.join("\n  ")}`,
   );
   console.log(`PASS menubar i18n 3-way sync: ${swiftKeys.size} Swift keys, ${labelKeys.length} LABEL_KEYS, all translated in en.js`);
 });

@@ -14,7 +14,7 @@ import { t } from "./i18n.js";
 import { getAgentCapability, hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { updateNote } from "./note-updates.js";
 import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project-workbench.js";
-import { parseLinkLine } from "./menubar-state.js";
+import { parseLinkLine } from "./menubar/state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { resolveSessionDisplayTitle } from "./core/session-title-core.js";

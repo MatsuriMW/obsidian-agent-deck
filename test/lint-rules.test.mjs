@@ -539,7 +539,7 @@ test("scripts/lint-arch.mjs checkTestHygiene blocks vm and node:vm imports in te
 test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAutoTitles indexing, missing imports, and duplicate classifiers", () => {
   const errs = arch.checkSessionTitleBoundary({
     "ui/sidebar/view-cards.js": 'import { resolveSessionDisplayTitle } from "../../core/session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
-    "menubar-state.js": 'import { resolveSessionDisplayTitle } from "./core/session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
+    "menubar/state.js": 'import { resolveSessionDisplayTitle } from "../core/session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
     "recent-questions.js": 'import { resolveSessionDisplayTitle } from "./core/session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
     "client-bridge.js": "export const build = (x) => x.title;",
     "host/session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
@@ -551,7 +551,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
     "host/scan-coordinator.js": 'export { spiralUsageSnapshot } from "../spiral-compat.js";',
   });
   assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
-  assert.ok(errs.some((e) => e.includes("src/menubar-state.js") && e.includes("menuBarAutoTitles")));
+  assert.ok(errs.some((e) => e.includes("src/menubar/state.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/recent-questions.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));

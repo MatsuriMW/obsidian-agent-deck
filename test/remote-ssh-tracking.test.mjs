@@ -537,7 +537,7 @@ test("remote sessions stay read-only in openSession/canOpenClient and host filte
   assert.equal(remoteGroup?.rawBaseName, "demo-project");
   assert.equal(projGroups.find((g) => !g.remoteHost)?.name, "demo-project");
 
-  const mbMod = await loadPluginBundle('export * from "./src/menubar-state.js";');
+  const mbMod = await loadPluginBundle('export * from "./src/menubar/state.js";');
   const mbState = mbMod.buildMenuBarState({
     settings: deepMerge(DEFAULTS, {
       remoteHosts: [{ id: "gpu-01", host: "gpu-01", label: "GPU-01", enabled: true }],

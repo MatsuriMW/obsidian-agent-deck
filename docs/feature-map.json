@@ -168,7 +168,7 @@
     {
       "id": "menubar-swift-ipc",
       "title": "macOS Swift 菜单栏助手与 IPC",
-      "owners": ["src/menubar.js", "src/menubar-ipc.js", "src/menubar-state.js", "src/menubar.swift"],
+      "owners": ["src/menubar/menubar.js", "src/menubar/ipc.js", "src/menubar/state.js", "src/menubar.swift"],
       "cliEntry": null,
       "invariants": ["src/menubar.swift 由 src/menubar/*.swift 合成", "通过 swiftc -typecheck 与 swiftlint"],
       "testSuites": ["test/menubar-ipc.test.mjs"],

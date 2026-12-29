@@ -9,7 +9,7 @@ const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { performance } = await import('node:perf_hooks');
 const { test } = await import('node:test');
-const { MenuBarIpcServer } = await import('../src/menubar-ipc.js');
+const { MenuBarIpcServer } = await import('../src/menubar/ipc.js');
 const { applyClientCommand } = await import('../src/client-bridge.js');
 const { syncMenuBarSwift } = await import('../scripts/sync-menubar-swift.mjs');
 
@@ -188,11 +188,11 @@ const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 const menubarStubs = {
   define: { 'process.platform': '"darwin"' },
   extraStubs: {
-    './menubar.swift': 'export default "test Swift source";',
+    '../menubar.swift': 'export default "test Swift source";',
     './agent-assets.js': 'export function agentImageBuffer(){return null}',
   },
 };
-const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", menubarStubs);
+const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar/menubar.js';", menubarStubs);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-menubar-test-'));
 function fixture(settings = {}) {
   const calls = { saved: 0, launched: 0, switched: [] };
@@ -263,7 +263,7 @@ test('MenuBarBridge drains setNowGroupBy commands and ignores invalid modes', ()
 });
 
 test('MenuBarBridge is a silent no-op on Windows (start/update/show/stop touch nothing)', async () => {
-  const { MenuBarBridge: WinMenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", {
+  const { MenuBarBridge: WinMenuBarBridge } = await loadPluginBundle("export * from './src/menubar/menubar.js';", {
     ...menubarStubs,
     define: { 'process.platform': '"win32"' },
   });

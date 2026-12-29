@@ -158,7 +158,7 @@ const M = await loadPluginBundle(`
   export { renderDayTimeline, renderSparkline, renderUsageBars } from "./src/ui/sidebar/view-charts.js";
   export { buildClientSnapshot } from "./src/client-bridge.js";
   export { buildRecentQuestions } from "./src/recent-questions.js";
-  export { buildMenuBarState } from "./src/menubar-state.js";
+  export { buildMenuBarState } from "./src/menubar/state.js";
   export { DashboardView } from "./src/ui/review/review-view.js";
   export { timelineSpanMeta } from "./src/ai-records.js";
 `, { obsidianStub, cmStub });
