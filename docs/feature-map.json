@@ -63,7 +63,7 @@
         {
           "name": "Journal Bar & Sort Controls",
           "entry": "src/ui/editor/journal-sort-controls.js",
-          "selectors": [".ad-journal-bar", ".ad-journal-bar__ico", ".ad-autolog-picker"],
+          "selectors": [".ad-journal-sort-controls", ".ad-journal-bar__ico", ".ad-autolog-picker"],
           "verifyCmd": "npm run lint:design && node --test test/autolog.test.mjs test/organize-journal.test.mjs"
         }
       ]
@@ -179,8 +179,14 @@
         {
           "name": "macOS Menu Bar Panel",
           "entry": "src/menubar/04-views.swift",
-          "selectors": ["DeckPanel", "DeckView", "HeaderBlock", "SessionListView", "SessionCardView", "FooterBlock"],
-          "verifyCmd": "node scripts/sync-menubar-swift.mjs && swiftc -typecheck src/menubar.swift && swiftlint lint src/menubar.swift"
+          "selectors": ["DeckView", "HeaderBlock", "SessionListView", "SessionCardView", "FooterBlock"],
+          "verifyCmd": "node scripts/sync-menubar-swift.mjs && swiftc -typecheck src/menubar.swift && swiftlint lint src/menubar.swift # darwin only"
+        },
+        {
+          "name": "macOS Menu Bar Window",
+          "entry": "src/menubar/05-app.swift",
+          "selectors": ["DeckPanel"],
+          "verifyCmd": "node scripts/sync-menubar-swift.mjs && swiftc -typecheck src/menubar.swift && swiftlint lint src/menubar.swift # darwin only"
         }
       ]
     },
