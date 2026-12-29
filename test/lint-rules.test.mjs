@@ -1042,6 +1042,91 @@ test("checkRootFlatnessRatchet blocks new root files and flags stale legacy entr
   assert.equal(errs.length, 2, errs.join("; "));
   assert.ok(errs.some((e) => e.includes("src/unregistered.js")));
   assert.ok(errs.some((e) => e.includes("stale-moved.js")));
+  for (const dir of Object.keys(arch.SEMANTIC_DIR_HINTS)) {
+    assert.ok(
+      errs.some((e) => e.includes("src/unregistered.js") && e.includes(dir)),
+      `Root flatness hint must include ${dir}`,
+    );
+  }
+});
+
+test("checkGenericFilenameRatchet enforces zero-legacy names, allows scoped domain paths, and verifies hint dirs", async () => {
+  const arch = await import("../scripts/lint-arch.mjs");
+  const hintDirs = Object.keys(arch.SEMANTIC_DIR_HINTS);
+  for (const dir of hintDirs) {
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, "src", dir)), `SEMANTIC_DIR_HINTS dir must exist: src/${dir}`);
+  }
+  assert.equal(arch.LEGACY_GENERIC_FILES.size, 0);
+
+  const errs = arch.checkGenericFilenameRatchet({
+    "core/helpers.js": "",
+    "ui/common.js": "",
+    "ui/sub/utils.js": "",
+    "service.js": "",
+    "core/manager.js": "",
+    "ui/sidebar/service.js": "",
+    "drivers/jsonl-helpers.js": "",
+  });
+  assert.equal(errs.length, 5, errs.join("\n"));
+  for (const bad of ["src/core/helpers.js", "src/ui/common.js", "src/ui/sub/utils.js", "src/service.js", "src/core/manager.js"]) {
+    const hit = errs.find((e) => e.includes(bad));
+    assert.ok(hit, `Expected error for ${bad}, got:\n${errs.join("\n")}`);
+    for (const dir of hintDirs) {
+      assert.ok(hit.includes(dir), `Expected hint dir ${dir} in: ${hit}`);
+    }
+  }
+  assert.ok(!errs.some((e) => e.includes("ui/sidebar/service.js")));
+  assert.ok(!errs.some((e) => e.includes("drivers/jsonl-helpers.js")));
+
+  const stale = arch.checkGenericFilenameRatchet({ "drivers/jsonl-helpers.js": "" }, new Set(["core/old-utils.js"]));
+  assert.equal(stale.length, 1);
+  assert.ok(stale[0].includes("stale entry") && stale[0].includes("src/core/old-utils.js"));
+
+  const bypass = arch.checkGenericFilenameRatchet({
+    "./core/service.js": "",
+    "core//service.js": "",
+    "/core/service.js": "",
+  });
+  assert.equal(bypass.length, 1, bypass.join("\n"));
+  assert.ok(bypass[0].includes("src/core/service.js"), bypass[0]);
+});
+
+test("checkExportedFunctionCap blocks bloated new modules, skips exempt files, and flags stale ratchets", async () => {
+  const arch = await import("../scripts/lint-arch.mjs");
+  const makeExports = (n) => Array.from({ length: n }, (_, i) => {
+    if (i === 0) return "export default function f0() {}";
+    if (i % 3 === 1) return `export const f${i} = () => {};`;
+    if (i % 3 === 2) return `export const f${i} = function() {};`;
+    return `export function f${i}() {}`;
+  }).join("\n");
+  const listExportModule = [
+    ...Array.from({ length: 20 }, (_, i) => `function lf${i}() {}`),
+    "export default () => {};",
+    `export { ${Array.from({ length: 20 }, (_, i) => `lf${i}`).join(", ")}, lf0 as lf0Alias };`,
+    'export { reexported } from "./other.js";',
+  ].join("\n");
+
+  const errs = arch.checkExportedFunctionCap(
+    {
+      "core/exact-20.js": makeExports(20),
+      "core/bloated.js": makeExports(21),
+      "./core//list-bloated.js": listExportModule,
+      "core/legacy-big.js": makeExports(25),
+      "core/shrunk.js": makeExports(10),
+      "core/index.js": makeExports(25),
+      "core/constants.js": makeExports(25),
+      "core/i18n.js": makeExports(25),
+      "core/types.js": makeExports(25),
+      "core/api-contract.js": makeExports(25),
+    },
+    { maxExports: 20, legacySet: new Set(["core/legacy-big.js", "core/shrunk.js", "core/deleted.js"]) },
+  );
+  assert.equal(errs.length, 4, errs.join("\n"));
+  assert.ok(!errs.some((e) => e.includes("exact-20.js")));
+  assert.ok(errs.some((e) => e.includes("src/core/bloated.js") && e.includes("21")));
+  assert.ok(errs.some((e) => e.includes("src/core/list-bloated.js") && e.includes("21")));
+  assert.ok(errs.some((e) => e.includes("stale entry") && e.includes("src/core/shrunk.js")));
+  assert.ok(errs.some((e) => e.includes("stale entry") && e.includes("src/core/deleted.js")));
 });
 
 test("Obsidian Community Review ESLint guards block localStorage, console.log/info, empty catch, and irregular whitespace", async () => {
