@@ -576,6 +576,42 @@ test("runtime hardening files route cleanly and test file edits trigger lint-arc
   const lintSuites = lintSubmodule.steps.find((s) => s.id === "unit-tests")?.args || [];
   assert.ok(lintSuites.includes("test/lint-rules.test.mjs"), "scripts/lint-arch/*.mjs must trigger test/lint-rules.test.mjs");
   assert.ok(lintSuites.includes("test/lint-properties-and-proofs.test.mjs"), "scripts/lint-arch/*.mjs must trigger test/lint-properties-and-proofs.test.mjs");
+
+  const verifySubmodule = planVerification({
+    changedFiles: ["scripts/verify-loop/planner.mjs"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+  });
+  assert.ok(verifySubmodule.steps.some((s) => s.id === "lint-eslint"), "scripts/verify-loop/*.mjs edits must trigger eslint");
+  assert.ok(verifySubmodule.steps.some((s) => s.id === "lint-arch"), "scripts/verify-loop/*.mjs edits must trigger lint-arch");
+  assert.ok(verifySubmodule.steps.find((s) => s.id === "unit-tests")?.args.includes("test/verify-loop.test.mjs"));
+
+  const designSubmodule = planVerification({
+    changedFiles: ["scripts/lint-design/css-rules.mjs"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+  });
+  assert.ok(designSubmodule.steps.some((s) => s.id === "lint"), "scripts/lint-design/*.mjs edits must trigger full lint");
+  const designSuites = designSubmodule.steps.find((s) => s.id === "unit-tests")?.args || [];
+  assert.ok(designSuites.includes("test/lint-rules.test.mjs"));
+  assert.ok(designSuites.includes("test/lint-properties-and-proofs.test.mjs"));
+
+  const benchSubmodule = planVerification({
+    changedFiles: ["scripts/bench-jsonl-search/runners.mjs"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+  });
+  assert.ok(benchSubmodule.steps.some((s) => s.id === "lint-eslint"), "scripts/bench-jsonl-search/*.mjs edits must trigger eslint");
+  assert.ok(benchSubmodule.steps.some((s) => s.id === "bench-jsonl"), "scripts/bench-jsonl-search/*.mjs edits must trigger bench-jsonl");
+  assert.ok(benchSubmodule.steps.find((s) => s.id === "unit-tests")?.args.includes("test/jsonl-ingestor-fuzz.test.mjs"));
+
+  const evalSubmodule = planVerification({
+    changedFiles: ["scripts/eval-context/evidence-and-mcp.mjs"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+  });
+  assert.ok(evalSubmodule.steps.some((s) => s.id === "lint-eslint"), "scripts/eval-context/*.mjs edits must trigger eslint");
+  assert.ok(evalSubmodule.steps.some((s) => s.id === "eval"), "scripts/eval-context/*.mjs edits must trigger eval");
 });
 
 test("knip dead-export ratchet detects new exports, allows baseline, and reports resolved items", () => {
