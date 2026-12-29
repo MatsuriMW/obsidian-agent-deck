@@ -42,6 +42,8 @@ npm run verify:full
 
 重点核对 Scorecard 中的 `main.js` 与 `styles.css` 体积余量：`main.js` 剩余 `< 300 KiB` 或 `styles.css` 剩余 `< 64 KiB` 触发 `BUDGET WARN` 时，必须在汇报中显式提示。
 
+- **长会话收口重锚**：若本分支改动 `>= 5` 个文件或新增 UI 表面/跨层契约，发 `gh pr ready` 前重读一次 `AGENTS.md` 的 `非目标` 与 `设计取舍与北极星指标`，并按涉及域执行对应的只读审计 Skill（`architecture-audit` / `data-safety` / `regression-audit`）。
+
 ## 4. 自修与止损
 
 - 任一步失败：读取对应 `.log` 与首个错误 → 定位根因 → 最小修复 → 重跑。
