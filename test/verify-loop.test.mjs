@@ -567,6 +567,15 @@ test("runtime hardening files route cleanly and test file edits trigger lint-arc
   const testOnly = planVerification({ changedFiles: ["test/runtime-hardening.test.mjs"], featureMap: FEATURE_MAP, mode: "fast" });
   assert.ok(testOnly.steps.some((s) => s.id === "lint-arch"), "test/*.test.mjs edits must trigger lint-arch");
   assert.ok(testOnly.steps.find((s) => s.id === "unit-tests")?.args.includes("test/runtime-hardening.test.mjs"));
+  const lintSubmodule = planVerification({
+    changedFiles: ["scripts/lint-arch/path-and-import-graph.mjs"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+  });
+  assert.ok(lintSubmodule.steps.some((s) => s.id === "lint"), "scripts/lint-arch/*.mjs edits must trigger full lint");
+  const lintSuites = lintSubmodule.steps.find((s) => s.id === "unit-tests")?.args || [];
+  assert.ok(lintSuites.includes("test/lint-rules.test.mjs"), "scripts/lint-arch/*.mjs must trigger test/lint-rules.test.mjs");
+  assert.ok(lintSuites.includes("test/lint-properties-and-proofs.test.mjs"), "scripts/lint-arch/*.mjs must trigger test/lint-properties-and-proofs.test.mjs");
 });
 
 test("knip dead-export ratchet detects new exports, allows baseline, and reports resolved items", () => {

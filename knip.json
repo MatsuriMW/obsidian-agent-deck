@@ -8,7 +8,7 @@
   ],
   "project": [
     "src/**/*.js",
-    "scripts/*.mjs",
+    "scripts/**/*.mjs",
     "test/**/*.mjs"
   ],
   "ignore": [

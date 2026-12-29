@@ -380,7 +380,7 @@ export default [
   },
   // 7. Build & engineering scripts
   {
-    files: ["esbuild.config.mjs", "eslint.config.mjs", "scripts/*.mjs"],
+    files: ["esbuild.config.mjs", "eslint.config.mjs", "scripts/**/*.mjs"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",
