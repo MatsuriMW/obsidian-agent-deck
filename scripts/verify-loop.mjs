@@ -556,7 +556,7 @@ export function planVerification({
       testSuites.add(file);
     }
 
-    if (/^scripts\/lint-[^/]+\.mjs$/.test(file) || file === "eslint.config.mjs") {
+    if (/^scripts\/lint-[^/]+(?:\/[^/]+)*\.mjs$/.test(file) || file === "eslint.config.mjs") {
       needsLint = true;
       testSuites.add("test/lint-properties-and-proofs.test.mjs");
       testSuites.add("test/lint-rules.test.mjs");
