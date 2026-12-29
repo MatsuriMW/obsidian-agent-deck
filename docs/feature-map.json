@@ -22,7 +22,21 @@
       "testSuites": ["test/delegation-workflow.test.mjs", "test/delegation-enrich.test.mjs", "test/harness-context.test.mjs", "test/acp-and-delegation-adapters.test.mjs", "test/task-mentions.test.mjs", "test/runtime-hardening.test.mjs"],
       "evalCoverage": true,
       "formalModel": null,
-      "hostRuntimeVerify": "Node mock CLI + manual"
+      "hostRuntimeVerify": "Node mock CLI + manual",
+      "uiSurfaces": [
+        {
+          "name": "Delegate Modal",
+          "entry": "src/ui/modals/delegate-modals.js",
+          "selectors": [".ad-modal.ad-delegate", ".ad-targetpick", ".ad-modelpick", ".ad-effort", ".ad-seg"],
+          "verifyCmd": "npm run lint:design && node --test test/delegation-workflow.test.mjs test/task-mentions.test.mjs"
+        },
+        {
+          "name": "Staged Dispatch Queue",
+          "entry": "src/ui/sidebar/staged-queue-ui.js",
+          "selectors": [".ad-staged", ".ad-staged__head", ".ad-staged__list", ".ad-staged__row", ".ad-batch-modal", ".ad-capture-modal"],
+          "verifyCmd": "npm run lint:design && node --test test/staged-queue.test.mjs"
+        }
+      ]
     },
     {
       "id": "runtime-security-and-llm",
@@ -44,7 +58,15 @@
       "testSuites": ["test/autolog.test.mjs", "test/note-updates.test.mjs", "test/note-invariants-fuzz.test.mjs", "test/organize-journal.test.mjs", "test/journal-archive.test.mjs", "test/fast-check-properties.test.mjs"],
       "evalCoverage": false,
       "formalModel": "formal/tla/NoteUpdateProtocol.tla",
-      "hostRuntimeVerify": "Node + OJ verify.js"
+      "hostRuntimeVerify": "Node + OJ verify.js",
+      "uiSurfaces": [
+        {
+          "name": "Journal Bar & Sort Controls",
+          "entry": "src/ui/editor/journal-sort-controls.js",
+          "selectors": [".ad-journal-bar", ".ad-journal-bar__ico", ".ad-autolog-picker"],
+          "verifyCmd": "npm run lint:design && node --test test/autolog.test.mjs test/organize-journal.test.mjs"
+        }
+      ]
     },
     {
       "id": "conclusion-and-mirrors",
@@ -77,7 +99,21 @@
       "testSuites": ["test/dream.test.mjs", "test/memory-store.test.mjs", "test/memory-graph.test.mjs", "test/shared-memory-publish.test.mjs", "test/path-layer-properties.test.mjs"],
       "evalCoverage": true,
       "formalModel": null,
-      "hostRuntimeVerify": "Node + CLI"
+      "hostRuntimeVerify": "Node + CLI",
+      "uiSurfaces": [
+        {
+          "name": "Memory City / Graph View",
+          "entry": "src/ui/memory/memory-graph-view.js",
+          "selectors": [".ad-mem-graph", ".ad-mem-graph__bar", ".ad-mem-graph__stage", ".ad-mem-graph__canvas", ".ad-mem-graph__drawer"],
+          "verifyCmd": "npm run lint:design && node --test test/memory-graph.test.mjs test/memory-store.test.mjs"
+        },
+        {
+          "name": "Memory Board",
+          "entry": "src/ui/memory/memory-board.js",
+          "selectors": [".ad-memory-board", ".ad-memory-board__cols", ".ad-memory-board__col", ".ad-memory-board__card"],
+          "verifyCmd": "npm run lint:design && node --test test/memory-store.test.mjs test/dream.test.mjs"
+        }
+      ]
     },
     {
       "id": "project-task-board",
@@ -88,7 +124,21 @@
       "testSuites": ["test/attention-time-axis.test.mjs", "test/board-search-matcher.test.mjs", "test/project-task-board.test.mjs", "test/project-task-index.test.mjs", "test/project-task-model.test.mjs", "test/project-attention-model.test.mjs", "test/project-folders.test.mjs", "test/view-projects.test.mjs", "test/path-layer-properties.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
-      "hostRuntimeVerify": "Node mock + OJ component-lifecycle-verify.js (real Electron mount + panel render)"
+      "hostRuntimeVerify": "Node mock + OJ component-lifecycle-verify.js (real Electron mount + panel render)",
+      "uiSurfaces": [
+        {
+          "name": "Project Task Board",
+          "entry": "src/ui/project-board/project-task-board.js",
+          "selectors": [".ad-view.ad-project-task-board", ".ad-project-task-board__head", ".ad-project-task-board__filters", ".ad-project-task-board__columns", ".ad-project-task-board__list", ".ad-project-task-board__card"],
+          "verifyCmd": "npm run lint:design && node --test test/project-task-board.test.mjs test/view-projects.test.mjs"
+        },
+        {
+          "name": "Attention Ruler",
+          "entry": "src/ui/project-attention-ruler.js",
+          "selectors": [".ad-ruler", ".ad-ruler__bars", ".ad-ruler__bar", ".ad-ruler__tip", ".ad-ruler-time", ".ad-pin-dock__list"],
+          "verifyCmd": "npm run lint:design && node --test test/attention-time-axis.test.mjs test/project-attention-model.test.mjs"
+        }
+      ]
     },
     {
       "id": "workbench-waves",
@@ -99,7 +149,21 @@
       "testSuites": ["test/project-workbench.test.mjs", "test/staged-queue.test.mjs", "test/reply-inbox.test.mjs", "test/btw-side-questions.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
-      "hostRuntimeVerify": "Node mock + manual"
+      "hostRuntimeVerify": "Node mock + manual",
+      "uiSurfaces": [
+        {
+          "name": "Project Workbench Modal",
+          "entry": "src/ui/workbench/workbench-modal.js",
+          "selectors": [".ad-workbench-dialog", ".ad-modal.ad-workbench", ".ad-wb-guide", ".ad-wb-advanced", ".ad-wb-grid"],
+          "verifyCmd": "npm run lint:design && node --test test/project-workbench.test.mjs"
+        },
+        {
+          "name": "Reply Inbox View",
+          "entry": "src/ui/reply-inbox/reply-inbox-view.js",
+          "selectors": [".ad-inbox", ".ad-inbox__head", ".ad-inbox__list", ".ad-inbox__card", ".ad-reply-modal"],
+          "verifyCmd": "npm run lint:design && node --test test/reply-inbox.test.mjs"
+        }
+      ]
     },
     {
       "id": "menubar-swift-ipc",
@@ -110,7 +174,15 @@
       "testSuites": ["test/menubar-ipc.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
-      "hostRuntimeVerify": "swiftc -typecheck + swiftlint + manual macOS"
+      "hostRuntimeVerify": "swiftc -typecheck + swiftlint + manual macOS",
+      "uiSurfaces": [
+        {
+          "name": "macOS Menu Bar Panel",
+          "entry": "src/menubar/04-views.swift",
+          "selectors": ["DeckPanel", "DeckView", "HeaderBlock", "SessionListView", "SessionCardView", "FooterBlock"],
+          "verifyCmd": "node scripts/sync-menubar-swift.mjs && swiftc -typecheck src/menubar.swift && swiftlint lint src/menubar.swift"
+        }
+      ]
     },
     {
       "id": "data-directory-migration",
@@ -132,7 +204,21 @@
       "testSuites": ["test/platform-and-bridge.test.mjs", "test/desktop-tracking.test.mjs", "test/lint-rules.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
-      "hostRuntimeVerify": "OJ test/verify.js + component-lifecycle-verify.js (real Electron dashboard & project-task-board smoke)"
+      "hostRuntimeVerify": "OJ test/verify.js + component-lifecycle-verify.js (real Electron dashboard & project-task-board smoke)",
+      "uiSurfaces": [
+        {
+          "name": "Sidebar Dashboard",
+          "entry": "src/ui/sidebar/view.js",
+          "selectors": [".ad-view", ".ad-dash", ".ad-head", ".ad-modebar", ".ad-hero", ".ad-nowlist", ".ad-agentgrid"],
+          "verifyCmd": "npm run lint:design && node --test test/platform-and-bridge.test.mjs test/desktop-tracking.test.mjs"
+        },
+        {
+          "name": "Settings Panel",
+          "entry": "src/ui/settings/settings.js",
+          "selectors": [".ad-settings", ".ad-set-sticky", ".ad-set-nav", ".ad-set-tab", ".ad-set-toc", ".ad-set-body", ".ad-delegate-agent"],
+          "verifyCmd": "npm run lint:design && node --test test/settings-experimental.test.mjs test/lint-rules.test.mjs"
+        }
+      ]
     },
     {
       "id": "mobile-zero-node-shim",
@@ -165,7 +251,15 @@
       "testSuites": ["test/onboarding-flow.test.mjs", "test/showcase-flows.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
-      "hostRuntimeVerify": "manual macOS Obsidian live reload + Windows CI"
+      "hostRuntimeVerify": "manual macOS Obsidian live reload + Windows CI",
+      "uiSurfaces": [
+        {
+          "name": "Sidebar Onboarding Card",
+          "entry": "src/ui/sidebar/onboarding-card.js",
+          "selectors": [".ad-onboard-card", ".ad-onboard-card__actions"],
+          "verifyCmd": "npm run lint:design && node --test test/onboarding-flow.test.mjs test/showcase-flows.test.mjs"
+        }
+      ]
     }
   ]
 }

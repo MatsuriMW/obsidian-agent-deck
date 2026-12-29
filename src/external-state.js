@@ -37,7 +37,7 @@ function readProcessList(platform = process.platform) {
   if (platform === "win32") return Promise.resolve("");
   return new Promise((resolve) => {
     try {
-      execFile("/bin/ps", ["-A", "-o", "pid=,ppid=,etime=,args="], { maxBuffer: 16e6 }, (err, stdout) => {
+      execFile("/bin/ps", ["-A", "-o", "pid=,ppid=,etime=,args="], { maxBuffer: 16e6, windowsHide: true }, (err, stdout) => {
         resolve(err ? "" : String(stdout || ""));
       });
     } catch {
