@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.1
+
+- **双语 README 同步 v1.28–v1.29 核心能力与三桶目录结构**。
+  - 更新 `README.zh-CN.md` 与 `README.md`：精简首段介绍并在英文版补齐国内演示镜像链接。
+  - 补充 worktree 自动归并、行为驱动自适应侧栏引导、8 路并发冷扫优化、`Agent Deck/` 三桶默认目录与 `归档/工作日志/` 路径、跨天续聊重复图标别名自愈、`usage-devices/` 分片 CRDT 合并、Memory MCP v2 / Recall Hook v3 / 项目术语表 / 检查点 CAS、多设备与 Obsidian Sync 隔离，以及运行时多语言切换与 iOS < 16.4 兼容说明。
+- **包含自 `1.29.0` 合入以来的文档更新（#89）**。
+  - 在 `AGENTS.md` 新增设计取舍与北极星指标，并在 `.agents/skills/verify/SKILL.md` 补充长会话收口重锚提示。
+
 ## 1.29.0
 
 - **注意力刻度尺「等距时间轴」模式与双模式实时搜索投影（#86）**。
