@@ -123,10 +123,12 @@ function countTopLevelExportedFunctions(ast) {
 
 export function checkGenericFilenameRatchet(filesByRel, legacySet = LEGACY_GENERIC_FILES) {
   const errors = [];
-  const normalized = new Set(Object.keys(filesByRel || {}).map((rel) => String(rel).replace(/\\/g, "/")));
+  const normalizeRel = (rel) => path.posix.normalize(String(rel || "").replace(/\\/g, "/")).replace(/^\.\//, "");
+  const normalized = new Set(Object.keys(filesByRel || {}).map(normalizeRel));
+  const normalizedLegacy = new Set([...legacySet].map(normalizeRel));
   const hint = formatSemanticDirHint();
   for (const rel of [...normalized].sort()) {
-    if (legacySet.has(rel)) continue;
+    if (normalizedLegacy.has(rel)) continue;
     const base = path.posix.basename(rel);
     const depth = (rel.match(/\//g) || []).length;
     if (GENERIC_BUCKET_BASENAME_RE.test(base)) {
@@ -141,7 +143,7 @@ export function checkGenericFilenameRatchet(filesByRel, legacySet = LEGACY_GENER
       );
     }
   }
-  for (const legacy of [...legacySet].sort()) {
+  for (const legacy of [...normalizedLegacy].sort()) {
     if (!normalized.has(legacy)) {
       errors.push(
         `Generic filename ratchet: stale entry "src/${legacy}" in LEGACY_GENERIC_FILES no longer exists; remove it to tighten the ratchet`,

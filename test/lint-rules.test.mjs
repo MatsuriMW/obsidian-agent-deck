@@ -1081,6 +1081,13 @@ test("checkGenericFilenameRatchet enforces zero-legacy names, allows scoped doma
   const stale = arch.checkGenericFilenameRatchet({ "drivers/jsonl-helpers.js": "" }, new Set(["core/old-utils.js"]));
   assert.equal(stale.length, 1);
   assert.ok(stale[0].includes("stale entry") && stale[0].includes("src/core/old-utils.js"));
+
+  const bypass = arch.checkGenericFilenameRatchet({
+    "./core/service.js": "",
+    "core//service.js": "",
+  });
+  assert.equal(bypass.length, 1, bypass.join("\n"));
+  assert.ok(bypass[0].includes("src/core/service.js"), bypass[0]);
 });
 
 test("checkExportedFunctionCap blocks bloated new modules, skips exempt files, and flags stale ratchets", async () => {
