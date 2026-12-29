@@ -77,8 +77,8 @@ import {
   buildClientSessions,
   createClientBridge,
 } from "../src/client-bridge.js";
-import { qoderDesktopDbPaths, inferWorkspaceRoot } from "../src/readers.js";
-import { stepText } from "../src/agent-ingestors.js";
+import { qoderDesktopDbPaths, inferWorkspaceRoot } from "../src/tracking/readers.js";
+import { stepText } from "../src/tracking/agent-ingestors.js";
 import { buildProjectGroups } from "../src/projects/session-groups.js";
 import { recentProjectFolders } from "../src/projects/folders.js";
 import { resetSqliteBinaryCache, resolveSqliteBinary, toSqliteUriPath } from "../src/infra/sqlite.js";
@@ -1068,7 +1068,7 @@ test("Windows Obsidian hardening: isPrimaryMod, winOpenExternalSpec, sanitizeFil
 
   // 5. fs.watch async error events on deleted Windows folders never crash the plugin
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
-  const { watchAgentDir } = await loadPluginBundle("export { watchAgentDir } from './src/agent-watchers.js';");
+  const { watchAgentDir } = await loadPluginBundle("export { watchAgentDir } from './src/tracking/agent-watchers.js';");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-watch-err-"));
   try {
     let errHandler = null;

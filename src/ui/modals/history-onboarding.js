@@ -10,7 +10,7 @@ import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import {
   DEFAULT_HISTORY_CHOICE, estimateAgentHistory, hasHistoryChoice, historyChoiceLabel, historyChoiceOptions,
   historyDays, normalizeHistoryDays,
-} from "../../history-scope.js";
+} from "../../tracking/history-scope.js";
 
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 

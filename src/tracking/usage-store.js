@@ -2,10 +2,10 @@
 
 import fs from "fs";
 import path from "path";
-import { dayKey, dayKeyToday, unionSegs } from "./constants.js";
-import { vaultConfigDir } from "./host/host-bridge.js";
-import { renameWithRetrySync, temporaryFile, writeAtomicSync } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { dayKey, dayKeyToday, unionSegs } from "../constants.js";
+import { vaultConfigDir } from "../host/host-bridge.js";
+import { renameWithRetrySync, temporaryFile, writeAtomicSync } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const fsp = fs.promises;
 

@@ -39,7 +39,7 @@ export function checkDirectiveComments(filesByRel) {
   return errors;
 }
 
-const UI_GRAMMAR_CONSUMER_RE = /^(?:main|notes\/sessions|external-state|menubar\/[^/]+|ui\/(?:sidebar|review|editor|project-board|fractal-board)\/[^/]+)\.js$/;
+const UI_GRAMMAR_CONSUMER_RE = /^(?:main|notes\/sessions|tracking\/external-state|menubar\/[^/]+|ui\/(?:sidebar|review|editor|project-board|fractal-board)\/[^/]+)\.js$/;
 const RAW_GRAMMAR_MARKER_RE = /ad-cont:|ad-child(?:-group|-detail)?:|ad-journal-project|agent-deck:(?:layout|section):|<!--\s*\/?agent-deck-project\b/;
 
 // Titles may contain the brand name. Only flag path literals or direct root joins.
@@ -117,7 +117,7 @@ export function checkGrammarMarkerBoundary(filesByRel) {
 
 const ALLOW_AUTO_TITLE_INDEX_FILES = new Set([
   "core/session-title-core.js",
-  "session-titles.js",
+  "tracking/session-titles.js",
   "journal/session-state.js",
 ]);
 const SESSION_TITLE_CONSUMER_FILES = new Set([
@@ -130,7 +130,7 @@ const SESSION_TITLE_CONSUMER_FILES = new Set([
   "notes/sessions.js",
   "client-bridge.js",
   "delegation/conversation.js",
-  "external-state.js",
+  "tracking/external-state.js",
   "notes/delegation.js",
   "notes/recent-questions.js",
   "journal/spiral-compat.js",
@@ -175,7 +175,7 @@ export function checkSessionTitleBoundary(filesByRel) {
     });
     if (autoTitleIndexHit) {
       errors.push(
-        `Session title boundary violation: src/${norm} indexes menuBarAutoTitles[...] directly; route via src/core/session-title-core.js or src/session-titles.js`,
+        `Session title boundary violation: src/${norm} indexes menuBarAutoTitles[...] directly; route via src/core/session-title-core.js or src/tracking/session-titles.js`,
       );
     }
     for (const sym of [...dupHits].sort()) {
@@ -626,7 +626,7 @@ function extractFrozenStringArray(ast, constName) {
 
 export function checkLocalConfigKeysSync(filesByRel) {
   const errors = [];
-  const dbSource = filesByRel?.["local-state-db.js"];
+  const dbSource = filesByRel?.["tracking/local-state-db.js"];
   if (!dbSource) return errors;
   const dbAst = parseModuleAst(dbSource);
   const registered = new Set([
@@ -634,7 +634,7 @@ export function checkLocalConfigKeysSync(filesByRel) {
     ...extractFrozenStringArray(dbAst, "LOCAL_CONFIG_DERIVED_KEYS"),
   ]);
   if (!registered.size) {
-    errors.push("Local config sync guard: could not read LOCAL_CONFIG_KEYS from src/local-state-db.js");
+    errors.push("Local config sync guard: could not read LOCAL_CONFIG_KEYS from src/tracking/local-state-db.js");
     return errors;
   }
   for (const [rel, code] of Object.entries(filesByRel || {})) {
@@ -651,7 +651,7 @@ export function checkLocalConfigKeysSync(filesByRel) {
             if (prop.type !== "Property" || (prop.computed && prop.key?.type !== "Literal")) continue;
             const key = prop.key?.type === "Identifier" ? prop.key.name : String(prop.key?.value ?? "");
             if (key && !registered.has(key)) {
-              errors.push(`Local config sync drift: src/${norm}:L${prop.loc?.start?.line || 0} writes unregistered key "${key}" via setLocalConfig(); register it in LOCAL_CONFIG_KEYS or LOCAL_CONFIG_DERIVED_KEYS in src/local-state-db.js`);
+              errors.push(`Local config sync drift: src/${norm}:L${prop.loc?.start?.line || 0} writes unregistered key "${key}" via setLocalConfig(); register it in LOCAL_CONFIG_KEYS or LOCAL_CONFIG_DERIVED_KEYS in src/tracking/local-state-db.js`);
             }
           }
         }
@@ -665,7 +665,7 @@ export function checkLocalConfigKeysSync(filesByRel) {
         for (const m of sqlRaw.matchAll(/key\s+IN\s*\(([^)]+)\)/gi)) {
           for (const km of m[1].matchAll(/['"]([^'"]+)['"]/g)) {
             if (!registered.has(km[1])) {
-              errors.push(`Local config sync drift: src/${norm}:L${node.loc?.start?.line || 0} queries unregistered key "${km[1]}" from local_config; register it in LOCAL_CONFIG_KEYS or LOCAL_CONFIG_DERIVED_KEYS in src/local-state-db.js`);
+              errors.push(`Local config sync drift: src/${norm}:L${node.loc?.start?.line || 0} queries unregistered key "${km[1]}" from local_config; register it in LOCAL_CONFIG_KEYS or LOCAL_CONFIG_DERIVED_KEYS in src/tracking/local-state-db.js`);
             }
           }
         }

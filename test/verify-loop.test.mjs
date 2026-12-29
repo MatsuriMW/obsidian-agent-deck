@@ -402,7 +402,7 @@ test("locales, platform, local-state-db, and data-paths route to exact regressio
     assert.ok(platSuites.includes(s), `missing ${s}`);
   }
 
-  const dbPlan = planVerification({ changedFiles: ["src/local-state-db.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const dbPlan = planVerification({ changedFiles: ["src/tracking/local-state-db.js"], featureMap: FEATURE_MAP, mode: "fast" });
   const dbSuites = dbPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
   assert.ok(dbSuites.includes("test/local-state-db.test.mjs"));
   assert.ok(dbSuites.includes("test/windows-compat.test.mjs"));
@@ -671,7 +671,7 @@ test("fast mode routes package-lock.json, knip baseline/ratchet, and check-deplo
 });
 
 test("fast mode routes multi-device sync, session-paths, journal core, tsconfig, and doc navigation", () => {
-  const syncPlan = planVerification({ changedFiles: ["src/plugin-persistence.js", "src/usage-store.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const syncPlan = planVerification({ changedFiles: ["src/plugin-persistence.js", "src/tracking/usage-store.js"], featureMap: FEATURE_MAP, mode: "fast" });
   const syncSuites = syncPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
   assert.ok(syncSuites.includes("test/multi-device-sync.test.mjs"));
   assert.ok(syncSuites.includes("test/fast-check-properties.test.mjs"));

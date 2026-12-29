@@ -333,7 +333,7 @@ test("Issue #71: dynamic lookup tables, prompts, delegation, and context-core em
   const { formatHandoffSection } = await import("../src/context-core/task-handoff.js");
   const { runSessionStartRecall } = await import("../src/context-core/recall-hook.js");
   const { readPluginConfig } = await import("../src/context-core/config.js");
-  const { openLocalStateDb } = await import("../src/local-state-db.js");
+  const { openLocalStateDb } = await import("../src/tracking/local-state-db.js");
   const { vaultStateKey } = await import("../src/infra/platform.js");
   const en = (await import("../src/locales/en.js")).default;
   const CJK = /[\u4e00-\u9fff]/;

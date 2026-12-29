@@ -14,7 +14,7 @@ import {
   defaultCustomTrackingDir,
   normalizeCustomTrackingId,
   resolveCustomTrackingPath,
-} from "../custom-tracking.js";
+} from "../tracking/custom-tracking.js";
 import {
   CUSTOM_SKIP_DIRS as SKIP_DIRS,
   SKIP_SQLITE_NAMES,

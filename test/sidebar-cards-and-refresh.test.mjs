@@ -161,7 +161,7 @@ const { default: path } = await import('node:path');
 test("card scan", async () => {
 
 
-const {AgentUsage} = await import('../src/readers.js');
+const {AgentUsage} = await import('../src/tracking/readers.js');
 const {DEFAULTS, deepMerge} = await import('../src/constants.js');
 const {scanNow} = await import('../src/host/scan-coordinator.js');
 
@@ -371,7 +371,7 @@ const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 
 
-const { sessionProjectName } = await import("../src/readers.js");
+const { sessionProjectName } = await import("../src/tracking/readers.js");
 const J = await import("../src/journal/index.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
 const { AGENT_ORDER } = await import("../src/constants.js");
@@ -853,7 +853,7 @@ const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
 const J = await import('../src/journal/index.js');
 const { dayKeyToday, journalPath } = await import('../src/constants.js');
-const { buildLineProgressInfo } = await import('../src/external-state.js');
+const { buildLineProgressInfo } = await import('../src/tracking/external-state.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 const { nautilusOwnsLine, lineMap, buildDecorations } = await loadPluginBundle(

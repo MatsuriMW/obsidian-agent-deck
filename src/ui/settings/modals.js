@@ -12,7 +12,7 @@ import {
   normalizeCustomTrackingId,
   normalizeCustomTrackingEntry,
   resolveCustomTrackingPath,
-} from "../../custom-tracking.js";
+} from "../../tracking/custom-tracking.js";
 import {
   buildCustomTrackingPrompt,
   detectCustomTrackingFormat,

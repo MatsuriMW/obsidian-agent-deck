@@ -361,7 +361,7 @@ test("Codex assignment refresh reattributes cached days without transcript chang
 
 test("an explicit project wins over an inferred name in either scan order", async () => {
   const { buildProjectGroups } = await import("../src/projects/session-groups.js");
-  const { summarizeDay } = await import("../src/usage-summary.js");
+  const { summarizeDay } = await import("../src/tracking/usage-summary.js");
   const root = normalizeProjectFolder(path.join(os.tmpdir(), "workspace"));
   const agent = "codex";
   const moved = { sid: "moved", agent, cwd: root + "-old", assignedProject: { name: "Editorial", root } };
@@ -1513,7 +1513,7 @@ const { default: assert } = await import('node:assert/strict');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
-const { AgentUsage, UsageStore, isScratchCwd, inferWorkspaceRoot, normalizeProjectRoot, projectName, sessionProjectName, SUMMARY_VERSION, USAGE_CACHE_VERSION } = await import('../src/readers.js');
+const { AgentUsage, UsageStore, isScratchCwd, inferWorkspaceRoot, normalizeProjectRoot, projectName, sessionProjectName, SUMMARY_VERSION, USAGE_CACHE_VERSION } = await import('../src/tracking/readers.js');
 
 test("project label", async () => {
 // --- which directories are machine workspaces -------------------------------

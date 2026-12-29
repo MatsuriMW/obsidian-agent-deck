@@ -33,7 +33,7 @@ import {
   resolveJournalSyncTitle,
   syncAutoTaskTitleLine,
 } from "./session-state.js";
-import { seedAutoTitleIfAbsent } from "../session-titles.js";
+import { seedAutoTitleIfAbsent } from "../tracking/session-titles.js";
 import { t } from "../i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize.js";
 import { buildJournalOrdering, isCustomOrdering } from "./ordering.js";

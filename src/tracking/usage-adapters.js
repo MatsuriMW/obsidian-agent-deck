@@ -2,7 +2,7 @@
 
 import fs from "fs";
 import os from "os";
-import { dayKey } from "./constants.js";
+import { dayKey } from "../constants.js";
 import { historyScopeToken } from "./history-scope.js";
 import {
   desktopSessions,
@@ -10,14 +10,14 @@ import {
   DELEGATING_SQLITE_AGENTS,
   delegatedSidsFor,
 } from "./desktop-sessions.js";
-import { t3CodeDataDir } from "./adapters/t3code-sessions.js";
+import { t3CodeDataDir } from "../adapters/t3code-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
-import { getDriver, listProjectDrivers, listSessionBatchDrivers, listSqliteDrivers } from "./drivers/index.js";
-import { normalizeClientProjectFolders } from "./projects/folders.js";
-import { isPlaceholderClientTitle } from "./host/session-paths.js";
+import { getDriver, listProjectDrivers, listSessionBatchDrivers, listSqliteDrivers } from "../drivers/index.js";
+import { normalizeClientProjectFolders } from "../projects/folders.js";
+import { isPlaceholderClientTitle } from "../host/session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
-import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh/cache-paths.js";
-import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "./adapters/sqlite-session-helpers.js";
+import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "../remote-ssh/cache-paths.js";
+import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "../adapters/sqlite-session-helpers.js";
 import { buildFilesBySid } from "./usage-summary.js";
 
 export { discoverCustomSqliteDbs, t3CodeDataDir };

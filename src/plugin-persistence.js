@@ -5,7 +5,7 @@ import path from "path";
 import { normalizeLoadedSettings } from "./constants.js";
 import { agentDeckHomeDir, isTempPath, isTestRuntime, pathKey, writeAtomicSync } from "./infra/platform.js";
 import { currentLanguage } from "./i18n.js";
-import { LOCAL_CONFIG_DERIVED_KEYS, LOCAL_CONFIG_KEYS, RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
+import { LOCAL_CONFIG_DERIVED_KEYS, LOCAL_CONFIG_KEYS, RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./tracking/local-state-db.js";
 import { syncModelGroups } from "./model-groups.js";
 import { projectKey, readSidebarProjectDetail, sidebarProjectKey } from "./projects/folders.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

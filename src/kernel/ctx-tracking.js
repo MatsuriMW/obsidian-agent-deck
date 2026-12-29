@@ -1,7 +1,7 @@
 // Tracking & scan bounded context: session discovery, watchers, local-tracking gate, models & external state.
 
-import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } from "../readers.js";
-import * as watchers from "../agent-watchers.js";
+import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } from "../tracking/readers.js";
+import * as watchers from "../tracking/agent-watchers.js";
 import * as scanCoord from "../host/scan-coordinator.js";
 import * as historyOnboarding from "../ui/modals/history-onboarding.js";
 import * as spiralCompat from "../journal/spiral-compat.js";

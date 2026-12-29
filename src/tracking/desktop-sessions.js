@@ -1,6 +1,6 @@
 // Desktop SQLite databases are read in a read-only transaction; no daemon, model call or database write.
-import { AGENTS } from "./constants.js";
-import { stripQwenWorkContext } from "./core/prompt-text.js";
+import { AGENTS } from "../constants.js";
+import { stripQwenWorkContext } from "../core/prompt-text.js";
 import {
   desktopQuery,
   desktopTime,
@@ -10,11 +10,11 @@ import {
   openCodeSqliteMessages,
   openCodeSqliteSessions,
   toSqliteUriPath,
-} from "./adapters/sqlite-session-helpers.js";
-import { cindyDelegatedSids } from "./adapters/cindy-sessions.js";
-import { orcaDelegatedSids } from "./adapters/orca-sessions.js";
-import { t3CodeDelegatedSids } from "./adapters/t3code-sessions.js";
-import { getDriver, listDrivers } from "./drivers/index.js";
+} from "../adapters/sqlite-session-helpers.js";
+import { cindyDelegatedSids } from "../adapters/cindy-sessions.js";
+import { orcaDelegatedSids } from "../adapters/orca-sessions.js";
+import { t3CodeDelegatedSids } from "../adapters/t3code-sessions.js";
+import { getDriver, listDrivers } from "../drivers/index.js";
 
 export {
   toSqliteUriPath,

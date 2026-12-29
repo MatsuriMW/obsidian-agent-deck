@@ -3,15 +3,11 @@ import path from "node:path";
 import { normalizeArchRel, parseModuleAst } from "./ast-primitives.mjs";
 
 export const LEGACY_ROOT_JS_FILES = new Set([
-  "agent-assets.js", "agent-ingestors.js", "agent-registry.js", "agent-watchers.js",
-  "analytics.js", "aux-session-meta.js", "client-bridge.js", "constants.js",
-  "custom-tracking.js", "data-directory.js", "data-paths.js", "desktop-sessions.js",
-  "external-state.js", "history-scope.js", "i18n.js", "llm.js",
-  "local-state-db.js", "model-groups.js", "plugin-commands.js", "plugin-diagnostics.js",
-  "plugin-persistence.js", "readers.js", "scan-worker-client.js", "scan-worker-payload.js",
-  "scan-worker.js", "security-audit.js", "security.js", "session-titles.js",
-  "stream-log-reader.js", "trace.js", "ui-lifecycle.js", "usage-adapters.js",
-  "usage-cache.js", "usage-store.js", "usage-summary.js", "welcome-demo.js",
+  "agent-assets.js", "agent-registry.js", "client-bridge.js", "constants.js",
+  "data-directory.js", "data-paths.js", "i18n.js", "llm.js",
+  "model-groups.js", "plugin-commands.js", "plugin-diagnostics.js", "plugin-persistence.js",
+  "security-audit.js", "security.js", "trace.js", "ui-lifecycle.js",
+  "welcome-demo.js",
 ]);
 
 export const SEMANTIC_DIR_HINTS = Object.freeze({

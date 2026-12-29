@@ -205,8 +205,8 @@ const {
   codexStateFiles,
   pickCodexThreadTitle,
   isPlaceholderClientTitle,
-} = await import("../src/readers.js");
-const { desktopQuery } = await import("../src/desktop-sessions.js");
+} = await import("../src/tracking/readers.js");
+const { desktopQuery } = await import("../src/tracking/desktop-sessions.js");
 const { readCursorDbMeta } = await import("../src/adapters/cursor-sessions.js");
 const {
   loadNodeSqlite,

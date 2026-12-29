@@ -7,30 +7,30 @@ import {
   AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, defaultModelFor,
 } from "../constants.js";
 import { isTestRuntime } from "../infra/platform.js";
-import { RUNTIME_STATE_KEYS } from "../local-state-db.js";
+import { RUNTIME_STATE_KEYS } from "../tracking/local-state-db.js";
 import { saveRuntimeState } from "../plugin-persistence.js";
-import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "../usage-cache.js";
-import { applyScanDelta } from "../scan-worker-client.js";
+import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "../tracking/usage-cache.js";
+import { applyScanDelta } from "../tracking/scan-worker-client.js";
 import { syncBtwFeedToVault } from "../notes/recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "../remote-ssh/config.js";
-import { AgentUsage, collectRemoteHostDays } from "../readers.js";
+import { AgentUsage, collectRemoteHostDays } from "../tracking/readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "../ui/settings/agents.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "../delegation/harness-detect.js";
 import { safeRun } from "../core/runtime-guard.js";
-import { refreshAgentWatchers, closeAllAgentWatchers } from "../agent-watchers.js";
+import { refreshAgentWatchers, closeAllAgentWatchers } from "../tracking/agent-watchers.js";
 import { effectiveDayCutoff } from "../journal/spiral-compat.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { t } from "../i18n.js";
 import { KERNEL_EVENTS } from "../kernel/event-bus.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 import * as J from "../journal/index.js";
-import { ensureHistoryScopes, withHistoryAtLeast } from "../history-scope.js";
+import { ensureHistoryScopes, withHistoryAtLeast } from "../tracking/history-scope.js";
 
 export { agentCatalog } from "../agent-registry.js";
 export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralUsageSnapshot } from "../journal/spiral-compat.js";
 export {
   extStateSig, refreshExternalState, pollExternalState, applyExternalState, lineProgressInfo, liveSessions, recentSessions,
-} from "../external-state.js";
+} from "../tracking/external-state.js";
 export { initLocalStateDb, saveRuntimeState, savePluginSettings, savePluginJobs } from "../plugin-persistence.js";
 
 const fsp = fs.promises;

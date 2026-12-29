@@ -6,7 +6,7 @@ import { AGENT_ORDER, dayKey, isDelegatedSession, unionSegs } from "../constants
 import { agentCatalog } from "../agent-registry.js";
 import { shortSessionId } from "./core.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
-import { SUMMARY_VERSION } from "../usage-store.js";
+import { SUMMARY_VERSION } from "../tracking/usage-store.js";
 import { vaultConfigDir } from "../host/host-bridge.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "../infra/platform.js";

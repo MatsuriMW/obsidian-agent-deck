@@ -26,7 +26,7 @@ import {
   fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, subtreeEnd, ancestorLines,
   itemLineFor, parentItem, contentSpan, blockLinesForRange, groupRowsEdit, collectSelectedRootLines,
 } from "../src/core/outline.js";
-import { registerAgentIngestor, getAgentIngestor, ingestAgentLine } from "../src/agent-ingestors.js";
+import { registerAgentIngestor, getAgentIngestor, ingestAgentLine } from "../src/tracking/agent-ingestors.js";
 import { registerRunnerClass, getRunnerClasses } from "../src/delegation/runners.js";
 
 test("ManagedTimers tracks and disposes all timers and ignores new ones after dispose", () => {
@@ -533,8 +533,8 @@ test("Batch 4 regressions: SQLite discovery, stream roots/walkDepth, and Hook sp
     listPostScanDrivers,
     listHookDrivers,
   } = await import("../src/drivers/index.js");
-  const { desktopDatabases, desktopDatabasesAsync } = await import("../src/usage-adapters.js");
-  const { AgentUsage } = await import("../src/readers.js");
+  const { desktopDatabases, desktopDatabasesAsync } = await import("../src/tracking/usage-adapters.js");
+  const { AgentUsage } = await import("../src/tracking/readers.js");
 
   assert.deepEqual(
     listSqliteDrivers().map((d) => d.id),
@@ -568,8 +568,8 @@ test("Batch 4 regressions: SQLite discovery, stream roots/walkDepth, and Hook sp
 
 test("Batch 5 regressions: 6 non-streaming sessionBatch drivers and pure L0 settings-migrations parity", async () => {
   const { getDriver, listSessionBatchDrivers } = await import("../src/drivers/index.js");
-  const { runSessionBatchDriver } = await import("../src/usage-adapters.js");
-  const { AgentUsage } = await import("../src/readers.js");
+  const { runSessionBatchDriver } = await import("../src/tracking/usage-adapters.js");
+  const { AgentUsage } = await import("../src/tracking/readers.js");
   const {
     LEGACY_DSH_PRESETS,
     deepMerge: rawDeepMerge,

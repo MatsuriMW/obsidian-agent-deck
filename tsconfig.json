@@ -31,9 +31,9 @@
     "src/memory/graph.js",
     "src/delegation/workflow.js",
     "src/delegation/staged-queue.js",
-    "src/local-state-db.js",
+    "src/tracking/local-state-db.js",
     "src/plugin-persistence.js",
-    "src/usage-store.js",
+    "src/tracking/usage-store.js",
     "src/host/session-paths.js",
     "src/journal/core.js",
     "src/journal/ordering.js"

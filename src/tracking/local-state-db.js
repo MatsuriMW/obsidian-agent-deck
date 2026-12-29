@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { renameWithRetrySync, rmWithRetrySync, vaultStateKey } from "./infra/platform.js";
-import { loadNodeSqlite } from "./infra/sqlite.js";
+import { renameWithRetrySync, rmWithRetrySync, vaultStateKey } from "../infra/platform.js";
+import { loadNodeSqlite } from "../infra/sqlite.js";
 
 export { vaultStateKey };
 export const LOCAL_STATE_DB_VERSION = 2;

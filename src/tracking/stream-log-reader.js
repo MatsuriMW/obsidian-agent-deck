@@ -3,11 +3,11 @@
 import fs from "fs";
 import path from "path";
 import { decompress } from "fzstd";
-import { AGENTS } from "./constants.js";
-import { pathKey, splitLines, stripBom } from "./infra/platform.js";
+import { AGENTS } from "../constants.js";
+import { pathKey, splitLines, stripBom } from "../infra/platform.js";
 import { codexPrefixChanged, isCodexLog, resetCodexHeader } from "./agent-ingestors.js";
-import { isSkippedCustomDir, resolveDirEntryAsync } from "./adapters/generic-jsonl-sessions.js";
-import { getDriver } from "./drivers/index.js";
+import { isSkippedCustomDir, resolveDirEntryAsync } from "../adapters/generic-jsonl-sessions.js";
+import { getDriver } from "../drivers/index.js";
 
 const fsp = fs.promises;
 

@@ -4,7 +4,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { ingestAntigravityLine } from "../agent-ingestors.js";
+import { ingestAntigravityLine } from "../tracking/agent-ingestors.js";
 import { discoverAntigravityProjects } from "../adapters/antigravity-workspace.js";
 import { cleanUserPrompt, isPromptText } from "../core/prompt-text.js";
 import { splitLines, stripBom } from "../infra/platform.js";

@@ -1,6 +1,6 @@
 import { legacyDataPaths, resolveDataPaths } from "../../data-paths.js";
 import { isDelegatedSession, journalPath } from "../../constants.js";
-import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "../../analytics.js";
+import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "../../tracking/analytics.js";
 import { compactStringDigest } from "../../infra/platform.js";
 import { parseAuditSummary } from "../../security-audit.js";
 import { resolveSessionDisplayTitle } from "../../core/session-title-core.js";

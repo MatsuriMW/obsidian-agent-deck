@@ -5,9 +5,9 @@ import path from "node:path";
 import test from "node:test";
 
 import { DEFAULTS, deepMerge, normalizeLoadedSettings } from "../src/constants.js";
-import { openLocalStateDb, RUNTIME_STATE_KEYS, vaultStateKey } from "../src/local-state-db.js";
+import { openLocalStateDb, RUNTIME_STATE_KEYS, vaultStateKey } from "../src/tracking/local-state-db.js";
 import { readPluginConfig } from "../src/context-core/config.js";
-import { UsageStore, mergeUsageDayRecords } from "../src/usage-store.js";
+import { UsageStore, mergeUsageDayRecords } from "../src/tracking/usage-store.js";
 import { cleanCompletedIdentifiers, collectOwnedCleanupIds, makeBlockId } from "../src/journal/core.js";
 import { sidebarProjectKey } from "../src/projects/folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";

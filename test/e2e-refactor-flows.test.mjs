@@ -9,10 +9,10 @@ import Module, { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_AGENT_IDS, dayKeyToday } from "../src/constants.js";
-import { syncCustomTrackingRegistry } from "../src/custom-tracking.js";
+import { syncCustomTrackingRegistry } from "../src/tracking/custom-tracking.js";
 import { linkLine, parseLink } from "../src/journal/core.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
-import { USAGE_CACHE_VERSION } from "../src/usage-cache.js";
+import { USAGE_CACHE_VERSION } from "../src/tracking/usage-cache.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -1097,7 +1097,7 @@ test("E2E Flow 5: MiniMax & T3 Code SQLite adapters + AgentUsage/UsageStore/cach
     assert.equal(unpacked.seenEvents.has("e1"), true);
     assert.equal(unpacked.transcript, "cursor-ok");
 
-    const { UsageStore } = await import("../src/usage-store.js");
+    const { UsageStore } = await import("../src/tracking/usage-store.js");
     const storeFile = path.join(tmp, "usage.json");
     const uStore = new UsageStore({ settings: {} }, {});
     await uStore.load(storeFile);

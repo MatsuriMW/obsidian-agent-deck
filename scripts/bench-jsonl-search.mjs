@@ -8,7 +8,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, deepMerge } from "../src/constants.js";
-import { AgentUsage } from "../src/readers.js";
+import { AgentUsage } from "../src/tracking/readers.js";
 import { ingestClaudeLine } from "../src/adapters/claude-jsonl.js";
 import { ingestCodexLine } from "../src/adapters/codex-jsonl.js";
 import { ftsFilePath, loadNodeSqlite, searchFtsIndex, syncFtsIndex } from "../src/context-core/fts-index.js";

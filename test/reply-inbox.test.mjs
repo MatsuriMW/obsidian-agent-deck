@@ -475,7 +475,7 @@ test("suggestOptions 支持英文选项列表 A)/B) 与 or/vs", () => {
 {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const { cleanUserPrompt,isPromptText,AgentUsage } = await import('../src/readers.js');
+const { cleanUserPrompt,isPromptText,AgentUsage } = await import('../src/tracking/readers.js');
 const J = await import('../src/journal/index.js');
 const reply='<send_user_message_question_reply>\n'+JSON.stringify([{questionItemId:'id',question:'版本号用哪个？',answer:'用 1.9.6'}])+'\n</send_user_message_question_reply>';
 test('confirmation replies preserve the chosen answer without transport tags or internal IDs',()=>{

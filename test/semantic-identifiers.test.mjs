@@ -328,7 +328,7 @@ const { AGENT_LINE_RE,
   scanLimitQueue,
   resolveExternalState,
   parseTaskProgress,
-  buildLineProgressInfo } = await import('../src/external-state.js');
+  buildLineProgressInfo } = await import('../src/tracking/external-state.js');
 
 test("scanAgentWait reads state files and releases entries once parent pid spawns shell-snapshot", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wait-"));

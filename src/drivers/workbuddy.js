@@ -4,7 +4,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { ingestWorkbuddyLine } from "../agent-ingestors.js";
+import { ingestWorkbuddyLine } from "../tracking/agent-ingestors.js";
 import { createAcpDriver, createJsonlDriver } from "./driver-contract.js";
 import {
   discoverJsonlFiles,

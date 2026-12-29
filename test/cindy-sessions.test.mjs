@@ -49,8 +49,8 @@ process.env.XDT_USER_DATA_DIR = "";
 process.env.T3_DATA_DIR = t3Dir;
 
 const { cindyDataDirs, cindyDatabases, cleanCindyText } = await import("../src/adapters/cindy-sessions.js");
-const { desktopQuery, toSqliteUriPath, desktopSessions, desktopMessages, cindyDelegatedSids, t3CodeDelegatedSids } = await import("../src/desktop-sessions.js");
-const { AgentUsage, USAGE_CACHE_VERSION, projectName, isScratchCwd, normalizeProjectRoot } = await import("../src/readers.js");
+const { desktopQuery, toSqliteUriPath, desktopSessions, desktopMessages, cindyDelegatedSids, t3CodeDelegatedSids } = await import("../src/tracking/desktop-sessions.js");
+const { AgentUsage, USAGE_CACHE_VERSION, projectName, isScratchCwd, normalizeProjectRoot } = await import("../src/tracking/readers.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday } = await import("../src/constants.js");
 const { AGENT_IMAGES } = await import("../src/agent-assets.js");
 const { hasAgentCapability, canContinueSession } = await import("../src/agent-registry.js");

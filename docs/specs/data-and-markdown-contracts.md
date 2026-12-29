@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/journal/spiral-compat.js`、`src/journal/conclusion.js`、`src/notes/updates.js`、`src/journal/autolog.js`、`src/journal/sync.js`、`src/menubar/ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/tracking/readers.js`、`src/tracking/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/journal/spiral-compat.js`、`src/journal/conclusion.js`、`src/notes/updates.js`、`src/journal/autolog.js`、`src/journal/sync.js`、`src/menubar/ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 
 ## 1. 日记任务行与 AI 记录
@@ -25,7 +25,7 @@
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
 - **AI 结论行格式与图标渲染（`src/ui/record-views/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（无 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
-- **轮次文本不跨轮泄漏（`startRound`）**：`src/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
+- **轮次文本不跨轮泄漏（`startRound`）**：`src/tracking/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
 - **记录粒度**：简略 / 标准 / 详细（上限 `1000` / `3000` 字），变更仅作用于新开始轮次。
 - **分区标记坏了分级无损自愈（`src/journal/layout.js` `healJournalLayout`）**：校验失败抛 `JOURNAL_LAYOUT_INCOMPLETE`，`organizeJournal`/`JournalOrganizer` 三层处理：① `repairJournalLayout`（非围栏拆行/去重框/补开闭/缺 1 分区按 `## 标题` 包回/`- ---` 还原 `---`）；② `stripJournalLayout` 后若 `hasBoundedJournalFrame` 识别到 `≥2` 个 `---`+`## 标题` 分区则无损重组；③ 仍失败才弹 `JournalMarkerModal`。`settings.journalMarkerIntroShown` 仅控首次说明，「现在整理一次」扫近 14 天可愈直修、余合并询问。
 - **💬 结论分类与句法抽取（`src/journal/index.js` / `src/journal/conclusion.js`）**：`conclusionKind()` 区分 `code`（上限 `conclusionMaxCode` 默认 `90`）与 `qa`（上限 `conclusionMaxQA` 默认 `200`；多轮合并 `conclusionMaxMerge` 默认 `180`；润色超时 `roundPolishTimeout` 默认 `60s`；4 档 `conclusionStyle`）。`conclusionSentence()` 按四级取「最后落点」：① 显式结论段；② 不超预算的单自然段；③ 末 6 段逆序跳过客套与下一步问句的首句实质句；④ 退回末段。润色成功优先模型 `summary`；`❓` 走 `oneSentenceConclusion()` 取开头。

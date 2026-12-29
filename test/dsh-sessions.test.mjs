@@ -117,7 +117,7 @@ const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { default: zlib } = await import('node:zlib');
-const { AgentUsage, isPromptText, cleanUserPrompt } = await import('../src/readers.js');
+const { AgentUsage, isPromptText, cleanUserPrompt } = await import('../src/tracking/readers.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 
 const now = Date.now();
@@ -212,7 +212,7 @@ console.log("PASS DSH logs: time-context and skill-catalogue messages never beco
 // 多步轮次：上一轮最后那句话不能漏进下一轮的结论；没有文字的轮次结论为空。
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { startRound, finishRound, ingestDshLine } = await import('../src/agent-ingestors.js');
+const { startRound, finishRound, ingestDshLine } = await import('../src/tracking/agent-ingestors.js');
 
 test("dsh rounds", async () => {
 // 1) startRound 换轮时把 live 上的上轮文本清掉

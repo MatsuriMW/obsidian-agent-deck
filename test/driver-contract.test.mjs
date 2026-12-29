@@ -23,7 +23,7 @@ const {
   createAcpDriver,
 } = await import("../src/drivers/driver-contract.js");
 const { getDriver, hasDriver, listDrivers, listDriversByKind } = await import("../src/drivers/index.js");
-const { desktopSessions, desktopMessages } = await import("../src/desktop-sessions.js");
+const { desktopSessions, desktopMessages } = await import("../src/tracking/desktop-sessions.js");
 const { detectInstalledHarnesses } = await import("../src/delegation/harness-detect.js");
 const { conversationMessages } = await import("../src/delegation/conversation.js");
 const { hermesDbPaths, hermesDbPathsAsync } = await import("../src/drivers/hermes.js");
@@ -249,7 +249,7 @@ test("Hardcoded per-agent tables in harness-detect / desktop-sessions / conversa
   assert.ok(detectSrc.includes("listDrivers()"), "harness-detect iterates registered drivers");
   assert.equal(/qwenWorkHome|grokBotPersistenceDir|doubaoWorkIndexedDbDir/.test(detectSrc), false, "harness-detect has no per-agent adapter imports");
 
-  const desktopSrc = fs.readFileSync(path.resolve("src/desktop-sessions.js"), "utf8");
+  const desktopSrc = fs.readFileSync(path.resolve("src/tracking/desktop-sessions.js"), "utf8");
   assert.ok(desktopSrc.includes("getDriver(") && desktopSrc.includes("listDrivers()"), "desktop-sessions dispatches via driver registry");
   assert.equal(/SELECT\s+session_id\s+AS\s+sid.*chat_sessions/.test(desktopSrc), false, "qoder SQL moved out of desktop-sessions facade");
 

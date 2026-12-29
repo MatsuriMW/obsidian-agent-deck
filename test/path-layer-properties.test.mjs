@@ -11,7 +11,7 @@ import * as SP from "../src/host/session-paths.js";
 import * as PF from "../src/projects/folders.js";
 import * as SG from "../src/projects/session-groups.js";
 import { isDemoFile } from "../src/data-paths.js";
-import { vaultStateKey } from "../src/local-state-db.js";
+import { vaultStateKey } from "../src/tracking/local-state-db.js";
 import { isPathContainedIn } from "../src/context-core/config.js";
 import { publishSharedMemory } from "../src/context-core/shared-memory.js";
 import { serializeMemoryFile } from "../src/memory/store.js";

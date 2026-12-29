@@ -26,7 +26,7 @@ if (process.platform === "win32") {
 
 const CS = await import("../src/adapters/cursor-sessions.js");
 const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
-const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/tracking/readers.js");
 const { JournalSync } = await import("../src/journal/sync.js");
 const { conversationMessages, conversationMarkdown, readConversation, archiveConversation } = await import("../src/delegation/conversation.js");
 const J = await import("../src/journal/index.js");
@@ -443,7 +443,7 @@ test("isCursorRunning detects Cursor main executable across platforms without fa
   assert.equal(await CS.isCursorRunning({ platform: "darwin", exec: fakeExec("", new Error("ps failed")) }), false);
 });
 
-const { maybePromptCursorHooks } = await import("../src/agent-watchers.js");
+const { maybePromptCursorHooks } = await import("../src/tracking/agent-watchers.js");
 
 test("maybePromptCursorHooks asks once when Cursor opens and installs hooks on click", async () => {
   function makeEl(tag, opts = {}) {
@@ -830,8 +830,8 @@ const { resolveInstalledAgentBinary, parseScutilProxy, cleanEnv, resetSystemProx
 const { canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
 const { ingestCursorEvent } = await import("../src/adapters/cursor-sessions.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
-const { AgentUsage } = await import("../src/readers.js");
-const { ingestCodexLine, ingestDshLine } = await import("../src/agent-ingestors.js");
+const { AgentUsage } = await import("../src/tracking/readers.js");
+const { ingestCodexLine, ingestDshLine } = await import("../src/tracking/agent-ingestors.js");
 const { JournalSync } = await import("../src/journal/sync.js");
 const { destinations, defaultDestination } = await import("../src/delegation/workflow.js");
 

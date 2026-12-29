@@ -1,9 +1,9 @@
 // Agent Deck — per-day summary aggregation and live/recent session views.
 
-import { unionSegs } from "./constants.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { pathKey } from "./infra/platform.js";
-import { formatHostProjectLabel } from "./remote-ssh/host-labels.js";
+import { unionSegs } from "../constants.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { pathKey } from "../infra/platform.js";
+import { formatHostProjectLabel } from "../remote-ssh/host-labels.js";
 import {
   disambiguateProjectLabels,
   isPlaceholderClientTitle,
@@ -11,8 +11,8 @@ import {
   normalizeProjectRoot,
   projectName,
   sessionProjectIdentity,
-} from "./host/session-paths.js";
-import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
+} from "../host/session-paths.js";
+import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
 
 export const AI_IDLE = 5;            // minutes between two events still counted as one working span
 const LIVE_STALE = 90 * 1000; // a running session with no new event for this long reads as quiet

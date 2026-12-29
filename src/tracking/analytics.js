@@ -1,8 +1,8 @@
 // Dashboard calculations use saved day buckets, never lifetime session totals.
-import { unionSegs } from "./constants.js";
-import { matchesHostFilter } from "./remote-ssh/host-labels.js";
-import * as J from "./journal/index.js";
-import { LIST_RE, fencedLines, ownersOf, subtreeEnd, parseMirrorRef } from "./core/outline.js";
+import { unionSegs } from "../constants.js";
+import { matchesHostFilter } from "../remote-ssh/host-labels.js";
+import * as J from "../journal/index.js";
+import { LIST_RE, fencedLines, ownersOf, subtreeEnd, parseMirrorRef } from "../core/outline.js";
 
 export function calendarDays(from, to) {
   const days = [];

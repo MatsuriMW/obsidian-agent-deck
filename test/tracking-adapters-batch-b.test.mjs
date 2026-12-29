@@ -15,7 +15,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-grokbot-test-"));
 process.env.HOME = tmpRoot;
 
 const GB = await import("../src/adapters/grok-bot-sessions.js");
-const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/tracking/readers.js");
 const { conversationMessages, conversationTitle, conversationMarkdown, readConversation, archiveConversation } = await import("../src/delegation/conversation.js");
 const J = await import("../src/journal/index.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday, startOfDay } = await import("../src/constants.js");
@@ -452,7 +452,7 @@ const { DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { Delegator } = await import("../src/delegation/delegation.js");
 const { resolveInstalledAgentBinary } = await import("../src/delegation/runners.js");
 const { canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
-const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/tracking/readers.js");
 const { destinations, defaultDestination } = await import("../src/delegation/workflow.js");
 
 test("discoverKimiCodeSessions discovers wire.jsonl + state.json + workspaces.json", () => {
@@ -795,10 +795,10 @@ const { acpAgents,
   usesDeckSessionLink,
   getAgentCapability } = await import('../src/agent-registry.js');
 const { acpSpawnArgs, findAgentBinary, AcpRunner } = await import('../src/delegation/runners.js');
-const { desktopSessions, desktopMessages } = await import('../src/desktop-sessions.js');
+const { desktopSessions, desktopMessages } = await import('../src/tracking/desktop-sessions.js');
 const { resolveSqliteBinary } = await import('../src/infra/sqlite.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
-const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/readers.js');
+const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/tracking/readers.js');
 const { readConversation } = await import('../src/delegation/conversation.js');
 const { detectInstalledHarnesses } = await import('../src/delegation/harness-detect.js');
 const { destinations, defaultDestination, canOpenClient } = await import('../src/delegation/workflow.js');
@@ -1142,7 +1142,7 @@ if (process.platform === "win32") {
 }
 
 const TS = await import("../src/adapters/trae-sessions.js");
-const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/tracking/readers.js");
 const { conversationMessages, conversationMarkdown, readConversation } = await import("../src/delegation/conversation.js");
 const { extractToolCallsFromJsonl } = await import("../src/security-audit.js");
 const J = await import("../src/journal/index.js");
@@ -1523,7 +1523,7 @@ test("Trae delegation supports `traecli acp serve` when CLI exists and desktop h
   }
 });
 
-const { maybePromptTraeHooks } = await import("../src/agent-watchers.js");
+const { maybePromptTraeHooks } = await import("../src/tracking/agent-watchers.js");
 
 test("maybePromptTraeHooks prompts once when Trae is running and installs hooks on click", async () => {
   function makeEl(tag, opts = {}) {

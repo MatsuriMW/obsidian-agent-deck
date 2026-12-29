@@ -27,10 +27,10 @@ const { expandedPathEntries,
   isAllowPermissionOption,
   pickPermissionOption,
   AcpRunner } = await import('../src/delegation/runners.js');
-const { desktopSessions, desktopMessages, hermesTime } = await import('../src/desktop-sessions.js');
+const { desktopSessions, desktopMessages, hermesTime } = await import('../src/tracking/desktop-sessions.js');
 const { resolveSqliteBinary } = await import('../src/infra/sqlite.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
-const { AgentUsage, projectName, normalizeProjectRoot, USAGE_CACHE_VERSION } = await import('../src/readers.js');
+const { AgentUsage, projectName, normalizeProjectRoot, USAGE_CACHE_VERSION } = await import('../src/tracking/readers.js');
 const { conversationMessages, readConversation } = await import('../src/delegation/conversation.js');
 const { destinations, defaultDestination, canOpenClient } = await import('../src/delegation/workflow.js');
 const { Delegator } = await import('../src/delegation/delegation.js');

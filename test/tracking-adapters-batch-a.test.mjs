@@ -257,7 +257,7 @@ const { diffCodexTokenUsage,
   extractCodexTokenSnapshot } = await import('../src/adapters/transcript-usage-core.js');
 const { AGENTS, AGENT_ORDER, DEFAULTS, deepMerge } = await import('../src/constants.js');
 const { HARNESS_DETECTION_VERSION } = await import('../src/delegation/harness-detect.js');
-const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/readers.js');
+const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/tracking/readers.js');
 
 function writeJson(filePath, obj) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });

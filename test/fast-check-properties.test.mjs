@@ -5,7 +5,7 @@ import * as P from "../src/infra/platform.js";
 import { cleanUserNoteLine } from "../src/context-core/note-hygiene.js";
 import { pickMemoriesFromEntries } from "../src/core/memory-query-core.js";
 import { commitNoteIfUnchanged } from "../src/notes/updates.js";
-import { mergeUsageDayRecords } from "../src/usage-store.js";
+import { mergeUsageDayRecords } from "../src/tracking/usage-store.js";
 import { formatCrossDayAlias } from "../src/journal/core.js";
 
 const FC_SEED = Number.parseInt(process.env.FC_SEED || "20261224", 10) || 20261224;

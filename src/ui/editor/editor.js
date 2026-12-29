@@ -23,7 +23,7 @@ import { activeJob, agentDropMeta } from "../../delegation/workflow.js";
 import { ANSWER_RE, QUESTION_RE, latestWrittenAnswer, openQuestionAtLine } from "../../notes/thread-replies.js";
 import { owningSessionTask } from "../../delegation/payload.js";
 import { isPrimaryMod } from "../../host/host-bridge.js";
-import { RESULT_LINE_RE, SUB_LINE_RE } from "../../external-state.js";
+import { RESULT_LINE_RE, SUB_LINE_RE } from "../../tracking/external-state.js";
 import {
   SESSION_MIME,
   ITEM_MIME,

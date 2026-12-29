@@ -5,11 +5,11 @@ import path from "node:path";
 import test from "node:test";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { compactStringDigest } from "../src/infra/platform.js";
-import { openLocalStateDb } from "../src/local-state-db.js";
-import { loadUsageCacheSqlite, saveUsageCacheSqlite } from "../src/usage-cache.js";
-import { computeScanDelta } from "../src/scan-worker.js";
-import { applyScanDelta } from "../src/scan-worker-client.js";
-import { AgentUsage } from "../src/readers.js";
+import { openLocalStateDb } from "../src/tracking/local-state-db.js";
+import { loadUsageCacheSqlite, saveUsageCacheSqlite } from "../src/tracking/usage-cache.js";
+import { computeScanDelta } from "../src/tracking/scan-worker.js";
+import { applyScanDelta } from "../src/tracking/scan-worker-client.js";
+import { AgentUsage } from "../src/tracking/readers.js";
 import { DEFAULTS, deepMerge } from "../src/constants.js";
 import { loadNodeSqlite } from "../src/infra/sqlite.js";
 

@@ -268,7 +268,7 @@ console.log('PASS done flip: indentation, checkbox, timestamp and body survive, 
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
 const J = await import('../src/journal/index.js');
-const { cleanUserPrompt, applyTaskTool, AgentUsage } = await import('../src/readers.js');
+const { cleanUserPrompt, applyTaskTool, AgentUsage } = await import('../src/tracking/readers.js');
 
 test("bindInto, ^ad-* block tracking, multi-round merging, and step tracking", async () => {
 let fail = 0;
