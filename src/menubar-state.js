@@ -14,7 +14,7 @@ import {
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
 } from "./project-workbench.js";
 import { isAmbientSession } from "./staged-queue.js";
-import { remoteHostLabel } from "./remote-ssh-config.js";
+import { remoteHostLabel } from "./remote-ssh/host-labels.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "./spiral-compat.js";
 

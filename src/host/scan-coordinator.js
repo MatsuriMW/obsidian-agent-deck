@@ -12,7 +12,7 @@ import { saveRuntimeState } from "../plugin-persistence.js";
 import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "../usage-cache.js";
 import { applyScanDelta } from "../scan-worker-client.js";
 import { syncBtwFeedToVault } from "../recent-questions.js";
-import { listRemoteHosts, remoteHostSourceSignature } from "../remote-ssh-config.js";
+import { listRemoteHosts, remoteHostSourceSignature } from "../remote-ssh/config.js";
 import { AgentUsage, collectRemoteHostDays } from "../readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "../ui/settings/agents.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "../harness-detect.js";

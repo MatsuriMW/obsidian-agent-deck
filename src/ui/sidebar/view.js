@@ -32,7 +32,7 @@ import { isActiveEditorInSourceMode, renderProgressiveNudge, renderResumeCue, re
 import { classifyOnboardingTrack, computeProgressiveNudges, pickResumeHighlight, shouldShowLegacyEmptyOnboarding } from "../../core/onboarding-model.js";
 import { isDesktopHost } from "../../host/host-bridge.js";
 import { treePlan, treeOrder } from "../../core/session-tree.js";
-import { matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
+import { matchesHostFilter, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "../../spiral-compat.js";
 import { renderSidebarProjects } from "./view-projects.js";

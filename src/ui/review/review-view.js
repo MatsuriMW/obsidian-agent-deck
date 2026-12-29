@@ -8,7 +8,7 @@ import { ManagedTimers } from "../../core/runtime-guard.js";
 import { writeClipboard } from "../../host/host-bridge.js";
 import { t } from "../../i18n.js";
 import { createMemoSelector, patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-import { collectHostChoices, remoteHostLabel } from "../../remote-ssh-config.js";
+import { collectHostChoices, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "../../spiral-compat.js";
 

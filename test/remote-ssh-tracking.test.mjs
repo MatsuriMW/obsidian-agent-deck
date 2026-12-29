@@ -41,9 +41,9 @@ import {
   syncRemoteHosts,
   testRemoteHostConnection,
   validateSshHost,
-} from "../src/remote-ssh-sync.js";
-import { isSafeRelPath } from "../src/remote-ssh-config.js";
-import { buildUsedTargetMap, readSyncManifest, resolveMirrorRelPath } from "../src/remote-ssh-manifest.js";
+} from "../src/remote-ssh/sync.js";
+import { isSafeRelPath } from "../src/remote-ssh/config.js";
+import { buildUsedTargetMap, readSyncManifest, resolveMirrorRelPath } from "../src/remote-ssh/manifest.js";
 import { DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
 import { AgentUsage } from "../src/readers.js";
 import { UsageStore } from "../src/usage-store.js";
@@ -1066,7 +1066,7 @@ test("src/ui/settings/remote-hosts.js validates modal edits, probe diagnostics, 
       }
     `,
     extraStubs: {
-      "src/remote-ssh-sync.js": `
+      "src/remote-ssh/sync.js": `
         export async function testRemoteHostConnection(entry) {
           return globalThis.__rhProbeMock(entry);
         }

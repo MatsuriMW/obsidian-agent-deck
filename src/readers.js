@@ -48,8 +48,9 @@ import {
   isCustomTrackingFormatJsonl,
   resolveCustomTrackingPath,
 } from "./custom-tracking.js";
-import { listRemoteHosts, remoteHostRoots, resolveRemoteHostForPath } from "./remote-ssh-config.js";
-import { syncRemoteHosts } from "./remote-ssh-sync.js";
+import { listRemoteHosts } from "./remote-ssh/config.js";
+import { remoteHostRoots, resolveRemoteHostForPath } from "./remote-ssh/cache-paths.js";
+import { syncRemoteHosts } from "./remote-ssh/sync.js";
 import {
   hasZstdMagic,
   readDshStream,

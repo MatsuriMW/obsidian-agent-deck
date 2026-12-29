@@ -8,7 +8,7 @@ import {
   REMOTE_TRACKING_AGENTS,
   cleanRemoteOverridePath,
   isSafeRelPath,
-} from "./remote-ssh-config.js";
+} from "./config.js";
 
 const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 export const MAX_STDOUT_BYTES = 64 * 1024 * 1024;

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isPathInsideDir, sanitizeWinPathSegment } from "./infra/platform.js";
+import { isPathInsideDir, sanitizeWinPathSegment } from "../infra/platform.js";
 import {
   MAX_SAFE_REL_LEN,
   REJECTED_RETRY_STEPS_MS,
@@ -14,7 +14,7 @@ import {
   REMOTE_SQLITE_AGENTS,
   inspectDirPresence,
   isSafeRelPath,
-} from "./remote-ssh-config.js";
+} from "./config.js";
 
 const CASE_INSENSITIVE_CACHE = new Map();
 

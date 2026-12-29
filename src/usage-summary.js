@@ -3,7 +3,7 @@
 import { unionSegs } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { pathKey } from "./infra/platform.js";
-import { formatHostProjectLabel } from "./remote-ssh-config.js";
+import { formatHostProjectLabel } from "./remote-ssh/host-labels.js";
 import {
   disambiguateProjectLabels,
   isPlaceholderClientTitle,

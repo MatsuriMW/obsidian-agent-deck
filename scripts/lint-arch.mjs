@@ -320,7 +320,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     import(pathToFileURL(path.join(srcDir, "context-core/vault-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "context-core/fts-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "local-state-db.js")).href),
-    import(pathToFileURL(path.join(srcDir, "remote-ssh-config.js")).href),
+    import(pathToFileURL(path.join(srcDir, "remote-ssh/config.js")).href),
     import(pathToFileURL(path.join(srcDir, "history-scope.js")).href),
     import(pathToFileURL(path.join(srcDir, "adapters/cursor-sessions.js")).href),
     import(pathToFileURL(path.join(srcDir, "adapters/trae-sessions.js")).href),

@@ -66,7 +66,7 @@ import { claudeDriver } from "../src/drivers/claude.js";
 import { antigravityDriver } from "../src/drivers/antigravity.js";
 import { parseStandardJsonlConversation, makeJsonlParser } from "../src/drivers/jsonl-helpers.js";
 import { AgentUsage } from "../src/readers.js";
-import { resolveSshBinary, winSafeRelParts } from "../src/remote-ssh-sync.js";
+import { resolveSshBinary, winSafeRelParts } from "../src/remote-ssh/sync.js";
 import { detectInstalledHarnesses } from "../src/harness-detect.js";
 import { findHermesCliBinary } from "../src/agent-binaries.js";
 import { resolveSecret, saveExternalSecret } from "../src/security.js";
@@ -94,7 +94,7 @@ import { buildChatCutConversation } from "../src/adapters/chatcut-sessions.js";
 import { buildDoubaoWorkConversation } from "../src/adapters/doubaowork-sessions.js";
 import { buildGeminiCliConversation } from "../src/adapters/gemini-cli-sessions.js";
 import { buildKimiCodeConversation } from "../src/adapters/kimicode-sessions.js";
-import { parseSshConfigHosts } from "../src/remote-ssh-config.js";
+import { parseSshConfigHosts } from "../src/remote-ssh/config.js";
 import { POWERSHELL_SCRIPT, dispatchTeleagentTask, resolveShell } from "../src/teleagent-dispatch.js";
 
 test("CRLF round-trips preserve Windows line endings and parse accurately", () => {
