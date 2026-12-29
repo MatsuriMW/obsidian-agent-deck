@@ -63,6 +63,8 @@ function generatedDirs(settings) {
 }
 const MAX_JOURNAL_SCAN = 60;
 const MAX_SNAPSHOT_CACHE = 16;
+const READ_CONCURRENCY = 8;
+const MAX_DIRTY_REPASSES = 2;
 const unique = (items) => [...new Set(items.filter(Boolean))];
 function quickTextHash(text) {
   const s = String(text ?? "");
@@ -81,6 +83,13 @@ const dirOfNote = (notePath = "") => {
 };
 const baseNoExt = (notePath = "") => String(notePath || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
 const fileInDir = (notePath = "", dir = "") => Boolean(dir && String(notePath || "").replace(/\\/g, "/").startsWith(`${dir}/`));
+const hasProjectFrontmatter = (fm) => Boolean(fm && (fm.project || fm["project-name"] || fm["project-note"] || fm["project-folder"] || fm.cwd));
+function isDoneArchivePath(notePath, settings, data = resolveDataPaths(settings)) {
+  const legacyDone = `${legacyDataPaths(data.root).doneDir}/`;
+  const defaultLegacyDone = `${legacyDataPaths(DEFAULT_PATHS.root).doneDir}/`;
+  return notePath === data.doneArchive || notePath === DEFAULT_PATHS.doneArchive
+    || notePath.startsWith(legacyDone) || notePath.startsWith(defaultLegacyDone);
+}
 function matchDirProject(notePath, projects) {
   let bestLen = 0;
   let owners = [];
@@ -137,6 +146,19 @@ export class ProjectTaskIndex {
     this.cache = new Map();
     this._snapshotCache = new Map();
     this.revision = 0;
+    this._structureRevision = 0;
+    this._fileGen = new Map();
+    this._reading = new Map();
+    this._knownProjects = [];
+    this._knownProjectNotePaths = new Set();
+    this._scopeCandidates = new Map();
+    this._activeCandidatePaths = new Set();
+    this._lastScopeProjectId = "";
+    this._lastJobs = [];
+    this._lastResolvedSig = "";
+    this._hasScanned = false;
+    this._lastSettingsParseKey = "";
+    this._lastSettingsSnapKey = "";
     this.cleanups = [];
     this.disposed = false;
     this.fingerprint = "";
@@ -340,14 +362,105 @@ export class ProjectTaskIndex {
   invalidate(notePath) {
     this.revision++;
     this._snapshotCache.clear();
-    if (notePath) this.cache.delete(notePath);
-    else this.cache.clear();
+    if (notePath) {
+      this.cache.delete(notePath);
+      this._fileGen.set(notePath, (this._fileGen.get(notePath) || 0) + 1);
+    } else {
+      this._structureRevision++;
+      this.cache.clear();
+      this._fileGen.clear();
+      this._reading.clear();
+      this._scopeCandidates.clear();
+      this._activeCandidatePaths.clear();
+      this._lastResolvedSig = "";
+    }
+  }
+
+  _settingsParseKey() {
+    const structural = Object.entries(this.settings.ui?.sidebarProjects?.details || {})
+      .filter(([, v]) => v && (v.notePath || v.hidden))
+      .map(([k, v]) => [k, v.notePath || "", Boolean(v.hidden)])
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    return JSON.stringify([
+      this.settings.projectFolders || {}, generatedDirs(this.settings),
+      this.settings.doneArchivePath || "", this.settings.delegate?.excludedDirs || [],
+      this.templateFolders(), structural,
+      this.settings.ui?.sidebarProjects?.folders || [], this.settings.ui?.sidebarProjects?.journalLinks || [],
+    ]);
+  }
+
+  _settingsSnapshotKey() {
+    const s = this.settings;
+    return JSON.stringify([
+      s.ui?.sidebarProjects?.details || {}, s.autoLogState || {}, s.menuBarAutoTitles || {},
+      s.journalDir || "", s.journalFolder || "", s.journalFormat || "",
+      s.dayCutoff ?? null, s.dayStartHour ?? null, s.recentDays ?? null, s.projectsDays ?? null, s.sidebarProjectsDays ?? null,
+    ]);
+  }
+
+  _recordScopeCandidates(projectId, files) {
+    if (this._scopeCandidates.size >= MAX_SNAPSHOT_CACHE && !this._scopeCandidates.has(projectId)) {
+      const oldest = this._scopeCandidates.keys().next().value;
+      if (oldest !== undefined) this._scopeCandidates.delete(oldest);
+    }
+    this._scopeCandidates.set(projectId, new Set(files.map((f) => f.path)));
+    this._activeCandidatePaths = new Set([...this._scopeCandidates.values()].flatMap((set) => [...set]));
+  }
+
+  _isPathRelevant(notePath, { editorValue = null } = {}) {
+    if (!notePath || !this._hasScanned) return true;
+    const mc = this.app?.metadataCache;
+    const resolvedLinks = mc?.resolvedLinks;
+    if (!resolvedLinks || typeof resolvedLinks !== "object") return true;
+    if (this.cache.has(notePath) || this._activeCandidatePaths.has(notePath) || this._knownProjectNotePaths.has(notePath)) return true;
+    if (isDoneArchivePath(notePath, this.settings)) return true;
+    if (this._knownProjects.some((p) => p.projectDirs?.some((dir) => fileInDir(notePath, dir)))) return true;
+    const file = this.app?.vault?.getAbstractFileByPath?.(notePath);
+    const fm = file ? mc?.getFileCache?.(file)?.frontmatter : null;
+    if (fm && (String(fm.type || "").trim().toLowerCase() === "project" || hasProjectFrontmatter(fm))) return true;
+    const out = resolvedLinks[notePath];
+    if (out && [...this._knownProjectNotePaths].some((ownPath) => Object.prototype.hasOwnProperty.call(out, ownPath))) return true;
+    const unresolved = mc?.unresolvedLinks?.[notePath];
+    if (unresolved) {
+      const names = new Set(this._knownProjects.flatMap((p) => [projectKey(p.name), ...(p.notePaths || []).map((np) => projectKey(baseNoExt(np)))]));
+      for (const linkName of Object.keys(unresolved)) {
+        const base = String(linkName || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
+        if (base && names.has(projectKey(base))) return true;
+      }
+    }
+    if (extractDayFromNotePath(notePath) && listJournalDays(this.app, this.settings).slice(0, MAX_JOURNAL_SCAN).some((j) => j?.path === notePath)) return true;
+    if (typeof editorValue === "string" && editorValue) {
+      if (/^\s*(?:type\s*:\s*project|project(?:-name|-note|-folder)?\s*:|cwd\s*:)/im.test(editorValue)) return true;
+      if (this._knownProjects.some((p) => p.name && editorValue.includes(p.name))) return true;
+    }
+    return false;
+  }
+
+  _computeResolvedTopologySig(projectsInput = null, candidateFilesInput = null, acceptsInput = null) {
+    const mc = this.app?.metadataCache;
+    if (!mc?.resolvedLinks || typeof mc.resolvedLinks !== "object" || !this._lastScopeProjectId) return "";
+    const accepts = acceptsInput || this.pathFilter();
+    const projects = projectsInput || this.projects(accepts);
+    const projSig = projects.map((p) => `${p.id}:${(p.notePaths || []).join(",")}:${(p.projectDirs || []).join(",")}`).join("|");
+    let candidatePaths;
+    if (candidateFilesInput) {
+      candidatePaths = candidateFilesInput.map((f) => f.path);
+    } else {
+      const openEditors = this._collectOpenEditors();
+      const allFiles = this.app.vault.getMarkdownFiles().filter((file) => accepts(file.path));
+      const scope = this._lastScopeProjectId === ALL_PROJECTS_ID ? projects : projects.find((p) => p.id === this._lastScopeProjectId);
+      candidatePaths = this._candidateFilesFor(scope, allFiles, openEditors, this._lastJobs, accepts).map((f) => f.path);
+    }
+    return `${this._lastScopeProjectId}#${projSig}#${candidatePaths.join("\0")}`;
   }
 
   start(onChange) {
     if (this.cleanups.length || this.disposed) return;
-    const changed = (notePath) => {
+    this._lastSettingsParseKey = this._settingsParseKey();
+    this._lastSettingsSnapKey = this._settingsSnapshotKey();
+    const changed = (notePath, opts = {}) => {
       if (notePath && !this.accepts(notePath)) return;
+      if (!this._isPathRelevant(notePath, opts)) return;
       this.invalidate(notePath);
       onChange?.();
     };
@@ -362,21 +475,69 @@ export class ProjectTaskIndex {
       const newAccepted = file?.path && this.accepts(file.path);
       const oldAccepted = oldPath && this.accepts(oldPath);
       if (!newAccepted && !oldAccepted) return;
+      const newRel = newAccepted && this._isPathRelevant(file.path);
+      const oldRel = oldAccepted && this._isPathRelevant(oldPath);
+      if (!newRel && !oldRel) return;
       if (oldPath) this.invalidate(oldPath);
-      this.invalidate(file?.path);
+      if (file?.path) this.invalidate(file.path);
       onChange?.();
     });
     listen(this.app.vault, "modify", (file) => changed(file?.path));
     listen(this.app.metadataCache, "changed", (file) => changed(file?.path));
-    listen(this.app.metadataCache, "resolved", () => { this.revision++; this._snapshotCache.clear(); onChange?.(); });
-    listen(this.app.workspace, "editor-change", (_editor, view) => changed(view?.file?.path));
+    listen(this.app.metadataCache, "resolved", () => {
+      if (this._hasScanned) {
+        const nextSig = this._computeResolvedTopologySig();
+        if (nextSig && nextSig === this._lastResolvedSig) return;
+        this._lastResolvedSig = nextSig;
+      }
+      this.revision++;
+      this._snapshotCache.clear();
+      onChange?.();
+    });
+    listen(this.app.workspace, "editor-change", (editor, view) => {
+      let editorValue = null;
+      try { editorValue = typeof editor?.getValue === "function" ? editor.getValue() : null; } catch { editorValue = null; }
+      changed(view?.file?.path, { editorValue });
+    });
     for (const event of [KERNEL_EVENTS.SETTINGS_CHANGED, KERNEL_EVENTS.DELEGATION_UPDATED, KERNEL_EVENTS.SCAN_COMPLETED]) {
       this.cleanups.push(this.ctx.bus.on(event, () => {
-        if (event === KERNEL_EVENTS.SETTINGS_CHANGED) this.invalidate();
-        else this._snapshotCache.clear();
+        if (event === KERNEL_EVENTS.SETTINGS_CHANGED) {
+          const nextParseKey = this._settingsParseKey();
+          const nextSnapKey = this._settingsSnapshotKey();
+          if (nextParseKey !== this._lastSettingsParseKey) {
+            this._lastSettingsParseKey = nextParseKey;
+            this._lastSettingsSnapKey = nextSnapKey;
+            this.invalidate();
+            onChange?.();
+          } else if (nextSnapKey !== this._lastSettingsSnapKey) {
+            this._lastSettingsSnapKey = nextSnapKey;
+            this._snapshotCache.clear();
+            onChange?.();
+          }
+          return;
+        }
+        this._snapshotCache.clear();
         onChange?.();
       }));
     }
+  }
+
+  _readDedupe(file, stamp, structureRevision, fileGen) {
+    const key = `${structureRevision}\0${file.path}\0${stamp}\0${fileGen}`;
+    const inflight = this._reading.get(key);
+    if (inflight) return inflight;
+    let promise;
+    try {
+      promise = Promise.resolve(this.read(file));
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    this._reading.set(key, promise);
+    const cleanup = () => {
+      if (this._reading.get(key) === promise) this._reading.delete(key);
+    };
+    promise.then(cleanup, cleanup);
+    return promise;
   }
 
   dispose() {
@@ -400,26 +561,69 @@ export class ProjectTaskIndex {
     return dest?.extension === "md" && accepts(dest.path) ? dest.path : "";
   }
 
-  _candidateFilesFor(project, allFiles, openEditors, jobs = []) {
+  _candidateFilesFor(projectOrList, allFiles, openEditors, jobs = [], accepts = this.pathFilter()) {
     const resolvedLinks = this.app?.metadataCache?.resolvedLinks;
     if (!resolvedLinks || typeof resolvedLinks !== "object") return allFiles;
-    if (!project) return [];
+    const targetProjects = Array.isArray(projectOrList)
+      ? projectOrList.filter(Boolean)
+      : (projectOrList ? [projectOrList] : []);
+    if (!targetProjects.length) return [];
 
     const candidates = new Set();
     const linkedSeeds = new Set();
-    const ownSet = new Set(project.notePaths || []);
-    for (const p of ownSet) candidates.add(p);
+    const ownSet = new Set();
+    const matchNames = new Set();
+    const lowerNames = new Set();
+    const projRoots = [];
+    const projDirs = [];
+    for (const p of targetProjects) {
+      for (const np of p.notePaths || (p.notePath ? [p.notePath] : [])) {
+        ownSet.add(np);
+        candidates.add(np);
+        matchNames.add(projectKey(baseNoExt(np)));
+      }
+      if (p.name) {
+        matchNames.add(projectKey(p.name));
+        lowerNames.add(p.name.toLowerCase());
+      }
+      const root = rootKeyOf(p.cwd);
+      if (root) projRoots.push(root);
+      for (const dir of p.projectDirs || []) projDirs.push(dir);
+    }
     for (const p of openEditors.keys()) candidates.add(p);
 
-    // 1. Incoming backlinks pointing to any of this project's notes + 2-hop outgoing mirrors from project notes
+    const fileByPath = new Map(allFiles.map((f) => [f.path, f]));
+    const addMirrorTargets = (seedPath, destSet, secondarySet = null) => {
+      const targets = resolvedLinks[seedPath];
+      if (!targets) return;
+      const seedFile = fileByPath.get(seedPath);
+      const fc = seedFile ? this.app.metadataCache?.getFileCache?.(seedFile) : null;
+      // When Obsidian provides links/embeds arrays, only `#^blockId` refs can mirror tasks.
+      const hasLinkArrays = Boolean(fc && (Array.isArray(fc.links) || Array.isArray(fc.embeds) || Array.isArray(fc.frontmatterLinks)));
+      if (hasLinkArrays) {
+        for (const ref of [...(fc.embeds || []), ...(fc.links || [])]) {
+          const link = String(ref?.link || "");
+          if (!link.includes("#^")) continue;
+          const resolved = this.resolveReference(link, seedPath, accepts);
+          if (resolved) {
+            destSet.add(resolved);
+            secondarySet?.add(resolved);
+          }
+        }
+        return;
+      }
+      for (const tPath of Object.keys(targets)) {
+        destSet.add(tPath);
+        secondarySet?.add(tPath);
+      }
+    };
+
+    // 1. Incoming backlinks pointing to any target project's notes + 2-hop outgoing mirrors from project notes
     const out1 = new Set();
     for (const [src, targets] of Object.entries(resolvedLinks)) {
       if (!targets) continue;
       if (ownSet.has(src)) {
-        for (const tPath of Object.keys(targets)) {
-          candidates.add(tPath);
-          out1.add(tPath);
-        }
+        addMirrorTargets(src, candidates, out1);
       }
       for (const ownPath of ownSet) {
         if (Object.prototype.hasOwnProperty.call(targets, ownPath)) {
@@ -429,15 +633,9 @@ export class ProjectTaskIndex {
         }
       }
     }
-    for (const mid of out1) {
-      const targets = resolvedLinks[mid];
-      if (!targets) continue;
-      for (const tPath of Object.keys(targets)) candidates.add(tPath);
-    }
+    for (const mid of out1) addMirrorTargets(mid, candidates);
 
-    // 2. Unresolved links mentioning the project name or note basename
-    const matchNames = new Set([projectKey(project.name)]);
-    for (const p of ownSet) matchNames.add(projectKey(p.split("/").pop().replace(/\.md$/i, "")));
+    // 2. Unresolved links mentioning any target project name or note basename
     const unresolvedLinks = this.app?.metadataCache?.unresolvedLinks;
     if (unresolvedLinks && typeof unresolvedLinks === "object") {
       for (const [src, targets] of Object.entries(unresolvedLinks)) {
@@ -453,37 +651,51 @@ export class ProjectTaskIndex {
       }
     }
 
+    const fmMatchesTarget = (file, fm) => {
+      if (!fm) return false;
+      for (const rawVal of [fm.project, fm["project-name"], fm["project-note"]]) {
+        const list = Array.isArray(rawVal) ? rawVal : [rawVal];
+        for (const val of list) {
+          if (val == null || typeof val === "object") continue;
+          const name = String(val).replace(/^\[\[|\]\]$/g, "").split(/[|#]/)[0].trim();
+          if (!name) continue;
+          if (lowerNames.has(name.toLowerCase()) || matchNames.has(projectKey(name))) return true;
+          const dest = this.resolveReference(name, file.path, accepts);
+          if (dest && ownSet.has(dest)) return true;
+        }
+      }
+      const fmCwd = fm["project-folder"] || fm.cwd;
+      if (typeof fmCwd === "string" && fmCwd.trim() && projRoots.length) {
+        const key = rootKeyOf(fmCwd) || pathKey(normalizeProjectFolder(fmCwd));
+        if (key && projRoots.some((root) => key === root || key.startsWith(`${root}/`))) return true;
+      }
+      return false;
+    };
+
     const data = resolveDataPaths(this.settings);
-    // 3. Files whose cached frontmatter declares project/cwd metadata or live inside an owned project/log dir
+    // 3. Files whose cached frontmatter matches a target project, live inside an owned dir, or are done archives
     for (const file of allFiles) {
       const fm = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
-      if (fm && (fm.project || fm["project-name"] || fm["project-note"] || fm["project-folder"] || fm.cwd)) {
+      if (hasProjectFrontmatter(fm) && fmMatchesTarget(file, fm)) {
         candidates.add(file.path);
         linkedSeeds.add(file.path);
       }
-      if (project.projectDirs?.some((dir) => fileInDir(file.path, dir))) {
+      if (projDirs.some((dir) => fileInDir(file.path, dir))) {
         candidates.add(file.path);
         linkedSeeds.add(file.path);
       }
-      const legacyDone = legacyDataPaths(data.root).doneDir + "/";
-      const defaultLegacyDone = legacyDataPaths(DEFAULT_PATHS.root).doneDir + "/";
-      if (file.path === data.doneArchive || file.path === DEFAULT_PATHS.doneArchive || file.path.startsWith(legacyDone) || file.path.startsWith(defaultLegacyDone)) candidates.add(file.path);
+      if (isDoneArchivePath(file.path, this.settings, data)) candidates.add(file.path);
     }
 
-    // Expand 1-hop outgoing links/mirrors from explicitly associated notes (excludes generic recent journals)
-    for (const seed of linkedSeeds) {
-      const targets = resolvedLinks[seed];
-      if (!targets) continue;
-      for (const tPath of Object.keys(targets)) candidates.add(tPath);
-    }
+    // Expand 1-hop outgoing mirrors from explicitly associated notes (excludes generic recent journals)
+    for (const seed of linkedSeeds) addMirrorTargets(seed, candidates);
 
-    // 4. Jobs bound to this project
-    const projRoot = rootKeyOf(project.cwd);
+    // 4. Jobs bound to target projects
     for (const job of jobs) {
       if (!job?.path) continue;
       const jRoot = rootKeyOf(job.dispatchRoot);
       const jName = job.projectName || job.project;
-      if ((projRoot && jRoot && (jRoot === projRoot || jRoot.startsWith(`${projRoot}/`)))
+      if ((jRoot && projRoots.some((root) => jRoot === root || jRoot.startsWith(`${root}/`)))
         || (jName && matchNames.has(projectKey(jName)))) {
         candidates.add(job.path);
       }
@@ -541,6 +753,7 @@ export class ProjectTaskIndex {
   async snapshot(projectId, { includeExternalSessions = true, prefetchedProjects = null, force = false } = {}) {
     let projects = [];
     let revision = this.revision;
+    let structureRevision = this._structureRevision;
     const isAll = projectId === ALL_PROJECTS_ID;
     const makeAllProject = () => ({ id: ALL_PROJECTS_ID, name: t("全部项目"), isAll: true, notePath: "", cwd: "" });
     const empty = () => ({
@@ -555,15 +768,23 @@ export class ProjectTaskIndex {
     if (this.disposed) return empty();
     if (force) this._snapshotCache.clear();
     const taskStatuses = await readObsidianTasksStatuses(this.app);
-    if (this.disposed || revision !== this.revision) return empty();
+    if (this.disposed) return empty();
     const dirs = generatedDirs(this.settings), templates = this.templateFolders();
     const accepts = this.pathFilter(dirs, templates);
     projects = (!force && Array.isArray(prefetchedProjects) && prefetchedProjects.length && revision === this.revision)
       ? prefetchedProjects
       : this.projects(accepts);
     const fingerprint = JSON.stringify([projects, dirs, this.settings.doneArchivePath, this.settings.delegate?.excludedDirs, templates, taskStatuses ? [...taskStatuses] : null]);
-    if (fingerprint !== this.fingerprint) { this.invalidate(); this.fingerprint = fingerprint; }
+    if (fingerprint !== this.fingerprint) {
+      if (this.fingerprint) this.invalidate();
+      this.fingerprint = fingerprint;
+    }
     revision = this.revision;
+    structureRevision = this._structureRevision;
+    this._lastSettingsParseKey = this._settingsParseKey();
+    this._lastSettingsSnapKey = this._settingsSnapshotKey();
+    this._knownProjects = projects;
+    this._knownProjectNotePaths = new Set(projects.flatMap((p) => p.notePaths || (p.notePath ? [p.notePath] : [])));
 
     const openEditors = this._collectOpenEditors();
     const allFiles = this.app.vault.getMarkdownFiles().filter((file) => accepts(file.path));
@@ -590,41 +811,76 @@ export class ProjectTaskIndex {
         return hit.snapshot;
       }
     }
-    let files;
-    if (isAll) {
-      const fileSet = new Set();
-      for (const p of projects) {
-        for (const f of this._candidateFilesFor(p, allFiles, openEditors, jobs)) fileSet.add(f.path);
-      }
-      files = allFiles.filter((f) => fileSet.has(f.path));
-    } else {
-      files = this._candidateFilesFor(initialProject, allFiles, openEditors, jobs);
-    }
-    const sources = [], privatePaths = new Set();
-    let unreadable = 0;
+    const files = this._candidateFilesFor(isAll ? projects : initialProject, allFiles, openEditors, jobs, accepts);
+    this._lastScopeProjectId = projectId;
+    this._lastJobs = jobs;
+    this._recordScopeCandidates(projectId, files);
+    this._lastResolvedSig = this._computeResolvedTopologySig(projects, files, accepts);
+    this._hasScanned = true;
 
-    for (const file of files) {
-      if (this.disposed || revision !== this.revision) return empty();
-      const metadata = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
-      if (metadata.private === true) { privatePaths.add(file.path); this.cache.delete(file.path); continue; }
+    const resolveProjectByNote = new Map();
+    const resolveProjectByLowerName = new Map();
+    for (const p of projects) {
+      for (const np of p.notePaths || (p.notePath ? [p.notePath] : [])) {
+        if (!resolveProjectByNote.has(np)) resolveProjectByNote.set(np, []);
+        resolveProjectByNote.get(np).push(p.id);
+      }
+      const low = p.name.toLowerCase();
+      if (!resolveProjectByLowerName.has(low)) resolveProjectByLowerName.set(low, []);
+      resolveProjectByLowerName.get(low).push(p.id);
+    }
+    const resolveProjectFor = (sourcePath) => (target) => {
+      const name = String(target || "").replace(/^\[\[|\]\]$/g, "").split(/[|#]/)[0].trim();
+      const dest = this.resolveReference(name, sourcePath, accepts);
+      if (dest) return resolveProjectByNote.get(dest) || [];
+      // Display names can differ from filenames; ambiguous names never merge projects.
+      const matches = resolveProjectByLowerName.get(name.toLowerCase()) || [];
+      return matches.length === 1 ? matches : [];
+    };
+
+    const results = new Array(files.length);
+    const seenGen = new Array(files.length).fill(0);
+    const privatePaths = new Set();
+
+    const processFile = async (idx, activeEditors) => {
+      const file = files[idx];
+      const liveFile = this.app?.vault?.getAbstractFileByPath
+        ? this.app.vault.getAbstractFileByPath(file.path)
+        : file;
+      if (!liveFile) {
+        this.cache.delete(file.path);
+        privatePaths.delete(file.path);
+        results[idx] = null;
+        return;
+      }
+      if (this.disposed || structureRevision !== this._structureRevision) return;
+      const genBefore = this._fileGen.get(file.path) || 0;
+      seenGen[idx] = genBefore;
+      const metadata = this.app.metadataCache?.getFileCache?.(liveFile)?.frontmatter || {};
+      if (metadata.private === true) {
+        privatePaths.add(file.path);
+        this.cache.delete(file.path);
+        results[idx] = null;
+        return;
+      }
       try {
-        const editing = this.editorText(file.path, openEditors);
-        const stamp = `${file.stat?.mtime ?? ""}:${file.stat?.size ?? ""}`;
+        const editing = this.editorText(file.path, activeEditors);
+        const stamp = `${liveFile.stat?.mtime ?? ""}:${liveFile.stat?.size ?? ""}`;
         let entry = this.cache.get(file.path);
         if (!entry || entry.stamp !== stamp || entry.editing !== editing) {
-          const raw = editing === undefined ? await this.read(file) : editing;
-          if (this.disposed || revision !== this.revision) return empty();
-          if (isPrivateFrontmatter(raw)) { privatePaths.add(file.path); this.cache.delete(file.path); continue; }
-          const resolveProject = (target) => {
-            const name = String(target || "").replace(/^\[\[|\]\]$/g, "").split(/[|#]/)[0].trim();
-            const dest = this.resolveReference(name, file.path, accepts);
-            if (dest) return projects.filter((p) => projectOwnsNote(p, dest)).map((p) => p.id);
-            // Display names can differ from filenames; ambiguous names never merge projects.
-            const matches = projects.filter((p) => p.name.toLowerCase() === name.toLowerCase());
-            return matches.length === 1 ? [matches[0].id] : [];
-          };
+          const raw = editing === undefined
+            ? await this._readDedupe(liveFile, stamp, structureRevision, genBefore)
+            : editing;
+          if (this.disposed || structureRevision !== this._structureRevision) return;
+          if (isPrivateFrontmatter(raw)) {
+            privatePaths.add(file.path);
+            this.cache.delete(file.path);
+            results[idx] = null;
+            return;
+          }
+          const resolveProject = resolveProjectFor(file.path);
           const meta = projectMetadata(raw);
-          const own = projects.filter((p) => projectOwnsNote(p, file.path)).map((p) => p.id);
+          const own = resolveProjectByNote.get(file.path) || [];
           const dirOwners = !own.length && !meta.project && !meta["project-name"] && !meta["project-note"] && !meta["project-folder"] && !meta.cwd
             ? matchDirProject(file.path, projects)
             : [];
@@ -642,12 +898,86 @@ export class ProjectTaskIndex {
             noteDate: typeof meta.date === "string" ? meta.date : "",
           });
           entry = { stamp, editing, parsed };
-          this.cache.set(file.path, entry);
+          const latestPrivate = this.app.metadataCache?.getFileCache?.(liveFile)?.frontmatter?.private === true;
+          if (!this.disposed && structureRevision === this._structureRevision
+            && (this._fileGen.get(file.path) || 0) === genBefore && !latestPrivate) {
+            this.cache.set(file.path, entry);
+          }
         }
-        sources.push(entry.parsed);
-      } catch { unreadable++; this.cache.delete(file.path); }
+        privatePaths.delete(file.path);
+        results[idx] = { parsed: entry.parsed };
+      } catch {
+        this.cache.delete(file.path);
+        results[idx] = { unreadable: true };
+      }
+    };
+
+    const runIndices = async (indices, activeEditors) => {
+      if (!indices.length) return;
+      let cursor = 0;
+      const workerCount = Math.min(READ_CONCURRENCY, indices.length);
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (cursor < indices.length) {
+          if (this.disposed || structureRevision !== this._structureRevision) return;
+          const idx = indices[cursor++];
+          await processFile(idx, activeEditors);
+        }
+      });
+      await Promise.all(workers);
+    };
+
+    // Fast synchronous partition: warm cache hits skip worker scheduling entirely.
+    const toProcess = [];
+    for (let i = 0; i < files.length; i++) {
+      if (this.disposed || structureRevision !== this._structureRevision) return empty();
+      const file = files[i];
+      seenGen[i] = this._fileGen.get(file.path) || 0;
+      const metadata = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
+      if (metadata.private === true) {
+        privatePaths.add(file.path);
+        this.cache.delete(file.path);
+        continue;
+      }
+      try {
+        const editing = this.editorText(file.path, openEditors);
+        const stamp = `${file.stat?.mtime ?? ""}:${file.stat?.size ?? ""}`;
+        const entry = this.cache.get(file.path);
+        if (entry && entry.stamp === stamp && entry.editing === editing) {
+          results[i] = { parsed: entry.parsed };
+          continue;
+        }
+      } catch {
+        this.cache.delete(file.path);
+        results[i] = { unreadable: true };
+        continue;
+      }
+      toProcess.push(i);
     }
-    if (this.disposed || revision !== this.revision) return empty();
+
+    await runIndices(toProcess, openEditors);
+    if (this.disposed || structureRevision !== this._structureRevision) return empty();
+
+    // Bounded re-read of ONLY files invalidated mid-scan so cold scans never starve.
+    for (let pass = 0; pass < MAX_DIRTY_REPASSES; pass++) {
+      const dirtyIndices = [];
+      for (let i = 0; i < files.length; i++) {
+        if ((this._fileGen.get(files[i].path) || 0) !== seenGen[i]) dirtyIndices.push(i);
+      }
+      if (!dirtyIndices.length) break;
+      const freshEditors = this._collectOpenEditors();
+      await runIndices(dirtyIndices, freshEditors);
+      if (this.disposed || structureRevision !== this._structureRevision) return empty();
+    }
+    for (let i = 0; i < files.length; i++) {
+      if ((this._fileGen.get(files[i].path) || 0) !== seenGen[i]) return empty();
+    }
+
+    const sources = [];
+    let unreadable = 0;
+    for (const r of results) {
+      if (r?.parsed) sources.push(r.parsed);
+      else if (r?.unreadable) unreadable++;
+    }
     projects = projects.filter((project) => !(project.notePaths || [project.notePath]).some((notePath) => privatePaths.has(notePath)));
     const project = isAll ? (projects.length ? makeAllProject() : null) : (projects.find((p) => p.id === projectId) || null);
     const projectById = new Map(projects.map((p) => [p.id, p]));
@@ -770,11 +1100,13 @@ export class ProjectTaskIndex {
       : [];
 
     const result = { project, projects, tasks, externalSessions, logNotes, unreadable, stale: false };
-    if (this._snapshotCache.size >= MAX_SNAPSHOT_CACHE) {
-      const oldest = this._snapshotCache.keys().next().value;
-      if (oldest !== undefined) this._snapshotCache.delete(oldest);
+    if (this.revision === revision) {
+      if (this._snapshotCache.size >= MAX_SNAPSHOT_CACHE) {
+        const oldest = this._snapshotCache.keys().next().value;
+        if (oldest !== undefined) this._snapshotCache.delete(oldest);
+      }
+      this._snapshotCache.set(cacheKey, { sig: snapSig, snapshot: result });
     }
-    this._snapshotCache.set(cacheKey, { sig: snapSig, snapshot: result });
     return result;
   }
 

@@ -1719,3 +1719,67 @@ test("time-axis search stepping into /btw (without taskKey) and Dream memory imm
 
   await view.onClose();
 });
+
+test("switching to or opening an uncached empty project clears loading text even after stale retry or error", async () => {
+  const firstOpen = deferred();
+  const betaSwitch = deferred();
+  let betaCalls = 0;
+  const { view, indexDriver, flush } = setup({
+    activePath: "Projects/Alpha.md",
+    snapshotFor: (id) => {
+      if (id === "alpha") return firstOpen.promise;
+      betaCalls += 1;
+      if (betaCalls === 1) return betaSwitch.promise;
+      return snapshot(id, []);
+    },
+  });
+
+  // 1. Initial open on an empty project shows loading placeholder, then settles to 0 tasks
+  const opening = view.onOpen();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…");
+  assert.equal(view._lastSnapshot?.loading, true);
+  firstOpen.resolve(snapshot("alpha", []));
+  await opening;
+  assert.equal(view._summaryEl.textContent, "0 tasks · all dates");
+  assert.equal(Boolean(view._lastSnapshot?.loading), false);
+
+  // Subsequent identical empty refresh short-circuits cleanly (renderSig stable)
+  const sigAfterOpen = view._lastRenderSig;
+  indexDriver.snapshot = (id) => snapshot(id, []);
+  await view.refresh();
+  assert.equal(view._lastRenderSig, sigAfterOpen);
+  assert.equal(view._summaryEl.textContent, "0 tasks · all dates");
+
+  // 2. Switching to uncached empty project Beta: first returns stale: true, retry returns empty -> must not stick on loading
+  indexDriver.snapshot = (id) => {
+    betaCalls += 1;
+    if (betaCalls === 1) return betaSwitch.promise;
+    return snapshot(id, []);
+  };
+  betaCalls = 0;
+  const switching = view.setState({ project: "beta" });
+  await Promise.resolve();
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…");
+  betaSwitch.resolve(snapshot("beta", [], { stale: true }));
+  await switching;
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…", "still loading while stale retry is pending");
+  await flush();
+  assert.equal(view._summaryEl.textContent, "0 tasks · all dates");
+  assert.equal(Boolean(view._lastSnapshot?.loading), false);
+
+  // 3. Error while loading an uncached project clears loading placeholder and surfaces error
+  const errGate = deferred();
+  view._boardSnapshotCache.clear();
+  indexDriver.snapshot = () => errGate.promise;
+  const failing = view.setState({ project: "alpha" });
+  await Promise.resolve();
+  assert.equal(view._summaryEl.textContent, "Loading project tasks…");
+  errGate.resolve(Promise.reject(new Error("Vault offline")));
+  await failing;
+  assert.notEqual(view._summaryEl.textContent, "Loading project tasks…");
+  assert.equal(view._errorEl.hidden, false);
+  assert.match(view._errorEl.textContent, /Vault offline/);
+
+  await view.onClose();
+});

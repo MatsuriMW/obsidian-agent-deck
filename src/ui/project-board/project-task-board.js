@@ -348,8 +348,7 @@ export class ProjectTaskBoardView extends ItemView {
         if (cached && project) {
           this._renderSnapshot({ ...cached, project, projects });
         } else {
-          this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 });
-          if (project) patchText(this._summaryEl, t("正在读取项目任务…"));
+          this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0, loading: Boolean(project) });
         }
       }
       const snapshot = project
@@ -370,6 +369,9 @@ export class ProjectTaskBoardView extends ItemView {
       this._errorEl.hidden = true;
     } catch (error) {
       if (this._closed || revision !== this._revision) return;
+      if (this._lastSnapshot?.loading) {
+        this._renderSnapshot({ ...this._lastSnapshot, loading: false }, { force: true });
+      }
       patchText(this._errorEl, t("读取项目任务失败：{error}", { error: error?.message || String(error) }));
       this._errorEl.hidden = false;
     } finally {
@@ -924,7 +926,7 @@ export class ProjectTaskBoardView extends ItemView {
 
     const itemsAll = this._filteredItems(snapshot);
     const profilesByKey = this._buildProfiles(itemsAll, pb);
-    void this._ensureTimelineExtras(snapshot, pb);
+    if (!snapshot.loading) void this._ensureTimelineExtras(snapshot, pb);
     const searchState = computeBoardSearchState(itemsAll, this._timelineExtras, this._searchQuery);
     const displayItems = searchState.active
       ? itemsAll.filter((it) => searchState.hitKeys.has(it.key))
@@ -949,11 +951,13 @@ export class ProjectTaskBoardView extends ItemView {
     }
 
     patchText(this._summaryEl, project
-      ? (searchState.active
-        ? t("命中 {m} / 共 {n} 个任务", { m: displayItems.length, n: itemsAll.length })
-        : (isAll
-          ? t("全部项目 · 共 {n} 个任务", { n: itemsAll.length })
-          : t("共 {n} 个任务 · 汇总全部日期", { n: itemsAll.length })))
+      ? (snapshot.loading
+        ? t("正在读取项目任务…")
+        : (searchState.active
+          ? t("命中 {m} / 共 {n} 个任务", { m: displayItems.length, n: itemsAll.length })
+          : (isAll
+            ? t("全部项目 · 共 {n} 个任务", { n: itemsAll.length })
+            : t("共 {n} 个任务 · 汇总全部日期", { n: itemsAll.length }))))
       : t("选择一个项目，查看日记与笔记中的全部关联任务。"));
     const unreadableCount = Array.isArray(unreadable) ? unreadable.length : (Number(unreadable) || 0);
     patchText(this._warningEl, unreadableCount
@@ -961,7 +965,7 @@ export class ProjectTaskBoardView extends ItemView {
       : "");
     this._warningEl.hidden = !unreadableCount;
     if (this._searchEmptyEl) {
-      const showSearchEmpty = Boolean(project && !this._focusKey && searchState.active && displayItems.length === 0);
+      const showSearchEmpty = Boolean(project && !this._focusKey && !snapshot.loading && searchState.active && displayItems.length === 0);
       this._searchEmptyEl.hidden = !showSearchEmpty;
       if (showSearchEmpty) {
         patchText(this._searchEmptyTextEl, t("没有匹配「{q}」的任务", { q: searchState.query }));

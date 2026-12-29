@@ -1350,3 +1350,171 @@ test("Shift-Left invariant 2: ProjectTimelineCollector lazily skips status mode,
     f.index.dispose();
   }
 });
+
+test("cold scan uses bounded concurrency, deduplicates overlapping reads, and prunes other projects and non-mirror links", async () => {
+  const notes = {
+    "Projects/Alpha.md": "# Alpha\n- TODO Core Alpha ^alpha-core\n",
+    "Projects/Beta.md": "# Beta\n- TODO Core Beta ^beta-core\n",
+    "BetaNotes/Spec.md": "---\nproject: Beta\n---\n- TODO Beta frontmatter task ^beta-fm\n",
+    "Reading/UnrelatedBook.md": "# Book\n- TODO Not a mirror ^book-todo\n",
+    "Backlog/Mirrored.md": "- TODO Mirrored via embed ^mir1\n",
+    "Backlog/LinkMirror.md": "- TODO Mirrored via block link ^mir2\n",
+  };
+  const resolvedLinks = {
+    "Projects/Alpha.md": {},
+    "Projects/Beta.md": {},
+  };
+  for (let i = 0; i < 24; i++) {
+    const p = `Daily/2026-11-${String(i + 1).padStart(2, "0")}.md`;
+    notes[p] = i === 0
+      ? "## [[Alpha]]\n- ![[Backlog/Mirrored#^mir1]]\n- [[Backlog/LinkMirror#^mir2]]\n- See [[Reading/UnrelatedBook]]\n"
+      : `- TODO [[Alpha]] Day task ${i} ^day-${i}\n- See [[Reading/UnrelatedBook]]\n`;
+    resolvedLinks[p] = i === 0
+      ? { "Projects/Alpha.md": 1, "Backlog/Mirrored.md": 1, "Backlog/LinkMirror.md": 1, "Reading/UnrelatedBook.md": 1 }
+      : { "Projects/Alpha.md": 1, "Reading/UnrelatedBook.md": 1 };
+  }
+
+  const f = fixture(notes);
+  f.plugin.app.metadataCache.resolvedLinks = resolvedLinks;
+  const baseCache = f.plugin.app.metadataCache.getFileCache;
+  f.plugin.app.metadataCache.getFileCache = (file) => {
+    const base = baseCache(file);
+    if (file.path === "Daily/2026-11-01.md") {
+      return {
+        ...base,
+        embeds: [{ link: "Backlog/Mirrored#^mir1" }],
+        links: [{ link: "Alpha" }, { link: "Backlog/LinkMirror#^mir2" }, { link: "Reading/UnrelatedBook" }],
+      };
+    }
+    if (file.path.startsWith("Daily/2026-11-")) {
+      return { ...base, links: [{ link: "Alpha" }, { link: "Reading/UnrelatedBook" }] };
+    }
+    return base;
+  };
+
+  let inFlight = 0;
+  let peakInFlight = 0;
+  const origRead = f.plugin.readNote;
+  f.plugin.readNote = async (p) => {
+    inFlight += 1;
+    if (inFlight > peakInFlight) peakInFlight = inFlight;
+    await new Promise((r) => setTimeout(r, 12));
+    try {
+      return await origRead(p);
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  try {
+    const t0 = Date.now();
+    // Overlapping cold snapshots must share in-flight reads instead of duplicating disk I/O
+    const [snapA, snapB] = await Promise.all([
+      f.index.snapshot("Alpha", { includeExternalSessions: false }),
+      f.index.snapshot("Alpha", { includeExternalSessions: false }),
+    ]);
+    const elapsedMs = Date.now() - t0;
+
+    assert.equal(snapA.stale, false);
+    assert.equal(snapB.stale, false);
+    assert.ok(peakInFlight >= 2 && peakInFlight <= 8, `expected bounded concurrency in [2..8], got ${peakInFlight}`);
+    // 27 candidate files at 12ms serial would take >= 324ms; concurrent 8-way should finish far faster
+    assert.ok(elapsedMs < 260, `concurrent cold scan should beat serial latency (got ${elapsedMs}ms)`);
+    assert.equal(f.reads.get("BetaNotes/Spec.md"), undefined, "other project frontmatter note must be pruned");
+    assert.equal(f.reads.get("Reading/UnrelatedBook.md"), undefined, "non-mirror outgoing wikilink must be pruned");
+    assert.equal(f.reads.get("Daily/2026-11-02.md"), 1, "overlapping snapshots deduplicate per-file reads");
+    assert.ok(titles(snapA).includes("Mirrored via embed"));
+    assert.ok(titles(snapA).includes("Mirrored via block link"));
+    assert.equal(snapA.tasks.length, 26); // core + 23 daily tasks + 2 mirrors
+    const core = snapA.tasks.find((t) => t.blockId === "alpha-core");
+    assert.equal(core.tsPrecision, "none", "undated project task still never inherits mtime");
+    assert.equal(core.eventTs, 0);
+  } finally {
+    f.index.dispose();
+  }
+});
+
+test("mid-scan unrelated edits, UI settings saves, resolved events, and single-file updates do not starve cold scan or leak private notes", async () => {
+  const f = fixture({
+    "Projects/Alpha.md": "# Alpha\n- TODO Core ^a1\n",
+    "Daily/2026-12-20.md": "- TODO [[Alpha]] Day one ^d1\n",
+    "Daily/2026-12-21.md": "- TODO [[Alpha]] Day two ^d2\n",
+    "Notes/Unrelated.md": "# Random essay\nNo tasks here.\n",
+  });
+  f.plugin.app.metadataCache.resolvedLinks = {
+    "Projects/Alpha.md": {},
+    "Daily/2026-12-20.md": { "Projects/Alpha.md": 1 },
+    "Daily/2026-12-21.md": { "Projects/Alpha.md": 1 },
+    "Notes/Unrelated.md": {},
+  };
+
+  let notifications = 0;
+  f.index.start(() => { notifications += 1; });
+
+  try {
+    // Seed initial topology so _hasScanned is true, then clear cache for a controlled cold scan
+    await f.index.snapshot("Alpha", { includeExternalSessions: false });
+    f.index.cache.clear();
+    f.index._snapshotCache.clear();
+    notifications = 0;
+
+    let releaseFirst;
+    let enteredFirst;
+    const firstEntered = new Promise((r) => { enteredFirst = r; });
+    const firstHeld = new Promise((r) => { releaseFirst = r; });
+    let blockedOnce = false;
+    const origRead = f.plugin.readNote;
+    f.plugin.readNote = async (p) => {
+      if (p === "Daily/2026-12-20.md" && !blockedOnce) {
+        blockedOnce = true;
+        enteredFirst();
+        await firstHeld;
+      }
+      return origRead(p);
+    };
+
+    const revBefore = f.index.revision;
+    const scanPromise = f.index.snapshot("Alpha", { includeExternalSessions: false });
+    await firstEntered;
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(f.index.cache.size >= 2, "concurrent sibling workers already populated cache while one file is in flight");
+
+    // 1. Unrelated file modify + metadataCache.changed + metadataCache.resolved must NOT abort or notify
+    const unrelated = f.put("Notes/Unrelated.md", "# Random essay\nUpdated text.\n");
+    f.vaultEvents.emit("modify", unrelated);
+    f.metadataEvents.emit("changed", unrelated);
+    f.metadataEvents.emit("resolved");
+    assert.equal(f.index.revision, revBefore, "unrelated note events must not bump revision");
+    assert.equal(notifications, 0, "unrelated note events must not notify board");
+
+    // 2. Unrelated UI board settings save (e.g. lastProject / rulerMode) must NOT clear cache or bump revision
+    f.plugin.settings.ui = { projectBoard: { lastProject: "Alpha", rulerMode: "time" } };
+    f.plugin.bus.emit("settings:changed", {});
+    assert.equal(f.index.revision, revBefore, "unrelated projectBoard settings save must not bump revision");
+    assert.equal(notifications, 0, "unrelated projectBoard settings save must not notify board");
+    assert.ok(f.index.cache.size >= 1, "already-parsed files remain cached across unrelated settings saves");
+
+    // 3. Snapshot-only settings change (autoLogState) preserves per-file cache
+    const cacheSizeBeforeAuto = f.index.cache.size;
+    f.plugin.settings.autoLogState = { "2026_12_21": { s1: { blockId: "d2", agent: "codex" } } };
+    f.plugin.bus.emit("settings:changed", {});
+    assert.equal(f.index.cache.size, cacheSizeBeforeAuto, "snapshot-only settings change preserves parsed file cache");
+
+    // 4. Mid-scan modification on an active candidate file re-reads only that file without starving the scan
+    const updatedDay = f.put("Daily/2026-12-20.md", "- DOING [[Alpha]] Day one updated ^d1\n");
+    f.vaultEvents.emit("modify", updatedDay);
+    // 5. Mid-scan privacy flip on another candidate file drops it fail-closed with zero cache entry
+    const nowPrivate = f.put("Daily/2026-12-21.md", "---\nprivate: true\n---\n- TODO [[Alpha]] Secret now ^d2\n");
+    f.vaultEvents.emit("modify", nowPrivate);
+
+    releaseFirst();
+    const res = await scanPromise;
+    assert.equal(res.stale, false, "cold scan completes cleanly instead of starving");
+    assert.equal(res.tasks.find((t) => t.blockId === "d1")?.kw, "DOING", "dirty candidate file is re-read with latest content");
+    assert.equal(res.tasks.some((t) => t.blockId === "d2"), false, "mid-scan private flip must never leak tasks");
+    assert.equal(f.index.cache.has("Daily/2026-12-21.md"), false, "private file must never enter cache");
+    assert.deepEqual(f.writes, [], "read scan performs zero vault writes");
+  } finally {
+    f.index.dispose();
+  }
+});

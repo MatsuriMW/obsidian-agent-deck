@@ -314,6 +314,7 @@ export function computeBoardRenderSig(board, snapshot, pb) {
   const ext = snapshot?.externalSessions || [];
   const logs = snapshot?.logNotes || [];
   return JSON.stringify([
+    Boolean(snapshot?.loading),
     snapshot?.project?.id || "",
     snapshot?.project?.notePath || "",
     snapshot?.project?.name || "",

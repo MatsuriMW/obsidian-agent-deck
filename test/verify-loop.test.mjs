@@ -687,3 +687,50 @@ test("fast mode routes multi-device sync, session-paths, journal core, tsconfig,
     assert.ok(docPlan.steps.some((s) => s.id === "lint-arch"), doc);
   }
 });
+
+test("project-task-board time-axis files route precisely without SHALLOW_DIRS cross-feature over-matching", () => {
+  const boardFiles = [
+    "src/core/attention-time-axis.js",
+    "src/core/board-search-matcher.js",
+    "src/core/task-timestamp-policy.js",
+    "src/host/project-timeline-collector.js",
+    "src/project-attention-model.js",
+    "src/project-task-index.js",
+    "src/project-task-model.js",
+    "src/ui/project-attention-ruler.js",
+    "src/ui/ruler-header-controls.js",
+    "src/ui/ruler-time-axis-view.js",
+    "src/ui/project-board/project-board-ruler-bridge.js",
+    "src/ui/project-board/project-board-search-bar.js",
+    "src/ui/project-board/project-task-board.js",
+  ];
+  for (const file of boardFiles) {
+    const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.equal(plan.flags.fallbackUsed, false, `${file} must route without fallback`);
+    assert.deepEqual(plan.matchedFeatures, ["project-task-board"], `${file} must match only project-task-board`);
+    const suites = plan.steps.find((s) => s.id === "unit-tests")?.args || [];
+    for (const req of [
+      "test/attention-time-axis.test.mjs",
+      "test/board-search-matcher.test.mjs",
+      "test/project-task-board.test.mjs",
+      "test/project-task-index.test.mjs",
+    ]) {
+      assert.ok(suites.includes(req), `${file} missing ${req}`);
+    }
+    if (file.startsWith("src/host/")) assert.equal(plan.flags.contractGuardRequired, true, file);
+    if (file.startsWith("src/ui/")) assert.equal(plan.flags.uiChanged, true, file);
+  }
+
+  // Sibling files inside shared namespace dirs (src/core, src/ui, src/host, src/infra) must NOT over-match project-task-board
+  const onboardingPlan = planVerification({ changedFiles: ["src/core/onboarding-model.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.deepEqual(onboardingPlan.matchedFeatures, ["adaptive-onboarding"]);
+
+  const hostBridgePlan = planVerification({ changedFiles: ["src/host/host-bridge.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.deepEqual(hostBridgePlan.matchedFeatures, ["cross-host-oj-bridge"]);
+
+  for (const unmappedSibling of ["src/core/outline.js", "src/ui/icons.js", "src/ui/views/dashboard.js", "src/infra/sqlite.js"]) {
+    const plan = planVerification({ changedFiles: [unmappedSibling], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.deepEqual(plan.matchedFeatures, [], `${unmappedSibling} must not falsely match sibling features`);
+    assert.equal(plan.flags.fallbackUsed, true, `${unmappedSibling} should cleanly hit Layer C fallback`);
+  }
+});

@@ -33,7 +33,7 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 | 分片 | 覆盖 |
 | --- | --- |
 | `main.js` | 命令面板、状态栏、通知 |
-| `view.js` | 主面板、AI 记录显示、归档与归组提示 |
+| `view.js` | 主面板、项目任务看板与注意力刻度尺（含时间轴/四图层/搜索步进）、AI 记录显示、归档与归组提示 |
 | `dashboard.js` | AI 协作回顾（`src/ui/review/review-view.js`） |
 | `settings.js` | 设置页五个标签页（`src/ui/settings/{delegate,record,record-agents,remote-hosts,dream,experimental,about,modals,agents,controls,navigation}.js` 共用） |
 | `dialogs.js` | 委派对话框、对话窗口、任务操作菜单 |
@@ -45,7 +45,8 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 ## 不要翻译的东西
 
 写进用户笔记的文字（任务行前缀、`🔗`/`💬`/`⏱` 行、Markdown）、状态关键词与匹配逻辑、
-文件路径、CSS class、JSON 字段、agent/模型 id、发给 CLI 或 LLM 的 prompt、console 调试输出。
+文件路径、CSS class、JSON 字段、agent/模型 id、协议字面量（如 `/btw` 与时间窗预设 `7d`/`30d`/`90d`）、发给 CLI 或 LLM 的 prompt、console 调试输出。
+项目看板时间轴与搜索投影的交互文案（`列序`/`时间轴`/`未标日期`/`任务`/`会话`/`记忆` 与命中步进计数等）仍走 `t()` 并同步维护 `src/locales/en/view.js` 与 `src/locales/zh-TW/ui.js`。
 
 判断标准：这段文字会被程序再读回去做判断、被写进笔记、或发给外部进程吗？会 → 不动。
 
