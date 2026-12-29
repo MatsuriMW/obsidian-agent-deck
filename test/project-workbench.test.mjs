@@ -61,7 +61,7 @@ const {
 const { AGENT_ORDER } = await import("../src/constants.js");
 const { buildDelegationPayload } = await import("../src/harness.js");
 const { journalSources } = await import("../src/analytics.js");
-const { evidenceBlocks } = await import("../src/dream.js");
+const { evidenceBlocks } = await import("../src/dream/dream.js");
 
 test("buildProjectGroups aggregates multi-agent sessions and pending jobs by project", () => {
   const now = Date.now();

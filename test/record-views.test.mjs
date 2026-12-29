@@ -1526,7 +1526,7 @@ changeLogDetail(settings,'standard',400);
 assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:300}),'detailed','round already started retains its own policy');
 assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:500}),'standard');
 
-const {evidenceBlocks,parseMemories}=await import('../src/dream.js');
+const {evidenceBlocks,parseMemories}=await import('../src/dream/dream.js');
 const evidence=evidenceBlocks(detailed,'copy/development-log.md');
 assert.ok(evidence.some(b=>b.kind==='user'&&b.text.includes('❓')));
 assert.ok(evidence.some(b=>b.kind==='ai'&&b.text.includes('第1轮：')));

@@ -35,7 +35,7 @@ const { clearVaultIndexCache } = await import("../src/context-core/vault-index.j
 const { run: runCli } = await import("../src/context-core/cli.js");
 const { createMcpServer } = await import("../src/context-core/mcp.js");
 const { buildMcpArgs, parseServerArgs } = await import("../src/context-core/mcp-formats.js");
-const { DreamSharing } = await import("../src/dream-sharing.js");
+const { DreamSharing } = await import("../src/dream/sharing.js");
 const {
   copyMcpConfig,
   filterProjectShareCandidates,

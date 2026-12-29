@@ -7,7 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { MarkdownView, Modal, Notice } from "obsidian";
 import { dayKeyToday } from "./constants.js";
 import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { collectLearningProposals } from "./dream-entries.js";
+import { collectLearningProposals } from "./dream/entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
 import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "./infra/platform.js";
 import { isPathContainedIn } from "./context-core/config.js";

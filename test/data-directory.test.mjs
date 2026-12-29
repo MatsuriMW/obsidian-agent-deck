@@ -6,7 +6,7 @@ import path from "node:path";
 import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../src/data-directory.js";
 import { saveBackgroundAnswer } from "../src/background-output.js";
 import { normalizeLoadedSettings } from "../src/constants.js";
-import { Dreaming } from "../src/dream.js";
+import { Dreaming } from "../src/dream/dream.js";
 import { memoryBase } from "../src/memory-store.js";
 import { memoryDirOf, sharedMemoryDirOf } from "../src/context-core/config.js";
 import { proposeHandoff, listHandoffProposals } from "../src/context-core/task-handoff.js";

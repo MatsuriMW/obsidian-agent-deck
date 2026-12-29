@@ -1,14 +1,14 @@
 // Dreaming health audit, metadata backfill, short-title polishing, and source anchoring.
-import { LIST_RE, frontmatterEnd, parentItem, subtreeEnd, unYamlStr } from "./core/outline.js";
-import { PROPOSAL_ONLY_AUDIT_RE, callJsonModelWithRetry, extractDreamJson } from "./dream-parser.js";
-import { mergeHitStats, readExternalHitStats } from "./context-core/mcp-telemetry.js";
-import { collectDecayCandidates, collectProfilePromotionHints, dreamModelConfig, ensureMemoryBase, formatHealthReport, memoryId } from "./dream-entries.js";
-import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLine, isMemoryStale, memoryAnchorId, memoryFileName, memorySlug, parseMemoryFile, parseSourceLine, yamlStr } from "./memory-store.js";
-import { matchConceptLinks, suggestConceptPromotions } from "./memory-graph.js";
-import { memorySimilarity, parseLocalDateMs } from "./core/memory-query-core.js";
-import { t } from "./i18n.js";
-import { detectEol, normalizeEol, splitLines } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { LIST_RE, frontmatterEnd, parentItem, subtreeEnd, unYamlStr } from "../core/outline.js";
+import { PROPOSAL_ONLY_AUDIT_RE, callJsonModelWithRetry, extractDreamJson } from "./parser.js";
+import { mergeHitStats, readExternalHitStats } from "../context-core/mcp-telemetry.js";
+import { collectDecayCandidates, collectProfilePromotionHints, dreamModelConfig, ensureMemoryBase, formatHealthReport, memoryId } from "./entries.js";
+import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLine, isMemoryStale, memoryAnchorId, memoryFileName, memorySlug, parseMemoryFile, parseSourceLine, yamlStr } from "../memory-store.js";
+import { matchConceptLinks, suggestConceptPromotions } from "../memory-graph.js";
+import { memorySimilarity, parseLocalDateMs } from "../core/memory-query-core.js";
+import { t } from "../i18n.js";
+import { detectEol, normalizeEol, splitLines } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 /** Locate a quoted source line by block id first (when given) or verbatim substring match. */
 function locateSourceQuote(lines, rawQuote, blockId = "", { allowLoose = false } = {}) {
