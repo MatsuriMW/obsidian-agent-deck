@@ -35,8 +35,9 @@ function fixture(agent) {
   const settings = deepMerge(DEFAULTS,{primaryAgents:[agent]});
   const usage = new AgentUsage({settings,cfg:settings});
   usage.desktopDatabases = () => [[db,agent]];
+  usage.desktopDatabasesAsync = async () => [[db,agent]];
   usage.roots = () => [];
-  for (const k of ['readCodexTitles','readCodexArchived','readClaudeDesktop','readClaudeSideChats','applyClaudeDesktop']) usage[k] = async()=>{};
+  for (const k of ['readCodexTitles','readCodexArchived','readAntigravityWorkspaces','readClaudeDesktop','readClaudeSideChats','applyClaudeDesktop','readCursorMeta','readBatchSessionDrivers']) usage[k] = async()=>{};
   return {dir,db,sql,usage,sid:agent==='opencode'?'ses_demo':'q-demo'};
 }
 for (const agent of ['opencode','qoder']) test(`${agent}: snapshot, repeat scan, update, archive, conversation and cache`,async()=>{
@@ -198,8 +199,7 @@ function claudeFixture(t, { hideArchived = true } = {}) {
     const usage = new AgentUsage({ settings, cfg: settings });
     usage.roots = () => [[projects, 'claude']];
     usage.deskRoots = () => [desktop];
-    for (const key of ['readCodexTitles', 'readCodexArchived', 'readDesktopDatabases', 'readClaudeSideChats', 'readCursorMeta',
-      'readGrokBotSessions', 'readMuseSessions', 'readKimiCodeSessions', 'readDoubaoWorkSessions', 'readGeminiCliSessions']) usage[key] = async () => {};
+    for (const key of ['readCodexTitles', 'readCodexArchived', 'readDesktopDatabases', 'readAntigravityWorkspaces', 'readClaudeSideChats', 'readCursorMeta', 'readBatchSessionDrivers']) usage[key] = async () => {};
     return usage;
   };
   return { dir, sid, log, usage: open(), open, append, archive };
