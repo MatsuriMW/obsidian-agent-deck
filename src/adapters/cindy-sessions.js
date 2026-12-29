@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { osUserDataDir, uniqResolved } from "../infra/platform.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 import {
   TOOL_LOOP_IDLE_MIN,
   desktopQuery,
@@ -124,10 +125,10 @@ function cindyIsInternalCard(meta) {
 
 function readCindyTokenNums(item) {
   return {
-    input: Number(item.inputTokens ?? item.input_tokens) || 0,
-    output: Number(item.outputTokens ?? item.output_tokens) || 0,
-    cacheCreate: Number(item.cacheCreateTokens ?? item.cacheCreationInputTokens ?? item.cache_creation_input_tokens) || 0,
-    cacheRead: Number(item.cacheReadTokens ?? item.cacheReadInputTokens ?? item.cache_read_input_tokens) || 0,
+    input: safeNonNegFinite(item.inputTokens ?? item.input_tokens),
+    output: safeNonNegFinite(item.outputTokens ?? item.output_tokens),
+    cacheCreate: safeNonNegFinite(item.cacheCreateTokens ?? item.cacheCreationInputTokens ?? item.cache_creation_input_tokens),
+    cacheRead: safeNonNegFinite(item.cacheReadTokens ?? item.cacheReadInputTokens ?? item.cache_read_input_tokens),
   };
 }
 

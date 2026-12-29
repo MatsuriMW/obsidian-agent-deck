@@ -724,7 +724,8 @@ export async function discoverCursorProjects({ homeDir = os.homedir(), platform 
           const uri = String(entry?.folderUri || "").trim();
           if (!/^file:\/\//i.test(uri)) continue;
           const cwd = normalizeFsPath(uri).replace(/[\\/]+$/, "");
-          if (!cwd || path.basename(cwd.replace(/\\/g, "/")) === ".cursor-tutor") continue;
+          const p = platform === "win32" ? path.win32 : path.posix;
+          if (!cwd || p.basename(cwd.replace(/\\/g, "/")) === ".cursor-tutor") continue;
           out.push({ cwd, name: "", agent: "cursor" });
         }
       }

@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { createHash } from "crypto";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 import { expandHome, toEpochMs } from "../infra/platform.js";
 
 export function kimiCodeDataDirs(homeDir = os.homedir(), env = process.env) {
@@ -177,14 +178,14 @@ function extractKimiContentText(content) {
 
 function normalizeUsage(u) {
   if (!u || typeof u !== "object") return null;
-  const inputOther = Number(u.inputOther ?? u.input_other ?? 0) || 0;
-  const inputCacheCreation = Number(u.inputCacheCreation ?? u.input_cache_creation ?? 0) || 0;
-  const inputCacheRead = Number(u.inputCacheRead ?? u.input_cache_read ?? 0) || 0;
-  const output = Number(u.output ?? u.output_tokens ?? u.completion_tokens ?? 0) || 0;
-  const promptFallback = Number(u.input_tokens ?? u.prompt_tokens ?? 0) || 0;
+  const inputOther = safeNonNegFinite(u.inputOther ?? u.input_other);
+  const inputCacheCreation = safeNonNegFinite(u.inputCacheCreation ?? u.input_cache_creation);
+  const inputCacheRead = safeNonNegFinite(u.inputCacheRead ?? u.input_cache_read);
+  const output = safeNonNegFinite(u.output ?? u.output_tokens ?? u.completion_tokens);
+  const promptFallback = safeNonNegFinite(u.input_tokens ?? u.prompt_tokens);
   const fresh = (inputOther + inputCacheCreation) || Math.max(0, promptFallback - inputCacheRead);
-  const cached = Math.max(0, inputCacheRead);
-  const out = Math.max(0, output);
+  const cached = inputCacheRead;
+  const out = output;
   if (!fresh && !cached && !out) return null;
   return { fresh, cached, out };
 }

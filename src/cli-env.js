@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFile, execFileSync } from "child_process";
-import { osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath, unquoteWinPath } from "./infra/platform.js";
+import { osLocalAppDataDir, osUserDataDir, platformExtname, readEnvPath, splitEnvPath, unquoteWinPath } from "./infra/platform.js";
 
 const home = () => os.homedir();
 
@@ -72,7 +72,7 @@ export function findInPathDirs(name, dirs, { platform = process.platform, env = 
   const rawPathext = String(env?.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
   const pathext = [...new Set([...rawPathext, ...rawPathext.map((e) => e.toLowerCase())])];
   const exts = platform === "win32"
-    ? (path.extname(name) ? ["", ...pathext] : [...pathext, ""])
+    ? (platformExtname(name, platform) ? ["", ...pathext] : [...pathext, ""])
     : [""];
   for (const rawDir of dirs) {
     const dir = unquoteWinPath(rawDir, platform);

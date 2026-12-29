@@ -52,6 +52,10 @@ export const LOCAL_CONFIG_KEYS = Object.freeze([
   "sidebarProjectsLocal",
 ]);
 
+export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze([
+  "resolvedUiLanguage",
+]);
+
 function createSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (

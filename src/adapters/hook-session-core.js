@@ -5,6 +5,7 @@ import fs from "fs";
 import os from "os";
 import { cleanUserPrompt, isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { normalizeFsPath, resolveNodeBinary, stripBom, writeAtomicSync } from "../infra/platform.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 
 export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
   return resolveNodeBinary({ homeDir, ...opts }) || "node";
@@ -172,9 +173,9 @@ export function unpackHookState(o) {
 }
 
 function applyHookTokens(agent, fc, sid, key, proj, model, ms, d, { includeGen = false } = {}) {
-  const out = Number(d.outTok) || 0;
-  const fresh = (Number(d.inTok) || 0) + (Number(d.cacheWrite) || 0);
-  const cached = Number(d.cacheRead) || 0;
+  const out = safeNonNegFinite(d.outTok);
+  const fresh = safeNonNegFinite(d.inTok) + safeNonNegFinite(d.cacheWrite);
+  const cached = safeNonNegFinite(d.cacheRead);
   if (!out && !fresh && !cached) return null;
   const msgId = includeGen ? `${agent}:${sid}:${d.gen || ms}` : `${agent}:${sid}:${ms}`;
   const prev = fc.msgs.get(msgId) || { out: 0, fresh: 0, cached: 0 };

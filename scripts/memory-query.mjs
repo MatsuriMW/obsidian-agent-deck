@@ -277,9 +277,21 @@ function writeAtomicSync(filePath, data, modeOrOpts) {
 function isTestRuntime() {
   return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
 }
+var WIN_ABS_BACKSLASH_RE = /^(?:[a-zA-Z]:\\|\\\\)/;
+function pickPathApi(filePath, platform = process.platform) {
+  return platform === "win32" || WIN_ABS_BACKSLASH_RE.test(String(filePath || "")) ? path.win32 : path.posix;
+}
+function platformBasename(filePath, platform = process.platform) {
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).basename(s);
+}
+function platformIsAbsolute(filePath, platform = process.platform) {
+  const s = String(filePath || "");
+  return pickPathApi(s, platform).isAbsolute(s);
+}
 function isNodeBinaryFile(filePath, platform = process.platform) {
   if (!filePath) return false;
-  const base = path.basename(filePath).toLowerCase();
+  const base = platformBasename(filePath, platform).toLowerCase();
   if (base !== "node" && base !== "node.exe") return false;
   try {
     if (!fs.statSync(filePath).isFile()) return false;
@@ -1337,10 +1349,15 @@ var TECH_DOMAINS = /* @__PURE__ */ new Set(["engineering", "code", "dev", "build
 var LIFE_DOMAINS = /* @__PURE__ */ new Set(["life", "health", "personal", "lifestyle", "family", "travel", "finance", "diet", "sleep"]);
 var PERSONAL_LIFE_RE = /(睡眠|作息|座驾|汽车|轮毂|健身|体重|饮食|咖啡|买房|红利股|老登股|消费板块|旅游|家人|父母|恋爱|婚姻|星座|\br90\b)/i;
 var PROPOSAL_ONLY_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
+function parseLocalDateMs(raw) {
+  const s = String(raw || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return NaN;
+  return (/* @__PURE__ */ new Date(`${s}T00:00:00`)).getTime();
+}
 function isMemoryStale(entry, nowMs = Date.now()) {
   return [entry?.staleAfter, entry?.validUntil].some((date) => {
-    const raw = String(date || "").trim();
-    return /^\d{4}-\d{2}-\d{2}$/.test(raw) && nowMs >= Date.parse(raw) + 864e5;
+    const ms = parseLocalDateMs(date);
+    return Number.isFinite(ms) && nowMs >= ms + 864e5;
   });
 }
 function effectiveMemoryDate(entry) {
@@ -1495,8 +1512,8 @@ function isMemoryCurrent(entry, { includeInactive = false, includeProposed = fal
   if (entry.state === "\u5DF2\u62D2\u7EDD" || status === "rejected") return false;
   if (!includeInactive && (entry.state && entry.state !== "\u6709\u6548" || status === "deprecated" || status === "superseded" || entry.verdict === "refuted")) return false;
   const from = String(entry.validFrom || "").trim();
-  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
-    const fromMs = (/* @__PURE__ */ new Date(`${from}T00:00:00`)).getTime();
+  if (!includeInactive) {
+    const fromMs = parseLocalDateMs(from);
     if (Number.isFinite(fromMs) && nowMs < fromMs) return false;
   }
   return includeStale || !isMemoryStale(entry, nowMs);
@@ -1542,7 +1559,7 @@ function selectMemoryProfile(entries = [], {
     if (staticIds.has(entry.id) || projectScopedDynamic && wantProj && !projectMatch) return false;
     const d = effectiveMemoryDate(entry);
     if (!d) return false;
-    const ageDays = (nowMs - Date.parse(d)) / 864e5;
+    const ageDays = (nowMs - parseLocalDateMs(d)) / 864e5;
     if (!Number.isFinite(ageDays) || ageDays < -1 || ageDays > dynamicWindowDays) return false;
     if (isCodeProject === true && isPersonalKind(entry) && !projectMatch && !isTechDomain(entry)) {
       return false;
@@ -1668,7 +1685,7 @@ function scoreMemoryEntry(entry, wanted, {
   }
   const effDate = effectiveMemoryDate(entry);
   if (effDate) {
-    const ageDays = (nowMs - Date.parse(effDate)) / 864e5;
+    const ageDays = (nowMs - parseLocalDateMs(effDate)) / 864e5;
     if (Number.isFinite(ageDays)) {
       if (ageDays <= 90) score += 0.08;
       else if (ageDays > 180) score = Math.max(0.01, score - 0.05);
@@ -9562,12 +9579,13 @@ function listMcpClients({
       const sameVault = !wantVault || normPath2(parsed.vault, platform) === wantVault;
       const sameCfg = normClientCfgDir(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = path14.basename(cur.command || "").toLowerCase();
+      const baseCmd = platformBasename(cur.command || "", platform).toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!path14.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!platformIsAbsolute(cur.command, platform) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + path14.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const relSep = platform === "win32" || /^(?:[a-zA-Z]:\\|\\\\)/.test(spec.configPath) ? path14.win32.sep : path14.posix.sep;
+    const rawRel = spec.configPath.startsWith(home + relSep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,

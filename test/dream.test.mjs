@@ -512,11 +512,17 @@ test("精准召回：剥离项目名回声、取消单泛词免检，并支持 d
   assert.deepEqual(colloquialHits.map((e) => e.id), ["m-verify"]);
 });
 
-test("validFrom 按本地日历零点生效，避免 UTC+ 时区午夜后失效", async () => {
-  const { isMemoryCurrent } = await import("../src/core/memory-query-core.js");
+test("validFrom 与 staleAfter/validUntil 按本地日历零点生效，避免 UTC+ 时区午夜后失效", async () => {
+  const { isMemoryCurrent, isMemoryStale, parseLocalDateMs } = await import("../src/core/memory-query-core.js");
   const afterMidnight = new Date("2026-12-03T00:15:00").getTime();
   assert.equal(isMemoryCurrent({ state: "有效", validFrom: "2026-12-03" }, { nowMs: afterMidnight }), true);
   assert.equal(isMemoryCurrent({ state: "有效", validFrom: "2026-12-04" }, { nowMs: afterMidnight }), false);
+  const justBeforeExpire = new Date("2026-12-03T23:59:59").getTime();
+  const justAfterExpire = new Date("2026-12-04T00:00:01").getTime();
+  assert.equal(isMemoryStale({ staleAfter: "2026-12-03" }, justBeforeExpire), false);
+  assert.equal(isMemoryStale({ staleAfter: "2026-12-03" }, justAfterExpire), true);
+  assert.equal(isMemoryStale({ validUntil: "2026-12-03" }, justAfterExpire), true);
+  assert.equal(Number.isNaN(parseLocalDateMs("not-a-date")), true);
 });
 
 }

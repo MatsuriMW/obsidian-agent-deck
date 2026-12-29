@@ -7,7 +7,7 @@ import { loadProjectDomain, matchGlossary, reviseGlossary } from "./context-core
 import { parseFrontmatter } from "./context-core/note-hygiene.js";
 import { normalizeLinkName } from "./memory-graph.js";
 import { MEMORY_KINDS, memoryBase, memoryIdOf, parseSourceLine } from "./memory-store.js";
-import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, terms } from "./core/memory-query-core.js";
+import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, parseLocalDateMs, terms } from "./core/memory-query-core.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { MEMORY_KINDS as MEMORY_LABELS, memoryIdOf as memoryId };
@@ -157,7 +157,7 @@ export function collectDecayCandidates(entries = [], hitStats = {}, { nowMs = Da
     if (e.provenance !== "ai-log") return false;
     if (Number(hitStats?.[e.id]?.count || 0) > 0) return false;
     const eff = effectiveMemoryDate(e);
-    const ts = eff ? Date.parse(eff) : NaN;
+    const ts = eff ? parseLocalDateMs(eff) : NaN;
     return Number.isFinite(ts) && ts <= cutoff;
   });
 }
