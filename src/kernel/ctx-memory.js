@@ -1,6 +1,6 @@
 // Memory & planning bounded context: Dreaming, OKF graph/boards, MCP config scripts, and skill cards.
 
-import * as memCmds from "../memory-commands.js";
+import * as memCmds from "../memory/commands.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
 export function createMemoryContext(plugin) {

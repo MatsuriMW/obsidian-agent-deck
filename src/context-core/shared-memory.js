@@ -15,8 +15,8 @@ import {
   isMemoryEntryFile,
   parseMemoryFile,
   serializeMemoryFile,
-} from "../memory-store.js";
-import { normalizeLinkName } from "../memory-graph.js";
+} from "../memory/store.js";
+import { normalizeLinkName } from "../memory/graph.js";
 import {
   excludedDirsOf,
   isCaseInsensitiveFs,

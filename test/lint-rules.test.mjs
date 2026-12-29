@@ -29,7 +29,7 @@ test("ESLint AST guards catch direct violations, optional-chaining bypasses, and
   const clipDirect = await lintText(eslint, 'export const f = () => navigator.clipboard.writeText("x");\n', "src/view.js");
   assert.ok(clipDirect.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("writeClipboard")));
 
-  const clipOpt = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText?.("x");\n', "src/memory-commands.js");
+  const clipOpt = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText?.("x");\n', "src/memory/commands.js");
   assert.ok(clipOpt.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("writeClipboard")));
 
   const clipHostOk = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText("x");\n', "src/host/host-bridge.js");
@@ -1184,7 +1184,7 @@ test("checkLockfileIntegrity accepts valid repo lockfile and catches missing tra
   assert.deepEqual(okNested, []);
 });
 
-test("checkMemoryIdSingleSource blocks hardcoded /^m-[...]/ regex outside src/memory-graph.js", async () => {
+test("checkMemoryIdSingleSource blocks hardcoded /^m-[...]/ regex outside src/memory/graph.js", async () => {
   const { checkMemoryIdSingleSource } = await import("../scripts/lint-arch.mjs");
   const badLit = checkMemoryIdSingleSource({
     "context-core/memory-ops.js": "export const f = (s) => /^m-[a-f0-9]+$/i.test(s);\n",
@@ -1197,7 +1197,7 @@ test("checkMemoryIdSingleSource blocks hardcoded /^m-[...]/ regex outside src/me
   assert.equal(badCtor.length, 1);
   assert.match(badCtor[0], /MEMORY_ID_RE/);
   assert.deepEqual(checkMemoryIdSingleSource({
-    "memory-graph.js": "export const MEMORY_ID_RE = /^m-[a-z0-9-]+$/i;\n",
+    "memory/graph.js": "export const MEMORY_ID_RE = /^m-[a-z0-9-]+$/i;\n",
     "context-core/mcp.js": 'import { MEMORY_ID_RE } from "./memory-ops.js"; export const f = (s) => MEMORY_ID_RE.test(s);\n',
   }), []);
 });

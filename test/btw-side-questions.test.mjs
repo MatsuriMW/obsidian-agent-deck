@@ -18,7 +18,7 @@ import { packFile, unpackFile } from "../src/usage-cache.js";
 import { parseAntigravityParentRefHex } from "../src/aux-session-meta.js";
 import { buildLiveSessions, buildRecentSessions, summarizeDay } from "../src/usage-summary.js";
 import { SessionTitleManager } from "../src/session-titles.js";
-import { isReservedMemoryFile } from "../src/memory-store.js";
+import { isReservedMemoryFile } from "../src/memory/store.js";
 import { applyScanDelta } from "../src/scan-worker-client.js";
 import { buildRecentQuestions, buildSessionBtwList, syncBtwFeedToVault } from "../src/recent-questions.js";
 import {

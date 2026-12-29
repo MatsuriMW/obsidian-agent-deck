@@ -14,7 +14,7 @@ import { isDemoFile } from "../src/data-paths.js";
 import { vaultStateKey } from "../src/local-state-db.js";
 import { isPathContainedIn } from "../src/context-core/config.js";
 import { publishSharedMemory } from "../src/context-core/shared-memory.js";
-import { serializeMemoryFile } from "../src/memory-store.js";
+import { serializeMemoryFile } from "../src/memory/store.js";
 import { MOBILE_CLOSURE_BANNER, createMobileNodeBridgePlugin } from "../scripts/esbuild-mobile-shims.mjs";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { parseFrontmatterBlock } from "../src/core/outline.js";

@@ -73,9 +73,9 @@ import { resolveSecret, saveExternalSecret } from "../src/security.js";
 import { archiveConversation } from "../src/conversation.js";
 import { saveBackgroundAnswer } from "../src/background-output.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
-import { deriveShortMemoryTitle, expandExtendsMemories } from "../src/memory-graph.js";
-import { memoryFileName, orderForReview } from "../src/memory-store.js";
-import { parseMarkdownToMemories } from "../src/memory-import-parser.js";
+import { deriveShortMemoryTitle, expandExtendsMemories } from "../src/memory/graph.js";
+import { memoryFileName, orderForReview } from "../src/memory/store.js";
+import { parseMarkdownToMemories } from "../src/memory/import-parser.js";
 import { isPathExcluded, isPrivateFrontmatter } from "../src/core/memory-query-core.js";
 import { parseProjectRuleMarkdown, applyStructuredRuleEdits } from "../src/projects/rules.js";
 import { hasUnsafeWinVaultPath, parseProjectTaskSource, resolveProjectLogFolder } from "../src/projects/task-model.js";
@@ -83,7 +83,7 @@ import { detectJournalProviders } from "../src/llm.js";
 import { discoverDshProjects } from "../src/drivers/dsh.js";
 import { resolveSidebarProjectDetail } from "../src/projects/session-groups.js";
 import { payloadName } from "../src/delegation-payload.js";
-import { planSlug } from "../src/planner.js";
+import { planSlug } from "../src/memory/planner.js";
 import { defaultProjectGlossaryPath } from "../src/context-core/project-glossary.js";
 import { clearVaultIndexCache, loadVaultIndex } from "../src/context-core/vault-index.js";
 import { findMemory } from "../src/context-core/memory-ops.js";
@@ -566,7 +566,7 @@ test("readers, adapters, security, conversation, background-output, and memory-c
     await assert.doesNotReject(() => archiveConversation(fakePlugin, session, { messages: convMsgs }));
 
     const { copyMcpConfig, applyMemoryGraphPreset, resolveMcpPaths } = await loadPluginBundle(
-      'export { copyMcpConfig, applyMemoryGraphPreset, resolveMcpPaths } from "./src/memory-commands.js";',
+      'export { copyMcpConfig, applyMemoryGraphPreset, resolveMcpPaths } from "./src/memory/commands.js";',
     );
     fakePlugin.resolveMcpPaths = () => resolveMcpPaths(fakePlugin);
     fakePlugin.dreaming = { dir: "Agent Deck/Memories" };

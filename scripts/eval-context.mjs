@@ -17,8 +17,8 @@ import {
   deriveTrustLevel,
   rawTerms,
 } from "../src/core/memory-query-core.js";
-import { parseMemoryFile, matchVerbatimQuote } from "../src/memory-store.js";
-import { buildConceptAliasMap, expandExtendsMemories, expandGraphMemories } from "../src/memory-graph.js";
+import { parseMemoryFile, matchVerbatimQuote } from "../src/memory/store.js";
+import { buildConceptAliasMap, expandExtendsMemories, expandGraphMemories } from "../src/memory/graph.js";
 import { inDateRange, searchMemories } from "../src/context-core/memory-ops.js";
 import { assembleContextBrief, buildZeroHitRecovery } from "../src/context-core/context-assembler.js";
 import { writeTaskCheckpoint } from "../src/context-core/task-handoff.js";

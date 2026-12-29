@@ -1,7 +1,7 @@
 // Pure external memory document unpacker (Claude memories.json / ZIP / dropped files)
 // and 0-Token Markdown-to-memories splitter. Zero Obsidian / DOM / i18n dependencies.
 import { inflateRawSync } from "zlib";
-import { sliceFrontmatter } from "./core/outline.js";
+import { sliceFrontmatter } from "../core/outline.js";
 import {
   KIND_BY_LABEL,
   MEMORY_KINDS,
@@ -9,7 +9,7 @@ import {
   inferMemoryKind,
   memoryIdOf,
   parseMemoryFile,
-} from "./memory-store.js";
+} from "./store.js";
 
 function oneLine(value) {
   return String(value ?? "").replace(/[\r\n]+/g, " ").trim();

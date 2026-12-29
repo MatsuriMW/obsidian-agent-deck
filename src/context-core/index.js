@@ -1,7 +1,7 @@
 // Lightweight Context Core entry point for the Obsidian plugin host.
 // Deliberately omits CLI/MCP stdio framing and vault-ops.js (consumed directly by CLI/MCP scripts) so main.js stays lean.
 
-import { parseMemoryFile, parseSourceLine, memoryIdOf } from "../memory-store.js";
+import { parseMemoryFile, parseSourceLine, memoryIdOf } from "../memory/store.js";
 import {
   CONFIG_DIRS,
   resolveVault,

@@ -14,7 +14,7 @@ const { buildConceptAliasMap,
   extractSourceNotes,
   matchConceptLinks,
   recommendedGraphSettings,
-  suggestConceptPromotions } = await import('../src/memory-graph.js');
+  suggestConceptPromotions } = await import('../src/memory/graph.js');
 
 test("extractSourceNotes 从 sources 提取纯双链供图谱解析", () => {
   const out = extractSourceNotes([
@@ -239,7 +239,7 @@ const {
   seedGraphLayout,
   stepGraphLayout,
   graphBounds,
-} = await import("../src/memory-graph-data.js");
+} = await import("../src/memory/graph-data.js");
 const { MEMORY_GRAPH_STYLES, MEMORY_GRAPH_TYPE, MemoryGraphView } = await import("../src/ui/memory/memory-graph-view.js");
 
 function makeSampleEntries() {
@@ -738,7 +738,7 @@ test("记忆看板：多次刷新后拖入文件只触发一次导入弹窗", as
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { buildPlanMarkdown, parsePlan, planSlug, plannerPrompt } = await import('../src/planner.js');
+const { buildPlanMarkdown, parsePlan, planSlug, plannerPrompt } = await import('../src/memory/planner.js');
 const { extractTaskBoardGroups } = await import('../src/projects/workbench.js');
 
 test("解析规划：容忍代码块与前后废话，过长的步骤被截断", () => {
@@ -788,7 +788,7 @@ test("文件级看板：普通清单（spec/规则）没有母项也能合成一
 });
 
 test("规划提示词强制 JSON，并带一次补救提示", async () => {
-  const { plannerPrompt, plannerFixPrompt } = await import("../src/planner.js");
+  const { plannerPrompt, plannerFixPrompt } = await import("../src/memory/planner.js");
   assert.match(plannerPrompt("目标X"), /第一个字符必须是 \{/);
   assert.match(plannerPrompt("目标X"), /\{"title"/);
   assert.match(plannerFixPrompt("我建议先确认工作区"), /不是合法 JSON/);

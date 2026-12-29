@@ -2,14 +2,14 @@
 // Strictly derived cache under ~/.agent-deck/index/; Markdown remains the sole source of truth.
 // Private notes (`private: true` or inside `excludedDirs`) never leak metadata into the index.
 
-import { resolveDataPaths } from "../memory-store.js";
+import { resolveDataPaths } from "../memory/store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { agentDeckHomeDir, isTestRuntime, rmWithRetrySync, writeAtomicSync } from "../infra/platform.js";
 import { fencedLines, LIST_RE, subtreeEnd } from "../core/outline.js";
 import { isPathExcluded, isPrivateFrontmatter } from "../core/memory-query-core.js";
-import { normalizeLinkName } from "../memory-graph.js";
+import { normalizeLinkName } from "../memory/graph.js";
 import {
   excludedDirsOf,
   isCaseInsensitiveFs,

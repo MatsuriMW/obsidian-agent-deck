@@ -475,7 +475,7 @@ test("Batch 2 regressions: L0 outline/platform unified primitives and disambigua
 });
 
 test("Batch 3 regressions: split modules stay pure/cycle-free and journal-session-state unifies archive & mirror keepIds", async () => {
-  const { parseMarkdownToMemories } = await import("../src/memory-import-parser.js");
+  const { parseMarkdownToMemories } = await import("../src/memory/import-parser.js");
   const {
     isSessionArchived,
     collectArchivedSids,

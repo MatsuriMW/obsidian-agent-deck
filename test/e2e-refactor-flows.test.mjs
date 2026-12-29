@@ -834,7 +834,7 @@ test("E2E Flow 3: Dream extraction, state transitions, anchoring, archiving & wo
         export * as dreamStore from "./src/dream/store.js";
         export * as dreamArchive from "./src/dream/archive.js";
         export * as dreamMaint from "./src/dream/maintenance.js";
-        export * as workspaceCmds from "./src/workspace-commands.js";
+        export * as workspaceCmds from "./src/memory/workspace-commands.js";
       `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
       return { Dreaming: bundle.Dreaming, workspaceCommandsMod: bundle };
     })();

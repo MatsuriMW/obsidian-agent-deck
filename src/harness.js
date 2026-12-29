@@ -4,7 +4,7 @@ import * as J from "./journal.js";
 import { ancestorLines, extractWikilinkRefs, subtreeEnd } from "./core/outline.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { isMemoryCurrent, isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.js";
-import { parseMemoryFile } from "./memory-store.js";
+import { parseMemoryFile } from "./memory/store.js";
 import {
   aiGeneratedLineIndices,
   buildGeneratedMatchers,

@@ -212,7 +212,7 @@ test("派发上下文带上长期记忆段落，关掉开关后不再出现", as
 });
 
 test("注入的记忆带来源块号，Agent 可以回去核原文", async () => {
-  const { serializeMemoryFile, parseMemoryFile } = await import("../src/memory-store.js");
+  const { serializeMemoryFile, parseMemoryFile } = await import("../src/memory/store.js");
   const entry = parseMemoryFile(serializeMemoryFile({ id: "m-x", kind: "preference", text: "先看结论", state: "有效", date: "2026-11-18", sources: ["[[日记/2026_11_06#^mem-730d323d]]（用户日志，第 15 行）；原文：先看结论"] }));
   const section = memorySection(pickMemories([entry], "先看结论"));
   assert.match(section, /\n来源：\[\[日记\/2026_11_06#\^mem-730d323d\]\]$/, "来源收在文末一行");
@@ -458,7 +458,7 @@ test("英文虚词不足以触发记忆召回，同等相关时优先保留独�
 
 test("精准召回：剥离项目名回声、取消单泛词免检，并支持 description/tags 口语触发词", async () => {
   const { pickMemoriesFromEntries } = await import("../src/core/memory-query-core.js");
-  const { expandGraphMemories } = await import("../src/memory-graph.js");
+  const { expandGraphMemories } = await import("../src/memory/graph.js");
   const corpus = [
     {
       id: "m-bundle",
@@ -767,7 +767,7 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
 // Sleep-Time Consolidation + dropped reporting + files-mode wording edit does not pollute rejected.
 {
   const { parseConsolidationPlan } = await import('../src/dream/dream.js');
-  const { serializeMemoryFile, parseMemoryFile } = await import('../src/memory-store.js');
+  const { serializeMemoryFile, parseMemoryFile } = await import('../src/memory/store.js');
   const { p, files, path } = fixture();
   p.settings.dream.store = 'files';
   p.settings.dream.autoAnchor = false;

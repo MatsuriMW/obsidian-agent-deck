@@ -2,7 +2,7 @@
 import { memoryPaths } from "../data-paths.js";
 import { ensureVaultFolder } from "../note-updates.js";
 import { ensureMemoryBase, memoryEntries, memoryId } from "./entries.js";
-import { renderOverview } from "../memory-store.js";
+import { renderOverview } from "../memory/store.js";
 import { parseLocalDateMs } from "../core/memory-query-core.js";
 import { t } from "../i18n.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";

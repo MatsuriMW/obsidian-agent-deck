@@ -158,10 +158,10 @@ test("Theorem A2: UI_SUBLAYER_ALLOW strict DAG + topological rank proof & 250-tr
   }
 
   const contextCoreAllowed = new Set([
-    "infra/platform.js", "core/outline.js", "core/memory-query-core.js", "memory-graph.js", "memory-store.js", "infra/sqlite.js",
+    "infra/platform.js", "core/outline.js", "core/memory-query-core.js", "memory/graph.js", "memory/store.js", "infra/sqlite.js",
   ]);
   const pool = [
-    "infra/platform.js", "data-paths.js", "memory-graph.js", "core/outline.js", "constants.js", "main.js", "readers.js", "ui-lifecycle.js",
+    "infra/platform.js", "data-paths.js", "memory/graph.js", "core/outline.js", "constants.js", "main.js", "readers.js", "ui-lifecycle.js",
     "context-core/index.js", "context-core/vault-ops.js", "context-core/memory-ops.js",
     "drivers/index.js", "drivers/claude.js", "drivers/jsonl-helpers.js",
     "adapters/cursor-sessions.js",
@@ -188,7 +188,7 @@ test("Theorem A2: UI_SUBLAYER_ALLOW strict DAG + topological rank proof & 250-tr
       for (const v of deps) {
         if (v === "main.js") expectedLayerCount += 1;
         if (arch.isL0LeafRel(u)) expectedLayerCount += 1;
-        if (u === "memory-graph.js" && v !== "data-paths.js") expectedLayerCount += 1;
+        if (u === "memory/graph.js" && v !== "data-paths.js") expectedLayerCount += 1;
         if (u === "data-paths.js" && v !== "infra/platform.js") expectedLayerCount += 1;
         if (u.startsWith("context-core/")) {
           if (!v.startsWith("context-core/") && !contextCoreAllowed.has(v)) expectedLayerCount += 1;
@@ -638,7 +638,7 @@ test("Obsidian review Shift-Left: checkNoRegexLookbehind and CSS lint rules", ()
 
 test("lookbehind-free regex replacements preserve edge-case behavior", async () => {
   const { sentences } = await import("../src/journal-text.js");
-  const { matchVerbatimQuote } = await import("../src/memory-store.js");
+  const { matchVerbatimQuote } = await import("../src/memory/store.js");
   const { extractWikilinkRefs } = await import("../src/core/outline.js");
   const { stripSessionPathTokens } = await import("../src/core/session-title-core.js");
   const { rawTerms } = await import("../src/core/memory-query-core.js");

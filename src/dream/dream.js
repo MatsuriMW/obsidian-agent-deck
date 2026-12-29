@@ -7,9 +7,9 @@ import { buildGeneratedMatchers, isGeneratedVaultFile } from "../context-core/no
 import { collectDreamEvidence, evidenceBlocks } from "./evidence.js";
 import { runJournalModel } from "../llm.js";
 import { MEMORY_LABELS as LABELS, activeMemory, assignMemoryScope, buildConsolidationPrompt, buildExtractionPrompt, collectLearningProposals, dreamModelConfig, ensureMemoryBase, memoryEntries, memoryId, notePath, prepareMemoryScopes, reconcileDreamEntries as reconcile, relatedMemories } from "./entries.js";
-import { deriveTrustLevel, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "../memory-store.js";
-import { expandImportedDocs } from "../memory-import-parser.js";
-import { buildConceptAliasMap, buildVaultConceptCatalog, expandExtendsMemories, expandGraphMemories, matchConceptLinks, normalizeLinkName } from "../memory-graph.js";
+import { deriveTrustLevel, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "../memory/store.js";
+import { expandImportedDocs } from "../memory/import-parser.js";
+import { buildConceptAliasMap, buildVaultConceptCatalog, expandExtendsMemories, expandGraphMemories, matchConceptLinks, normalizeLinkName } from "../memory/graph.js";
 import { isMemoryCurrent, isPathExcluded, memoryInProject, memoryProjectKey, normalizeProjectKey, pickMemoriesFromEntries, selectMemoryProfile } from "../core/memory-query-core.js";
 import { formatProjectGlossary, loadProjectDomain, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "../context-core/project-glossary.js";
 import { mergeHitStats, readExternalHitStats } from "../context-core/mcp-telemetry.js";

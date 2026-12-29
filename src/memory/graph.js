@@ -1,5 +1,5 @@
 // Pure Obsidian Graph & OKF link helpers for Dream memories.
-import { DEFAULT_PATHS } from "./data-paths.js";
+import { DEFAULT_PATHS } from "../data-paths.js";
 
 const CONCEPT_STOPWORDS = new Set([
   "ai", "agent", "llm", "app", "web", "api", "ui", "ux", "mac", "ios", "todo", "done", "note", "notes",

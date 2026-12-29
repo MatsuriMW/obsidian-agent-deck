@@ -28,7 +28,7 @@ import {
   vaultRelated,
 } from "../src/context-core/vault-ops.js";
 import { proposeMemory } from "../src/context-core/memory-ops.js";
-import { parseMemoryFile } from "../src/memory-store.js";
+import { parseMemoryFile } from "../src/memory/store.js";
 import { createMcpServer } from "../src/context-core/mcp.js";
 
 const CLI_SCRIPT = path.join(import.meta.dirname, "..", "scripts", "memory-query.mjs");
