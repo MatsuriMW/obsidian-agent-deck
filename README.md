@@ -105,6 +105,16 @@ Watch every agent in the sidebar, delegate from your notes, and flip one AI reco
 <p align="center"><b>Attention Ruler & Pin Dock</b>: shared semantic colors aligned with Logseq task keywords, edge-clamped hover previews, and click-to-jump top-aligned card highlighting.</p>
 
 <p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-time-axis.webp" width="840" alt="Attention Ruler Time-Axis mode: 7d/30d/90d/All range selector, 4 layer toggles, and Undated drawer chip">
+</p>
+<p align="center"><b>Time-Axis Mode (v1.29.0)</b>: plots items on an equal-spaced calendar axis alongside Order mode, with <code>7d / 30d / 90d / All</code>, independent <code>Tasks / Sessions / /btw / Memories</code> layers, and an honest Undated drawer.</p>
+
+<p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-search-projection.webp" width="840" alt="Dual-mode live search projection across Time-Axis and Order modes with hit stepping">
+</p>
+<p align="center"><b>Dual-Mode Live Search Projection (v1.29.0)</b>: highlights hits in place while dimming non-matches across both Time-Axis and Order modes, with amber hit dots and <code>&lt; / &gt;</code> stepping into cards, <code>/btw</code>, and memories.</p>
+
+<p align="center">
   <img src="assets/shadow/project-board-features.webp" width="860" alt="Split-pane Focus Review, two-way Project Rules sync (AGENTS.md / CLAUDE.md), and card safe-triangle context menu">
 </p>
 <p align="center"><b>Workbench Details</b>: split-pane Focus Review (step ruler, timeline, Grill-me / AI Expand), two-way Project Rules sync + 4-source references, and safe-triangle right-click status & session menu.</p>

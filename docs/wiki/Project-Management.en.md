@@ -5,7 +5,7 @@
 > **Local folders, Vault notes, and daily journals together as the source of truth**: Without proprietary task databases or separate sync tools, unify your local code/work directories, Vault project notes and review logs, daily journals, and live AI sessions into one editable Markdown project workflow.
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/sidebar-project-task-board.webp" width="760" alt="Sidebar Projects tab with the highlighted Project Task Board button">
+  <img src="https://matsuri.site/images/agent-deck-guide/sidebar-project-task-board.webp" width="760" alt="Sidebar Projects tab with the highlighted Project Task Board button">
 </p>
 
 ## 1. Overview: Three Entry Points & How They Work Together
@@ -111,7 +111,7 @@ Keep **Include external sessions** checked in the board filter bar (enabled by d
 ## 5. Cross-Note Project Task Board (6 Views × Attention Ruler × Synced Sidebar)
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-task-board-overview.webp" width="860" alt="Cross-note Project Task Board alongside the synced single-project charcoal sidebar">
+  <img src="https://matsuri.site/images/agent-deck-guide/project-task-board-overview.webp" width="860" alt="Cross-note Project Task Board alongside the synced single-project charcoal sidebar">
 </p>
 
 - **Three ways to open & automatic sidebar lock**: Click the **kanban** button on any row in the sidebar **Projects** tab, click **Project task board** inside an in-place Fractal Board, or run **Open project task board** from the Command Palette (defaults to the active note). While a Project Task Board is open, the sidebar **Projects** tab locks cleanly onto that single active project using the low-noise charcoal palette and hides the duplicate Attention Ruler; the header **Select project** menu stays synced with sidebar folders.
@@ -119,15 +119,25 @@ Keep **Include external sessions** checked in the board filter bar (enabled by d
 - **Attention Ruler & Pin Dock**:
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/attention-ruler-guide.webp" width="840" alt="Attention Ruler guide: semantic colors, shingle depth, 1:1 column alignment, and Pin Dock">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-guide.webp" width="840" alt="Attention Ruler guide: semantic colors, shingle depth, 1:1 column alignment, and Pin Dock">
 </p>
 
   - **Unified semantic colors & shingle depth**: Bar colors share the exact hex palette used for Logseq task keywords (`FAILED`, `NEEDOK`, `DOING`, `PAUSED`, `DONE`, etc.); height scales with attention urgency and dwell time, and stacked shingles convey multi-turn depth.
   - **1:1 column alignment & jump-to-top navigation**: In **Board** and **All** views, ruler segments follow your current column order 1:1; in **Decisions / In Progress / Dispatch**, they focus on that queue. Hover previews stay clamped within the viewport; clicking any bar or **Pin Dock** chip (up to 5 pins) expands hidden pages/accordions, falls back across views or sidebar if needed, and scrolls the card strictly flush with the top edge of its container.
+  - **Time-Axis mode & 4-layer filtering (v1.29.0)**: Toggle **Order / Time Axis** (`7d / 30d / 90d / All`) to space bars by real calendar dates with weekend shading and month ticks. Toggle **Tasks / Sessions / `/btw` / Memories** independently, while undated items stay honestly grouped inside the right-hand **Undated** chip drawer.
+  - **Dual-mode live search projection & stepping (v1.29.0)**: Typing a keyword highlights matching bars and dims non-matches in both **Time Axis** and **Order** modes, with amber hit dots and `i / N matches < >` stepping straight into matching cards, `/btw` items, and memories.
+
+<p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-time-axis.webp" width="840" alt="Attention Ruler Time-Axis mode: 7d/30d/90d/All range selector, 4 layer toggles, and Undated drawer chip">
+</p>
+
+<p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-search-projection.webp" width="840" alt="Dual-mode live search projection across Time-Axis and Order modes with hit stepping">
+</p>
 - **Two-way Project Rules (`AGENTS.md` / `CLAUDE.md`) & 4-source references**:
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-board-features.webp" width="860" alt="Split-pane Focus Review, two-way Project Rules sync, and card safe-triangle context menu">
+  <img src="https://matsuri.site/images/agent-deck-guide/project-board-features.webp" width="860" alt="Split-pane Focus Review, two-way Project Rules sync, and card safe-triangle context menu">
 </p>
 
   - Click **Project rules** in the header (or **Edit project rules** from a sidebar project menu) to edit `AGENTS.md` / `CLAUDE.md` in either **Structured** (Goals / Non-Goals) or **Raw** mode with lossless write-back and external modification conflict detection; plain rule files without Goals/Non-Goals headings automatically generate a clean summary instead of touching your headings.

@@ -225,6 +225,8 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     "sidebar-project-task-board.webp": "assets/shadow/sidebar-project-task-board.webp",
     "project-task-board-overview.webp": "assets/shadow/project-task-board-overview.webp",
     "attention-ruler-guide.webp": "assets/shadow/attention-ruler-guide.webp",
+    "attention-ruler-time-axis.webp": "assets/shadow/attention-ruler-time-axis.webp",
+    "attention-ruler-search-projection.webp": "assets/shadow/attention-ruler-search-projection.webp",
     "project-board-features.webp": "assets/shadow/project-board-features.webp",
     "project-board-focus-review.webp": "assets/shadow/project-board-focus-review.webp",
     "project-board-rules-sync.webp": "assets/shadow/project-board-rules-sync.webp",
@@ -275,6 +277,16 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
   assert.ok(M.buildShowcaseMarkdown("zh").includes("色块") && M.buildShowcaseMarkdown("zh").includes("注意力刻度尺"), "zh showcase names the colored bar strip 注意力刻度尺");
   assert.ok(M.buildShowcaseMarkdown("zh-TW").includes("色塊") && M.buildShowcaseMarkdown("zh-TW").includes("注意力刻度尺"), "zh-TW showcase names the colored bar strip 注意力刻度尺");
   assert.ok(M.buildShowcaseMarkdown("en").includes("Attention Ruler"), "en showcase names the Attention Ruler");
+  for (const [lang, needles] of [
+    ["zh", ["等距时间轴模式", "未标日期", "双模式实时搜索投影"]],
+    ["zh-TW", ["等距時間軸模式", "未標日期", "雙模式即時搜尋投影"]],
+    ["en", ["Time-Axis mode", "Undated", "Dual-mode live search projection"]],
+  ]) {
+    const md = M.buildShowcaseMarkdown(lang);
+    for (const needle of needles) assert.ok(md.includes(needle), `${lang} showcase includes ${needle}`);
+    assert.ok(md.includes(`${CDN_PREFIX}attention-ruler-time-axis.webp`), `${lang} showcase embeds time-axis screenshot`);
+    assert.ok(md.includes(`${CDN_PREFIX}attention-ruler-search-projection.webp`), `${lang} showcase embeds search-projection screenshot`);
+  }
 
   assert.equal(M.showcasePath("zh"), `Agent Deck/功能示例-${M.SHOWCASE_VERSION}.md`);
   assert.equal(M.showcasePath("en"), `Agent Deck/Welcome-${M.SHOWCASE_VERSION}.md`);
@@ -336,6 +348,8 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     const boardImages = [
       "project-task-board-overview.webp",
       "attention-ruler-guide.webp",
+      "attention-ruler-time-axis.webp",
+      "attention-ruler-search-projection.webp",
       "project-board-focus-review.webp",
       "project-board-rules-sync.webp",
       "project-board-context-menu.webp",

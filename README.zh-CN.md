@@ -105,6 +105,16 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，打造**
 <p align="center"><b>注意力刻度尺与 Pin 快捷槽</b>：与笔记关键词 100% 同源语义色，悬停预览防裁切、点击跨视图自动展开并顶格定位对应卡片。</p>
 
 <p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-time-axis.webp" width="840" alt="注意力刻度尺等距时间轴模式：7d/30d/90d/全部窗口、4 层独立开关与右侧未标日期胶囊">
+</p>
+<p align="center"><b>等距时间轴模式（v1.29.0）</b>：在「列序」之外按真实日期等距铺陈，支持 <code>7d / 30d / 90d / 全部</code>、<code>任务 / 会话 / /btw / 记忆</code> 四层独立筛选与「未标日期」胶囊抽屉。</p>
+
+<p align="center">
+  <img src="https://matsuri.site/images/agent-deck-guide/attention-ruler-search-projection.webp" width="840" alt="注意力刻度尺双模式实时搜索投影与步进定位：时间轴模式与列序模式命中高亮">
+</p>
+<p align="center"><b>双模式实时搜索投影（v1.29.0）</b>：输入关键词原地高亮命中并压暗未命中项，琥珀圆点标记命中，支持 <code>&lt; / &gt;</code> 逐步跳至对应卡片、<code>/btw</code> 与记忆。</p>
+
+<p align="center">
   <img src="assets/shadow/project-board-features.webp" width="860" alt="单卡专注批阅分栏、项目规则 AGENTS.md/CLAUDE.md 双向同步与卡片右键安全三角菜单">
 </p>
 <p align="center"><b>核心工作流细节</b>：单卡专注批阅分栏（步数标尺 × 时间线 × Grill-me / AI 拓展）、本地项目规则双向同步 + 4 类参考资料，以及右键安全三角状态与会话入口。</p>

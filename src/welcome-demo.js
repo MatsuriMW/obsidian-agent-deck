@@ -15,6 +15,8 @@ export const IMG_CDN_BASE = "https://matsuri.site/images/agent-deck-guide";
 export const LEGACY_IMG_CDN_BASE = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide";
 // Offline verification mirrors for showcase-only screenshots:
 // assets/shadow/sidebar-project-task-board.webp
+// assets/shadow/attention-ruler-time-axis.webp
+// assets/shadow/attention-ruler-search-projection.webp
 // assets/shadow/project-board-focus-review.webp
 // assets/shadow/project-board-rules-sync.webp
 // assets/shadow/project-board-context-menu.webp
@@ -207,6 +209,10 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
       `  - ![Cross-note Project Task Board alongside the synced single-project charcoal sidebar|640](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
       "- **The colored bars at the top are the \"Attention Ruler\" & Pin Dock**: Above both the sidebar **Projects** tab and the board, this status-colored strip shares the exact semantic palette of your note keywords (In Progress, Waiting Approval, Paused, Done, Failed), with bar height showing urgency and right-edge shingles showing multi-turn depth. Aligned 1:1 with Kanban/All columns, hover previews clamp cleanly, clicks jump flush-top to the card (or pin up to 5 items to the **Pin Dock**), and the duplicate sidebar ruler auto-hides while the board is open.",
       `  - ![Attention Ruler guide: semantic colors, shingle depth, 1:1 column alignment, hover preview, and Pin Dock|620](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
+      "- **Time-Axis mode & 4-layer filtering**: Switch the ruler between **Order** and **Time Axis** (`7d / 30d / 90d / All`) to plot real dates proportionally with weekend bands and month ticks. Independently toggle **Tasks / Sessions / `/btw` / Memories**, while undated items stay honestly grouped inside the right-hand **Undated** chip.",
+      `  - ![Attention Ruler Time-Axis mode with 7d/30d/90d/All range, 4 layer toggles, and Undated drawer chip|620](${IMG_CDN_BASE}/attention-ruler-time-axis.webp)`,
+      "- **Dual-mode live search projection & stepping**: Type a keyword in either **Time Axis** or **Order** mode to highlight matching bars in place and dim non-matches. Amber dots mark hits, and `i / N matches < >` steps straight to each matching card, `/btw` side question, or memory item.",
+      `  - ![Dual-mode live search projection in Time-Axis and Order modes with match stepping|620](${IMG_CDN_BASE}/attention-ruler-search-projection.webp)`,
       "- **Single-card Focus Review (Step Ruler × Grill-me / Articulate)**: Drill into any card in a clean split-pane workspace with a clickable top **Step Ruler** (`#1–#N` + `All / Questions / Q&A` filters and newest-first / oldest-first order), inline **Subtasks**, and one-click **Grill-me** or **Articulate** prompts right from the header.",
       `  - ![Single-card split-pane Focus Review with step ruler, subtasks, Grill-me, and Articulate|620](${IMG_CDN_BASE}/project-board-focus-review.webp)`,
       "- **Two-way Project Rules (`AGENTS.md` / `CLAUDE.md`) sync & 4-source references**: View and edit your local repo's `AGENTS.md` / `CLAUDE.md` in structured **Goals / Non-Goals** or raw Markdown mode with external-edit conflict protection, and attach **4 reference types** (Vault note / local file / Vault folder / local folder) for instant access.",
@@ -224,6 +230,7 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
       "- **Sidebar Projects tab & daily-note folder discovery**: Switch the sidebar top bar to **Projects** (defaulting independently to the latest **7 days**) to automatically sync project folders you added in local AI clients (**Codex / Antigravity / DeepSeek Harness / OpenCode / T3 Code / Cursor** — excluding temporary test dirs and stray folders, which stay under Standalone Sessions), manually added folders (kept visible even with `0` recent sessions), and one-click `+ <Project>` additions from daily journal headers (**Project folders not yet added**, without editing note text). Pin folders, assign `A/B/C` priorities, drag to reorder, add remarks, hide/restore rows (including removing individual sessions cleanly via `×` or right-click), sync attribution when Codex Desktop threads move between projects, and collapse sections or expand top-10 projects / top-5 models in the Review Dashboard.",
       "- **Link project notes & reversible Codex / DeepSeek Harness symlinks**: Click a project row's note icon to link any Vault Markdown note for one-click access. For local projects, automatic loading is checked by default on confirmation—creating an `AGENTS.local.md` symlink and adding a reversible reading prompt to `AGENTS.md` (DeepSeek Harness loads it into project instructions; Codex reads it on demand; link trusted notes only, keep the symlink out of Git, and toggle off anytime via **More project actions → Project note symlink…**).",
       "- **Journal sort & Group by project, live continuation progress, inline replies & `/btw`**: Use the daily journal header bar (Editing & Reading views) or sidebar Overview to change **Journal sort order** and toggle **Group by project**; today's cross-day continuation refs show live read-only round, state, step, and token progress. Settled multi-turn records fold inline with one-click **Reply**, **Follow up**, or **Reply Inbox**, while `/btw` side questions stay isolated from main task lists inside a collapsible conversation drawer.",
+      "- **Recent platform & speed upgrades (v1.28.0–v1.29.0)**: Multi-device Obsidian Sync isolation via local `state.sqlite` v2 and per-device usage shards; behavior-driven adaptive sidebar onboarding; and 8-way bounded cold scanning that brings large-vault board opens down from minutes to under 3 seconds.",
       "",
       "### Cross-Agent Task Relay & Selective Memory Publishing",
       "",
@@ -415,6 +422,10 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
       `  - ![跨筆記專案任務看板與右側欄「專案」單專案炭黑聯動檢視|640](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
       "- **頂部這排彩色色塊叫做「注意力刻度尺」與 Pin 快捷槽**：在側欄「專案」和看板上方，這排色塊與筆記關鍵字（進行中、待審批確認、暫停、已完成、失敗）完全同源，柱體高度代表注意力量級、右側疊瓦代表多輪互動深度；與「看板 / 全部」欄序 1:1 映射，懸停防裁切預覽、點擊瞬時頂格定位（最多置頂 5 項至 **Pin 快捷槽**），開啟看板時側欄自動隱藏重複刻度尺。",
       `  - ![注意力刻度尺語義色、疊瓦深度、1:1 欄序同步、懸停預覽與 Pin 快捷槽說明|620](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
+      "- **等距時間軸模式與 4 層獨立篩選**：在刻度尺左上角切換 **列序 / 時間軸**（`7d / 30d / 90d / 全部`），依真實日期等距鋪陳並標出週末淡灰帶與月界線；獨立開關 **任務 / 會話 / `/btw` / 記憶** 四層投影，無可靠日期的項目誠實收進右側 **未標日期** 膠囊抽屜。",
+      `  - ![注意力刻度尺等距時間軸模式：7d/30d/90d/全部視窗、4 層開關與未標日期膠囊|620](${IMG_CDN_BASE}/attention-ruler-time-axis.webp)`,
+      "- **雙模式即時搜尋投影與步進定位**：在 **時間軸** 與 **列序** 任一模式下輸入關鍵字，立即高亮命中條塊並柔和壓暗未命中項，琥珀圓點標記命中，透過 `i / N 命中 < >` 逐步跳轉並同步定位 `/btw` 與記憶命中。",
+      `  - ![注意力刻度尺雙模式即時搜尋投影與步進定位|620](${IMG_CDN_BASE}/attention-ruler-search-projection.webp)`,
       "- **單卡下鑽專注批閱（步驟標尺 × Grill-me / AI 拓展）**：雙擊或從卡片選單進入分欄批閱檢視，頂部步驟標尺（`#1–#N` + `全部步驟 / ? 提問 / 問答` 篩選與新舊排序）聯動右側時間線，左側支援子任務下鑽，右上角可一鍵觸發 **Grill-me** 追問澄清或 **AI 拓展**。",
       `  - ![單卡下鑽專注批閱分欄：步驟標尺、子任務下鑽與 Grill-me / AI 拓展|620](${IMG_CDN_BASE}/project-board-focus-review.webp)`,
       "- **專案規則（`AGENTS.md` / `CLAUDE.md`）雙向即時同步與 4 類參考資料**：直接無損讀寫本機專案的 `AGENTS.md` / `CLAUDE.md`（支援結構化 Goals / Non-Goals 與原文雙模式及外部修改衝突保護），並可關聯 **庫內筆記 / 本機檔案 / 庫內資料夾 / 本機資料夾** 4 類參考資料。",
@@ -432,6 +443,7 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
       "- **側欄「專案」頁管理本地資料夾與日記一鍵加入**：頂部切至「**專案**」（預設獨立展示 **最近 7 天**）會自動同步你在各 AI 用戶端（**Codex / Antigravity / DeepSeek Harness / OpenCode / T3 Code / Cursor**）中已加入的專案資料夾（自動過濾臨時測試目錄，未登記雜散目錄歸入「獨立會話」），支援手動 **新增專案資料夾**（近期 `0` 會話也常駐）以及每日日記頂部一鍵加入的 **尚未新增的專案資料夾**（`+ 專案名`，不改動日記正文）；支援 **置頂專案**、`A/B/C` 優先順序、同組拖曳排序、備註、單條會話 `×`/右鍵「從側邊欄移除」及隱藏還原，Codex 桌面端移動專案後也會自動同步歸屬；協作回顧 Dashboard 各區塊支援折疊，專案前 10 / 模型前 5 可一鍵展開全部。",
       "- **綁定專案筆記與 Codex / DeepSeek Harness 可逆軟連結**：點專案列筆記圖示可綁定庫內任意 Markdown 筆記一鍵開啟；本地專案確認時預設勾選自動注入，會在專案根目錄建立 `AGENTS.local.md` 軟連結並向 `AGENTS.md` 追加可撤銷讀取提示（DeepSeek Harness 載入規則上下文，Codex 依提示讀取；僅選可信筆記且勿提交到 Git，換綁或改為私密前透過「**更多專案操作 → 專案筆記軟連結…**」一鍵解除）。",
       "- **日誌排序與按專案分組、跨天續聊進度、行內追問與 `/btw`**：每日日記頂部（編輯與閱讀檢視皆支援）與側欄總覽可切換 **日誌排序** 並開關 **按專案分組**；今日日記的跨天續聊引用（`- 📎 續聊`）唯讀顯示目前輪次、狀態、步驟與 Token 即時進度；多輪背景記錄與已結算問答預設折疊，未答 `❓` 與已結束任務可一鍵行內「**回覆**」「**繼續追問**」或進回覆信箱處理；`/btw` 旁問隔離於主任務外並在對話彈窗以可折疊抽屜回看。",
+      "- **近期體驗與效能升級（v1.28.0–v1.29.0）**：本機 `state.sqlite` v2 與單寫裝置分片實現多裝置 Obsidian Sync 隔離；行為驅動自適應側欄引導；大庫冷掃 8 路併發最佳化至 3 秒內開啟。",
       "",
       "### 跨 Agent 任務接力與按條共享記憶發布",
       "",
@@ -625,6 +637,10 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
     `  - ![跨笔记项目任务看板与右侧栏「项目」单项目炭黑联动视图|640](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
     "- **顶部这排彩色色块叫做「注意力刻度尺」与 Pin 快捷槽**：在侧栏「项目」和看板上方，这排色块与笔记关键字（进行中、待审批确认、暂停、已完成、失败）完全同源，柱体高度代表注意力量级、右侧叠瓦代表多轮对话深度；与「看板 / 全部」列序 1:1 映射，悬停防裁切预览、点击瞬时顶格定位（最多置顶 5 项到 **Pin 快捷槽**），打开看板时侧栏自动隐藏重复刻度尺。",
     `  - ![注意力刻度尺语义色、叠瓦深度、1:1 列序同步、悬停预览与 Pin 快捷槽说明|620](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
+    "- **等距时间轴模式与 4 层独立筛选**：在刻度尺左上角切换 **列序 / 时间轴**（`7d / 30d / 90d / 全部`），按真实日期等距铺陈并标出周末淡灰带与月界线；独立开关 **任务 / 会话 / `/btw` / 记忆** 四层投影，无可靠日期的条目诚实收进右侧 **未标日期** 胶囊抽屉。",
+    `  - ![注意力刻度尺等距时间轴模式：7d/30d/90d/全部窗口、4 层开关与未标日期胶囊|620](${IMG_CDN_BASE}/attention-ruler-time-axis.webp)`,
+    "- **双模式实时搜索投影与步进定位**：在 **时间轴** 与 **列序** 任一模式下输入关键词，立即高亮命中条块并柔和压暗未命中项，琥珀圆点标记命中，通过 `i / N 命中 < >` 逐步跳转并同步定位 `/btw` 与记忆命中。",
+    `  - ![注意力刻度尺双模式实时搜索投影与步进定位|620](${IMG_CDN_BASE}/attention-ruler-search-projection.webp)`,
     "- **单卡下钻专注批阅（步数标尺 × Grill-me / AI 拓展）**：双击或从卡片菜单进入分栏批阅视图，顶部步数标尺（`#1–#N` + `全部步骤 / ? 提问 / 问答` 筛选与新旧排序）联动右侧时间线，左侧支持子任务下钻，右上角可一键触发 **Grill-me** 追问澄清或 **AI 拓展**。",
     `  - ![单卡下钻专注批阅分栏：步数标尺、子任务下钻与 Grill-me / AI 拓展|620](${IMG_CDN_BASE}/project-board-focus-review.webp)`,
     "- **项目规则（`AGENTS.md` / `CLAUDE.md`）双向实时同步与 4 类参考资料**：直接无损读写本地项目的 `AGENTS.md` / `CLAUDE.md`（支持结构化 Goals / Non-Goals 与原文双模式及外部修改冲突保护），并可关联 **库内笔记 / 本地文件 / 库内文件夹 / 本地文件夹** 4 类参考资料。",
@@ -642,6 +658,7 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
     "- **侧栏「项目」页管理本地文件夹与日记一键添加**：顶部切至「**项目**」（默认独立展示 **最近 7 天**）会自动同步你在各 AI 客户端（**Codex / Antigravity / DeepSeek Harness / OpenCode / T3 Code / Cursor**）中已添加的项目文件夹（自动排除临时测试目录，未登记杂散目录归入「独立会话」），支持手动 **添加项目文件夹**（近期 `0` 会话也常驻）以及每日日记顶部一键添加的 **尚未添加的项目文件夹**（`+ 项目名`，不改动日记正文）；支持 **置顶项目**、`A/B/C` 优先级、同组拖拽排序、备注、单条会话 `×`/右键「从侧边栏移除」及隐藏恢复，Codex 桌面端移动项目后也会自动同步归属；协作回顾 Dashboard 各板块支持折叠，项目前 10 / 模型前 5 可一键展开全部。",
     "- **绑定项目笔记与 Codex / DeepSeek Harness 可逆软链接**：点项目行笔记图标可绑定库内任意 Markdown 笔记一键打开；本地项目确认时默认勾选自动注入，会在项目根目录创建 `AGENTS.local.md` 软链接并向 `AGENTS.md` 追加可撤销读取提示（DeepSeek Harness 载入规则上下文，Codex 按提示读取；仅选可信笔记且勿提交到 Git，换绑或改为私密前通过「**更多项目操作 → 项目笔记软链接…**」一键解除）。",
     "- **日记排序与按项目分组、跨天续聊进度、行内追问与 `/btw`**：每日日记顶部（编辑与阅读视图均支持）与侧栏总览可切换 **日记排序** 并开关 **按项目分组**；今日日记的跨天续聊引用（`- 📎 续聊`）只读显示当前轮次、状态、步骤与 Token 实时进度；多轮后台记录与已结算问答默认折叠，未答 `❓` 与已结束任务可一键行内「**回复**」「**继续追问**」或进回复信箱处理；`/btw` 旁问隔离于主任务外并在对话弹窗以折叠抽屉回看。",
+    "- **近期体验与性能升级（v1.28.0–v1.29.0）**：本机 `state.sqlite` v2 与单写设备分片实现多设备 Obsidian Sync 隔离；行为驱动自适应侧栏引导；大库冷扫 8 路并发优化至 3 秒内打开。",
     "",
     "### 跨 Agent 任务接力与按条共享记忆发布",
     "",
