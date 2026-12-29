@@ -566,9 +566,21 @@ export function uniqResolved(dirs, platform = process.platform) {
   return out;
 }
 
+export function platformBasename(filePath, platform = process.platform) {
+  return (platform === "win32" ? path.win32 : path.posix).basename(String(filePath || ""));
+}
+
+export function platformExtname(filePath, platform = process.platform) {
+  return (platform === "win32" ? path.win32 : path.posix).extname(String(filePath || ""));
+}
+
+export function platformIsAbsolute(filePath, platform = process.platform) {
+  return (platform === "win32" ? path.win32 : path.posix).isAbsolute(String(filePath || ""));
+}
+
 export function isNodeBinaryFile(filePath, platform = process.platform) {
   if (!filePath) return false;
-  const base = path.basename(filePath).toLowerCase();
+  const base = platformBasename(filePath, platform).toLowerCase();
   if (base !== "node" && base !== "node.exe") return false;
   try {
     if (!fs.statSync(filePath).isFile()) return false;

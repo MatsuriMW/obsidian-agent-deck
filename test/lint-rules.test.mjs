@@ -1145,4 +1145,88 @@ test("ESLint blocks direct .then/.catch/.finally chaining on optional calls", as
   }
 });
 
+test("P0 static guardrails (B1-B4, RL1-RL3) catch violations, bypasses, and honor narrow allowlists", async () => {
+  const { default: fs } = await import("node:fs");
+  const { default: os } = await import("node:os");
+  const { default: path } = await import("node:path");
+  const arch = await import("../scripts/lint-arch.mjs");
+  // B1: unawaited fc.assert() blocked; awaited / returned / assigned allowed
+  assert.equal(arch.checkTestHygiene({
+    "prop.test.mjs": 'test("x", () => { fc.assert(fc.property(fc.integer(), () => true)); });\n',
+  }).filter((e) => e.includes("fc.assert")).length, 1);
+  assert.deepEqual(arch.checkTestHygiene({
+    "prop.test.mjs": 'test("x", async () => { await fc.assert(fc.property(fc.integer(), () => true)); });\n',
+  }), []);
+  assert.deepEqual(arch.checkTestHygiene({
+    "prop.test.mjs": 'test("x", () => { return fc["assert"](fc.property(fc.integer(), () => true)); });\n',
+  }), []);
+
+  // B2: unsafe Number(...) || 0 on token fields blocked outside owner file
+  const b2Bad = arch.checkSafeTokenCoercion({
+    "adapters/foo.js": "export const f = (u) => Number(u.output_tokens) || 0;\n",
+  });
+  assert.equal(b2Bad.length, 1);
+  assert.match(b2Bad[0], /safeNonNegFinite/);
+  assert.deepEqual(arch.checkSafeTokenCoercion({
+    "adapters/transcript-usage-core.js": "export const f = (u) => Number(u.output_tokens) || 0;\n",
+    "adapters/foo.js": "export const f = (r) => Number(r.updatedAt) || 0;\n",
+  }), []);
+
+  // B3: UTC Date.parse on YYYY-MM-DD blocked in memory/dream modules and YMD-guarded branches; Number.isFinite validity allowed
+  assert.equal(arch.checkNoUtcDateParseYmd({
+    "core/memory-query-core.js": "export const f = (d, now) => now >= Date.parse(d);\n",
+  }).length, 1);
+  assert.equal(arch.checkNoUtcDateParseYmd({
+    "other.js": 'export const f = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && Date.parse(d) > 0;\n',
+  }).length, 1);
+  assert.deepEqual(arch.checkNoUtcDateParseYmd({
+    "core/memory-query-core.js": "export const f = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d) && Number.isFinite(Date.parse(d));\n",
+  }), []);
+
+  // B4: raw spawn/execFile and bare .kill() blocked in agent subprocess modules
+  const b4Bad = arch.checkAgentSubprocessBoundary({
+    "adapters/x.js": 'import { spawn } from "node:child_process"; export const run = () => { const c = spawn("a", []); c.kill("SIGTERM"); };\n',
+  });
+  assert.equal(b4Bad.length, 2);
+  assert.deepEqual(arch.checkAgentSubprocessBoundary({
+    "adapters/x.js": 'import { spawnCli, killChildProcess } from "../security.js"; export const run = () => { const c = spawnCli("a", []); killChildProcess(c); };\n',
+    "security.js": 'import { spawn } from "node:child_process"; export const s = () => spawn("a", []);\n',
+  }), []);
+
+  // RL1: host-dependent path parsing primitives blocked in platform-parameterized functions even without hasExplicit
+  const rl1Bad = arch.checkPlatformPathPrimitives({
+    "infra/sample.js": 'import path from "node:path"; export function isNode(f, platform = process.platform) { return path.basename(f) === "node"; }\n',
+  });
+  assert.equal(rl1Bad.length, 1);
+  assert.match(rl1Bad[0], /path\.basename/);
+  assert.deepEqual(arch.checkPlatformPathPrimitives({
+    "infra/sample.js": 'import path from "node:path"; export function isNode(f, platform = process.platform) { const p = platform === "win32" ? path.win32 : path.posix; return p.basename(f) === "node"; }\n',
+  }), []);
+
+  // RL2: unregistered setLocalConfig / SQL IN keys caught
+  const rl2Bad = arch.checkLocalConfigKeysSync({
+    "local-state-db.js": 'export const LOCAL_CONFIG_KEYS = Object.freeze(["a"]); export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze(["b"]);\n',
+    "writer.js": 'db.setLocalConfig(vk, { a: 1, rogueKey: 2 }); const q = "SELECT key FROM local_config WHERE vault_key = ? AND key IN (\'a\', \'badSqlKey\')";\n',
+  });
+  assert.equal(rl2Bad.length, 2);
+  assert.ok(rl2Bad.some((e) => e.includes("rogueKey")));
+  assert.ok(rl2Bad.some((e) => e.includes("badSqlKey")));
+  assert.deepEqual(arch.checkLocalConfigKeysSync({
+    "local-state-db.js": 'export const LOCAL_CONFIG_KEYS = Object.freeze(["a"]); export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze(["b"]);\n',
+    "writer.js": 'db.setLocalConfig(vk, { a: 1, b: 2 });\n',
+  }), []);
+
+  // RL3: shorthand `ASSET_VERSION = N` rejected in docs/specs/*.md
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-rl3-"));
+  try {
+    fs.mkdirSync(path.join(tmpRoot, "docs", "specs"), { recursive: true });
+    fs.writeFileSync(path.join(tmpRoot, "docs", "specs", "architecture-and-boundaries.md"), "| x | `ASSET_VERSION = 32` |\n");
+    fs.writeFileSync(path.join(tmpRoot, "docs", "specs", "data-and-markdown-contracts.md"), "ok\n");
+    const rl3Errs = arch.checkSpecAndVersionSync(tmpRoot, [], {});
+    assert.ok(rl3Errs.some((e) => e.includes("shorthand") && e.includes("ASSET_VERSION = 32")));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 }

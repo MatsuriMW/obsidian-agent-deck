@@ -8,6 +8,7 @@ import {
   quote,
   trackedSqlClause,
 } from "./sqlite-session-helpers.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 
 function extractMinimaxText(d) {
   if (!d || typeof d !== "object") return "";
@@ -93,9 +94,9 @@ export async function minimaxSessions(db, sinceMs, tracked) {
       revision: Number(s.revision) || updatedAt,
       archived: !!s.archived,
       state,
-      out: Number(s.outputTokens) || 0,
-      fresh: Number(s.freshTokens) || 0,
-      cached: Number(s.cacheReadTokens) || 0,
+      out: safeNonNegFinite(s.outputTokens),
+      fresh: safeNonNegFinite(s.freshTokens),
+      cached: safeNonNegFinite(s.cacheReadTokens),
     };
   });
 }
@@ -120,9 +121,9 @@ export async function minimaxMessages(db, sid) {
   const usageByTurn = new Map();
   for (const t of tokenRows) {
     accumulateTurnUsage(usageByTurn, String(t.turnId || ""), {
-      out: Number(t.outputTokens) || 0,
-      fresh: (Number(t.inputTokens) || 0) + (Number(t.cacheWriteTokens) || 0),
-      cached: Number(t.cacheReadTokens) || 0,
+      out: safeNonNegFinite(t.outputTokens),
+      fresh: safeNonNegFinite(t.inputTokens) + safeNonNegFinite(t.cacheWriteTokens),
+      cached: safeNonNegFinite(t.cacheReadTokens),
       model: t.model ? String(t.model) : "",
     });
   }
@@ -153,14 +154,14 @@ export async function minimaxMessages(db, sid) {
     const inlineUsage = d.usage && typeof d.usage === "object" ? d.usage : null;
     const turnUsage = role === "assistant" && turnId && lastAssistantByTurn.get(turnId) === idx ? usageByTurn.get(turnId) : null;
     const out = inlineUsage
-      ? Number(inlineUsage.output_tokens ?? inlineUsage.outputTokens) || 0
-      : Number(turnUsage?.out) || 0;
+      ? safeNonNegFinite(inlineUsage.output_tokens ?? inlineUsage.outputTokens)
+      : safeNonNegFinite(turnUsage?.out);
     const fresh = inlineUsage
-      ? (Number(inlineUsage.input_tokens ?? inlineUsage.inputTokens) || 0) + (Number(inlineUsage.cache_write_tokens ?? inlineUsage.cacheWriteTokens) || 0)
-      : Number(turnUsage?.fresh) || 0;
+      ? safeNonNegFinite(inlineUsage.input_tokens ?? inlineUsage.inputTokens) + safeNonNegFinite(inlineUsage.cache_write_tokens ?? inlineUsage.cacheWriteTokens)
+      : safeNonNegFinite(turnUsage?.fresh);
     const cached = inlineUsage
-      ? Number(inlineUsage.cache_read_tokens ?? inlineUsage.cacheReadTokens) || 0
-      : Number(turnUsage?.cached) || 0;
+      ? safeNonNegFinite(inlineUsage.cache_read_tokens ?? inlineUsage.cacheReadTokens)
+      : safeNonNegFinite(turnUsage?.cached);
     const model = modelName(d.model || d.modelID) || turnUsage?.model || "";
     const errText = d.error ? (typeof d.error === "string" ? d.error : JSON.stringify(d.error)).slice(0, 200) : "";
     return {

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { norm } from "../host/session-paths.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 import {
   accumulateTurnUsage,
   desktopQuery,
@@ -25,9 +26,9 @@ function extractT3TurnUsage(payload) {
     ? payload.turnTokenUsage
     : null;
   if (!u) return { out: 0, fresh: 0, cached: 0 };
-  const input = Number(u.inputTokens) || 0;
-  const cached = Number(u.cachedInputTokens) || 0;
-  const out = Number(u.outputTokens) || 0;
+  const input = safeNonNegFinite(u.inputTokens);
+  const cached = safeNonNegFinite(u.cachedInputTokens);
+  const out = safeNonNegFinite(u.outputTokens);
   return { out, fresh: Math.max(0, input - cached), cached };
 }
 
@@ -205,9 +206,9 @@ export async function t3CodeSessions(db, sinceMs, tracked) {
       const archived = Boolean(s.archivedAt);
       const deletedAt = s.deletedAt ? desktopTime(s.deletedAt) || 1 : 0;
       if (!deletedAt && Math.max(updatedAt, archivedAt) < sinceMs && !tracked.has(s.sid)) return acc;
-      const out = Number(s.outTokens) || 0;
-      const fresh = Number(s.freshTokens) || 0;
-      const cached = Number(s.cachedTokens) || 0;
+      const out = safeNonNegFinite(s.outTokens);
+      const fresh = safeNonNegFinite(s.freshTokens);
+      const cached = safeNonNegFinite(s.cachedTokens);
       const rawTitle = String(s.title || "").trim();
       acc.push({
         sid: s.sid,
@@ -346,9 +347,9 @@ export async function t3CodeMessages(db, sid) {
         step: "",
         error: state === "error" ? (String(p.error || rInfo?.status || "failed")).slice(0, 200) : "",
         model,
-        out: Number(tInfo?.out) || 0,
-        fresh: Number(tInfo?.fresh) || 0,
-        cached: Number(tInfo?.cached) || 0,
+        out: safeNonNegFinite(tInfo?.out),
+        fresh: safeNonNegFinite(tInfo?.fresh),
+        cached: safeNonNegFinite(tInfo?.cached),
       };
     });
   }

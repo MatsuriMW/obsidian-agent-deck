@@ -7,6 +7,7 @@ import path from "node:path";
 import { decompress } from "fzstd";
 import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../infra/platform.js";
 import { querySqliteRows } from "../infra/sqlite.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { currentLanguage, t } from "../i18n.js";
 import {
@@ -130,14 +131,14 @@ function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
     ? d.usage
     : ((msg?.usage && typeof msg.usage === "object") ? msg.usage : {});
   const tok = d.tokens && typeof d.tokens === "object" ? d.tokens : {};
-  const out = Number(d.outTok ?? d.output_tokens ?? u.output_tokens ?? u.outputTokens ?? u.output ?? tok.output) || 0;
-  const inRaw = Number(d.inTok ?? d.input_tokens ?? u.input_tokens ?? u.inputTokens ?? u.input ?? tok.input) || 0;
-  const cacheWrite = Number(
+  const out = safeNonNegFinite(d.outTok ?? d.output_tokens ?? u.output_tokens ?? u.outputTokens ?? u.output ?? tok.output);
+  const inRaw = safeNonNegFinite(d.inTok ?? d.input_tokens ?? u.input_tokens ?? u.inputTokens ?? u.input ?? tok.input);
+  const cacheWrite = safeNonNegFinite(
     d.cacheWrite ?? d.cache_write_tokens ?? d.cache_creation_input_tokens ?? u.cache_creation_input_tokens ?? u.cache_write_tokens ?? u.cacheWrite,
-  ) || 0;
-  const cached = Number(
+  );
+  const cached = safeNonNegFinite(
     d.cacheRead ?? d.cache_read_tokens ?? d.cache_read_input_tokens ?? u.cache_read_input_tokens ?? u.cache_read_tokens ?? u.cacheRead ?? tok.cached,
-  ) || 0;
+  );
   const fresh = inRaw + cacheWrite;
 
   const rawState = String(d.state || "").trim().toLowerCase();

@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { expandHome, toEpochMs } from "../infra/platform.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 
 export function geminiCliHome(homeDir = os.homedir(), env = process.env) {
   if (env?.GEMINI_CLI_HOME) return expandHome(env.GEMINI_CLI_HOME, homeDir);
@@ -142,10 +143,10 @@ export async function discoverGeminiCliSessionsAsync(opts = {}) {
 
 function normalizeTokens(tok) {
   if (!tok || typeof tok !== "object") return null;
-  const rawInput = Number(tok.input || 0) || 0;
-  const cached = Math.max(0, Number(tok.cached || 0) || 0);
+  const rawInput = safeNonNegFinite(tok.input);
+  const cached = safeNonNegFinite(tok.cached);
   const fresh = Math.max(0, rawInput - cached);
-  const out = Math.max(0, (Number(tok.output || 0) || 0) + (Number(tok.thoughts || 0) || 0));
+  const out = safeNonNegFinite(tok.output) + safeNonNegFinite(tok.thoughts);
   if (!fresh && !cached && !out) return null;
   return { fresh, cached, out };
 }

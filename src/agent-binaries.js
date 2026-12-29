@@ -14,7 +14,7 @@ import {
   parseWindowsRegProxy,
   cleanEnv,
 } from "./cli-env.js";
-import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "./infra/platform.js";
+import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, platformBasename, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "./infra/platform.js";
 import { t } from "./i18n.js";
 
 export {
@@ -477,7 +477,7 @@ export function findHermesCliBinary(configured = "", { platform = process.platfo
   const custom = configured && String(configured).trim();
   if (custom) {
     const normalized = norm(custom);
-    if (path.basename(normalized).replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase() === "hermes-acp") {
+    if (platformBasename(normalized, platform).replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase() === "hermes-acp") {
       const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
       for (const ext of exts) {
         const sibling = path.join(path.dirname(normalized), `hermes${ext}`);

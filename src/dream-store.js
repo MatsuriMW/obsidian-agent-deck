@@ -7,7 +7,7 @@ import { frontmatterEnd } from "./core/outline.js";
 import { MEMORY_LABELS as LABELS, applyGlossaryProposal, ensureMemoryBase, memoryEntries, memoryId, updateReviewedEntry, validateLearningSource } from "./dream-entries.js";
 import { STATE_TO_STATUS, appendFrontmatterLinks, appendMemoryLogContent, deriveProvenance, isMemoryEntryFile, memoryFileName, memoryIdOf, memoryRevision, parseMemoryFile, projectMemoryRevisions, reconcileMemoryFile, removeFrontmatterLinks, renderMemoryIndex, renderMemoryProfileNote, renderOverview, serializeMemoryFile, yamlStr } from "./memory-store.js";
 import { extractSourceNotes, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
-import { isMemoryCurrent, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "./core/memory-query-core.js";
+import { isMemoryCurrent, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryProjectKey, normalizeProjectKey, parseLocalDateMs } from "./core/memory-query-core.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -462,8 +462,9 @@ export async function archiveDeprecatedDreamEntries(dream, { days, dryRun = fals
     if (e.revisionAppliedAt || (e.state !== "已被替代" && e.state !== "已拒绝")) return false;
     if (thresholdDays === 0) return true;
     const ageDate = /^\d{4}-\d{2}-\d{2}$/.test(String(e.statusAt || "")) ? e.statusAt : e.date;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ageDate || ""))) return false;
-    const ageDays = (nowMs - Date.parse(ageDate)) / 86400000;
+    const ageMs = parseLocalDateMs(ageDate);
+    if (!Number.isFinite(ageMs)) return false;
+    const ageDays = (nowMs - ageMs) / 86400000;
     return Number.isFinite(ageDays) && ageDays >= thresholdDays;
   });
   if (!candidates.length || dryRun) {

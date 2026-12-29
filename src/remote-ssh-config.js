@@ -13,6 +13,8 @@ import {
   isWinReservedFilename,
   normPath,
   pathKey,
+  platformBasename,
+  platformIsAbsolute,
   rmWithRetrySync,
   splitLines,
   splitShellArgs,
@@ -338,7 +340,7 @@ export function migrateLegacyRemoteHostIds(settings, { homeDir = "", fsOps = fs,
 
 function expandIncludeGlob(rawTarget, platform = process.platform) {
   const dir = path.dirname(rawTarget);
-  const pat = path.basename(rawTarget);
+  const pat = platformBasename(rawTarget, platform);
   if (!dir || dir.includes("*") || dir.includes("?")) return [];
   const re = new RegExp(`^${pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, platform === "win32" ? "i" : "");
   try {
@@ -377,7 +379,7 @@ export function parseSshConfigHosts(configPath = path.join(os.homedir(), ".ssh",
           const token = rawTok.replace(/^["']|["']$/g, "");
           if (!token) continue;
           const expanded = expandHome(token, homeDir);
-          const nextPath = path.isAbsolute(expanded) ? expanded : path.resolve(baseDir, expanded);
+          const nextPath = platformIsAbsolute(expanded, platform) ? expanded : path.resolve(baseDir, expanded);
           if (nextPath.includes("*") || nextPath.includes("?")) {
             for (const matched of expandIncludeGlob(nextPath, platform)) visit(matched, depth + 1);
           } else {

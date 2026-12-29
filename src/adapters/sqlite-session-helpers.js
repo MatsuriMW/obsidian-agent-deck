@@ -4,6 +4,7 @@ import path from "node:path";
 import { safeDecodeUri } from "../core/outline.js";
 import { pathKey, toEpochMs } from "../infra/platform.js";
 import { querySqliteRowsStrict, toSqliteUriPath } from "../infra/sqlite.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 
 const fsp = fs.promises;
 
@@ -267,9 +268,9 @@ export function extractDelegatedIdsFromObj(obj, depth = 0, out = []) {
 export function accumulateTurnUsage(byKey, key, { out = 0, fresh = 0, cached = 0, model = "", completedAt = 0 } = {}) {
   if (!key) return;
   const cur = byKey.get(key) || { out: 0, fresh: 0, cached: 0, model: "", completedAt: 0 };
-  cur.out += Number(out) || 0;
-  cur.fresh += Number(fresh) || 0;
-  cur.cached += Number(cached) || 0;
+  cur.out += safeNonNegFinite(out);
+  cur.fresh += safeNonNegFinite(fresh);
+  cur.cached += safeNonNegFinite(cached);
   if (model) cur.model = String(model);
   if (completedAt > cur.completedAt) cur.completedAt = completedAt;
   byKey.set(key, cur);
@@ -359,9 +360,9 @@ export function normalizeDesktopRows(rows, { stripUserText = null } = {}) {
       step: state === "run" ? tool?.name || tool?.tool || "" : "",
       error: d.error ? JSON.stringify(d.error).slice(0, 200) : "",
       model: modelName(d.model || d.modelID),
-      out: Number(tokens?.output) || 0,
-      fresh: (Number(tokens?.input) || 0) + (Number(tokens?.cache?.write) || 0),
-      cached: Number(tokens?.cache?.read) || 0,
+      out: safeNonNegFinite(tokens?.output),
+      fresh: safeNonNegFinite(tokens?.input) + safeNonNegFinite(tokens?.cache?.write),
+      cached: safeNonNegFinite(tokens?.cache?.read),
     }];
   });
 }

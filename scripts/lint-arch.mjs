@@ -952,12 +952,13 @@ export function checkHostAndProtocolContracts({
   return errors;
 }
 
+const propertyName = (node, computed) => computed || node?.type === "Literal" ? node?.value : node?.name;
+
 export function checkSubprocessWindowsHide(filesByRel) {
   const errors = [];
   const childProcessModule = (name) => name === "node:child_process" || name === "child_process";
   const method = /^(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)$/;
   const posixBinary = /^(?:\/usr\/s?bin\/|\/bin\/|xdg-open$|ps$)/;
-  const propertyName = (node, computed) => computed || node?.type === "Literal" ? node?.value : node?.name;
   const hidesOnWindows = (node) => node?.value === true || (
     node?.type === "BinaryExpression" && node.operator === "===" && node.right?.value === "win32" &&
     (node.left?.name === "platform" || (node.left?.object?.name === "process" && node.left?.property?.name === "platform"))
@@ -1056,6 +1057,7 @@ function walkTestMjsFiles(dir, out = []) {
 }
 
 const BARE_PATH_PROPS = new Set(["join", "resolve", "normalize", "dirname", "basename", "extname", "relative", "isAbsolute", "sep", "delimiter"]);
+const STRICT_PLATFORM_PATH_PROPS = new Set(["basename", "isAbsolute", "extname", "sep", "delimiter"]);
 
 function hasPlatformParam(params) {
   let found = false;
@@ -1111,10 +1113,15 @@ export function checkPlatformPathPrimitives(filesByRel) {
         }
       };
       walk(fnNode.body);
-      if (hasExplicit && bare.length > 0) {
+      const strictBare = bare.filter((b) => STRICT_PLATFORM_PATH_PROPS.has(b.prop));
+      if ((hasExplicit && bare.length > 0) || strictBare.length > 0) {
         const name = fnNode.id?.name || "anonymous";
-        const detail = bare.map((b) => `path.${b.prop}@L${b.line}`).join(", ");
-        errors.push(`Cross-platform path guard: src/${norm} function ${name}() mixes explicit path.win32/path.posix with bare host ${detail}; use explicit path.win32.* / path.posix.*`);
+        const flagged = hasExplicit ? bare : strictBare;
+        const detail = flagged.map((b) => `path.${b.prop}@L${b.line}`).join(", ");
+        const reason = hasExplicit
+          ? "mixes explicit path.win32/path.posix with bare host"
+          : "uses host-dependent";
+        errors.push(`Cross-platform path guard: src/${norm} function ${name}() ${reason} ${detail}; use explicit path.win32.* / path.posix.*`);
       }
     };
     walkAst(ast, (node) => {
@@ -1152,8 +1159,34 @@ export function checkTestHygiene(testFilesByRel) {
     const maybePathJoin = /\bpath(?:\.join|\[\s*["']join["']\s*\])\s*\(/.test(code);
     const maybePosixPlatform = /\bplatform\s*:\s*["'](?:darwin|linux)["']/.test(code);
     const maybeSqlite = /\b(?:openLocalStateDb|initLocalStateDb|DatabaseSync)\b/.test(code);
-    if (!maybeVm && !maybePathJoin && !maybePosixPlatform && !maybeSqlite) continue;
+    const maybeFcAssert = /\bfc\.assert\s*\(/.test(code);
+    if (!maybeVm && !maybePathJoin && !maybePosixPlatform && !maybeSqlite && !maybeFcAssert) continue;
     const ast = parseModuleAst(code);
+    if (maybeFcAssert) {
+      const walkFc = (node, parent = null) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          for (const item of node) walkFc(item, parent);
+          return;
+        }
+        if (typeof node.type !== "string") return;
+        if (
+          node.type === "CallExpression"
+          && node.callee?.type === "MemberExpression"
+          && node.callee.object?.type === "Identifier"
+          && node.callee.object.name === "fc"
+          && propertyName(node.callee.property, node.callee.computed) === "assert"
+          && parent?.type === "ExpressionStatement"
+        ) {
+          errors.push(`Test hygiene violation: test/${norm}:L${node.loc?.start?.line || 0} calls fc.assert(...) without await/return/assignment (fast-check v5 async failures may settle after test exits)`);
+        }
+        for (const [k, v] of Object.entries(node)) {
+          if (k === "type" || k === "start" || k === "end" || k === "loc" || k === "range") continue;
+          if (v && typeof v === "object") walkFc(v, node);
+        }
+      };
+      walkFc(ast, null);
+    }
     if (maybeVm) {
       let hit = false;
       walkAst(ast, (node) => {
@@ -1558,6 +1591,27 @@ export function checkSpecAndVersionSync(root, actualSrcRels, versionMap) {
     ["architecture-and-boundaries.md", archText],
     ["data-and-markdown-contracts.md", contractsText],
   ]);
+  for (const docRel of fs.readdirSync(specsDir).filter((f) => f.endsWith(".md")).sort()) {
+    const docAbs = path.join(specsDir, docRel);
+    const docText = docRel === "architecture-and-boundaries.md"
+      ? archText
+      : docRel === "data-and-markdown-contracts.md"
+        ? contractsText
+        : fs.readFileSync(docAbs, "utf8");
+    let inFence = false;
+    const lines = docText.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      for (const m of line.matchAll(/`ASSET_VERSION\s*=\s*\d+`/g)) {
+        errors.push(`Spec version drift: docs/specs/${docRel}:${i + 1} uses shorthand ${m[0]}; write the full constant name (e.g. MEMORY_QUERY_ASSET_VERSION / MEMORY_MCP_ASSET_VERSION)`);
+      }
+    }
+  }
   for (const [name, expected] of Object.entries(versionMap)) {
     const field = name === "PLUGIN_API_VERSION" ? "this\\.api[^\\n]*?\\bversion\\s*:"
       : name === "CLIENT_BRIDGE_SCHEMA_VERSION" ? "\\bschemaVersion\\s*=" : `\\b${name}\\s*=`;
@@ -2043,7 +2097,11 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkStyleEntry(fs.readFileSync(path.join(stylesDir, "index.css"), "utf8"), cssFilesByRel));
   errors.push(...checkCssViewOwnership(cssFilesByRel, filesByRel, { enforceRegistryExistence: true }));
   errors.push(...checkSubprocessWindowsHide(filesByRel));
+  errors.push(...checkAgentSubprocessBoundary(filesByRel));
   errors.push(...checkPlatformPathPrimitives(filesByRel));
+  errors.push(...checkSafeTokenCoercion(filesByRel));
+  errors.push(...checkNoUtcDateParseYmd(filesByRel));
+  errors.push(...checkLocalConfigKeysSync(filesByRel));
   errors.push(...checkNoRegexLookbehind(filesByRel));
   errors.push(...checkDirectiveComments(filesByRel));
   errors.push(...checkRootFlatnessRatchet(Object.keys(filesByRel)));
@@ -2128,6 +2186,245 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     errors,
     warnings,
   };
+}
+
+const TOKEN_FIELD_RE = /(?:tok|token|tokens|out|fresh|cached|input|output|cache|thoughts|prompt|completion)/i;
+
+function exprMentionsTokenField(node) {
+  let hit = false;
+  walkAst(node, (n) => {
+    if (hit) return;
+    if (n.type === "Identifier" && TOKEN_FIELD_RE.test(n.name)) hit = true;
+    else if (n.type === "MemberExpression") {
+      const name = propertyName(n.property, n.computed);
+      if (name && TOKEN_FIELD_RE.test(name)) hit = true;
+    }
+  });
+  return hit;
+}
+
+export function checkSafeTokenCoercion(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    const norm = rel.replace(/\\/g, "/");
+    if (!norm.startsWith("adapters/") || norm === "adapters/transcript-usage-core.js") continue;
+    if (!/\bNumber\s*\(/.test(code) || !/\|\|\s*0\b/.test(code)) continue;
+    const ast = parseModuleAst(code);
+    walkAst(ast, (node) => {
+      if (
+        node.type === "LogicalExpression"
+        && node.operator === "||"
+        && node.right?.type === "Literal"
+        && node.right.value === 0
+        && node.left?.type === "CallExpression"
+        && node.left.callee?.type === "Identifier"
+        && node.left.callee.name === "Number"
+        && (node.left.arguments || []).some(exprMentionsTokenField)
+      ) {
+        errors.push(`Token coercion guard: src/${norm}:L${node.loc?.start?.line || 0} uses Number(...) || 0 on a token field; use safeNonNegFinite() from src/adapters/transcript-usage-core.js`);
+      }
+    });
+  }
+  return errors;
+}
+
+function astHasYmdRegex(node) {
+  let hit = false;
+  walkAst(node, (n) => {
+    if (hit) return;
+    if (n.type === "Literal" && n.regex && /^\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$$/.test(n.regex.pattern)) {
+      hit = true;
+    }
+  });
+  return hit;
+}
+
+export function checkNoUtcDateParseYmd(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    const norm = rel.replace(/\\/g, "/");
+    if (!/\bDate\.parse\s*\(/.test(code)) continue;
+    const isMemoryDateModule = norm === "core/memory-query-core.js" || /^dream-[^/]+\.js$/.test(norm);
+    const ast = parseModuleAst(code);
+    const flaggedLines = new Set();
+    const walk = (node, inYmdGuard = false, parent = null) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item, inYmdGuard, parent);
+        return;
+      }
+      if (typeof node.type !== "string") return;
+      const isDateParse = node.type === "CallExpression"
+        && node.callee?.type === "MemberExpression"
+        && node.callee.object?.type === "Identifier"
+        && node.callee.object.name === "Date"
+        && propertyName(node.callee.property, node.callee.computed) === "parse";
+      const isFiniteWrap = parent?.type === "CallExpression"
+        && parent.callee?.type === "MemberExpression"
+        && parent.callee.object?.type === "Identifier"
+        && parent.callee.object.name === "Number"
+        && propertyName(parent.callee.property, parent.callee.computed) === "isFinite";
+      if (isDateParse && !isFiniteWrap && (isMemoryDateModule || inYmdGuard)) {
+        const line = node.loc?.start?.line || 0;
+        if (!flaggedLines.has(line)) {
+          flaggedLines.add(line);
+          errors.push(`UTC Date.parse guard: src/${norm}:L${line} uses Date.parse() on a YYYY-MM-DD calendar date; use parseLocalDateMs() from src/core/memory-query-core.js`);
+        }
+      }
+      if (node.type === "LogicalExpression" && (node.operator === "&&" || node.operator === "||")) {
+        walk(node.left, inYmdGuard, node);
+        walk(node.right, inYmdGuard || astHasYmdRegex(node.left), node);
+        return;
+      }
+      if (node.type === "IfStatement") {
+        walk(node.test, inYmdGuard, node);
+        walk(node.consequent, inYmdGuard || astHasYmdRegex(node.test), node);
+        if (node.alternate) walk(node.alternate, inYmdGuard, node);
+        return;
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (k === "type" || k === "start" || k === "end" || k === "loc" || k === "range") continue;
+        if (v && typeof v === "object") walk(v, inYmdGuard, node);
+      }
+    };
+    walk(ast, false, null);
+  }
+  return errors;
+}
+
+const AGENT_SUBPROCESS_FILE_RE = /^(?:adapters\/|drivers\/|delegation[^/]*\.js$|acp-runner\.js$|llm\.js$)/;
+
+export function checkAgentSubprocessBoundary(filesByRel) {
+  const errors = [];
+  const childProcessModule = (v) => v === "child_process" || v === "node:child_process";
+  const spawnMethods = /^(?:spawn|execFile)$/;
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    const norm = rel.replace(/\\/g, "/");
+    if (!AGENT_SUBPROCESS_FILE_RE.test(norm)) continue;
+    if (!/child_process|\.kill\s*\(/.test(code)) continue;
+    const ast = parseModuleAst(code);
+    const rawCalls = new Map();
+    const namespaces = new Set();
+    walkAst(ast, (node) => {
+      if (node.type === "ImportDeclaration" && childProcessModule(node.source?.value)) {
+        for (const sp of node.specifiers || []) {
+          if (sp.type === "ImportSpecifier") {
+            const name = sp.imported?.name || "";
+            if (spawnMethods.test(name)) rawCalls.set(sp.local.name, name);
+          } else {
+            namespaces.add(sp.local.name);
+          }
+        }
+      }
+      if (
+        node.type === "VariableDeclarator"
+        && node.init?.type === "CallExpression"
+        && node.init.callee?.name === "require"
+        && childProcessModule(node.init.arguments?.[0]?.value)
+      ) {
+        if (node.id.type === "Identifier") namespaces.add(node.id.name);
+        if (node.id.type === "ObjectPattern") {
+          for (const prop of node.id.properties || []) {
+            const name = propertyName(prop.key, prop.computed);
+            if (spawnMethods.test(name) && prop.value?.type === "Identifier") rawCalls.set(prop.value.name, name);
+          }
+        }
+      }
+    });
+    walkAst(ast, (node) => {
+      if (node.type !== "CallExpression") return;
+      const callee = node.callee;
+      const rawFn = callee?.type === "Identifier"
+        ? rawCalls.get(callee.name)
+        : callee?.type === "MemberExpression" && namespaces.has(callee.object?.name)
+          ? propertyName(callee.property, callee.computed)
+          : "";
+      if (rawFn && spawnMethods.test(rawFn)) {
+        errors.push(`Agent subprocess guard: src/${norm}:L${node.loc?.start?.line || 0} calls raw ${rawFn}(); use spawnCli() / execCli() from src/security.js`);
+      }
+      if (
+        callee?.type === "MemberExpression"
+        && propertyName(callee.property, callee.computed) === "kill"
+        && !(callee.object?.type === "Identifier" && callee.object.name === "process")
+      ) {
+        errors.push(`Agent subprocess guard: src/${norm}:L${node.loc?.start?.line || 0} calls bare .kill(); use killChildProcess() from src/security.js`);
+      }
+    });
+  }
+  return errors;
+}
+
+function extractFrozenStringArray(ast, constName) {
+  const keys = new Set();
+  walkAst(ast, (node) => {
+    if (
+      node.type !== "VariableDeclarator"
+      || node.id?.type !== "Identifier"
+      || node.id.name !== constName
+    ) return;
+    const arr = node.init?.type === "CallExpression"
+      && node.init.callee?.type === "MemberExpression"
+      && node.init.callee.object?.name === "Object"
+      && propertyName(node.init.callee.property, node.init.callee.computed) === "freeze"
+      ? node.init.arguments?.[0]
+      : node.init;
+    if (arr?.type !== "ArrayExpression") return;
+    for (const el of arr.elements || []) {
+      if (el?.type === "Literal" && typeof el.value === "string") keys.add(el.value);
+    }
+  });
+  return keys;
+}
+
+export function checkLocalConfigKeysSync(filesByRel) {
+  const errors = [];
+  const dbSource = filesByRel?.["local-state-db.js"];
+  if (!dbSource) return errors;
+  const dbAst = parseModuleAst(dbSource);
+  const registered = new Set([
+    ...extractFrozenStringArray(dbAst, "LOCAL_CONFIG_KEYS"),
+    ...extractFrozenStringArray(dbAst, "LOCAL_CONFIG_DERIVED_KEYS"),
+  ]);
+  if (!registered.size) {
+    errors.push("Local config sync guard: could not read LOCAL_CONFIG_KEYS from src/local-state-db.js");
+    return errors;
+  }
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    const norm = rel.replace(/\\/g, "/");
+    if (!code.includes("setLocalConfig") && !code.includes("local_config")) continue;
+    const ast = parseModuleAst(code);
+    walkAst(ast, (node) => {
+      if (node.type === "CallExpression") {
+        const calleeName = node.callee?.type === "Identifier"
+          ? node.callee.name
+          : (node.callee?.type === "MemberExpression" ? propertyName(node.callee.property, node.callee.computed) : "");
+        if (calleeName === "setLocalConfig" && node.arguments?.[1]?.type === "ObjectExpression") {
+          for (const prop of node.arguments[1].properties || []) {
+            if (prop.type !== "Property" || (prop.computed && prop.key?.type !== "Literal")) continue;
+            const key = prop.key?.type === "Identifier" ? prop.key.name : String(prop.key?.value ?? "");
+            if (key && !registered.has(key)) {
+              errors.push(`Local config sync drift: src/${norm}:L${prop.loc?.start?.line || 0} writes unregistered key "${key}" via setLocalConfig(); register it in LOCAL_CONFIG_KEYS or LOCAL_CONFIG_DERIVED_KEYS in src/local-state-db.js`);
+            }
+          }
+        }
+      }
+      const sqlRaw = node.type === "Literal" && typeof node.value === "string"
+        ? node.value
+        : node.type === "TemplateElement"
+          ? node.value?.raw || ""
+          : "";
+      if (sqlRaw && /FROM\s+local_config\b/i.test(sqlRaw)) {
+        for (const m of sqlRaw.matchAll(/key\s+IN\s*\(([^)]+)\)/gi)) {
+          for (const km of m[1].matchAll(/['"]([^'"]+)['"]/g)) {
+            if (!registered.has(km[1])) {
+              errors.push(`Local config sync drift: src/${norm}:L${node.loc?.start?.line || 0} queries unregistered key "${km[1]}" from local_config; register it in LOCAL_CONFIG_KEYS or LOCAL_CONFIG_DERIVED_KEYS in src/local-state-db.js`);
+            }
+          }
+        }
+      }
+    });
+  }
+  return errors;
 }
 
 export function checkNoModuleLevelI18n(filesByRel) {

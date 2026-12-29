@@ -198,10 +198,16 @@ const LIFE_DOMAINS = new Set(["life", "health", "personal", "lifestyle", "family
 const PERSONAL_LIFE_RE = /(睡眠|作息|座驾|汽车|轮毂|健身|体重|饮食|咖啡|买房|红利股|老登股|消费板块|旅游|家人|父母|恋爱|婚姻|星座|\br90\b)/i;
 export const PROPOSAL_ONLY_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 
+export function parseLocalDateMs(raw) {
+  const s = String(raw || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return NaN;
+  return new Date(`${s}T00:00:00`).getTime();
+}
+
 export function isMemoryStale(entry, nowMs = Date.now()) {
   return [entry?.staleAfter, entry?.validUntil].some((date) => {
-    const raw = String(date || "").trim();
-    return /^\d{4}-\d{2}-\d{2}$/.test(raw) && nowMs >= Date.parse(raw) + 86400000;
+    const ms = parseLocalDateMs(date);
+    return Number.isFinite(ms) && nowMs >= ms + 86400000;
   });
 }
 
@@ -378,8 +384,8 @@ export function isMemoryCurrent(entry, { includeInactive = false, includePropose
   if (entry.state === "已拒绝" || status === "rejected") return false;
   if (!includeInactive && ((entry.state && entry.state !== "有效") || status === "deprecated" || status === "superseded" || entry.verdict === "refuted")) return false;
   const from = String(entry.validFrom || "").trim();
-  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
-    const fromMs = new Date(`${from}T00:00:00`).getTime();
+  if (!includeInactive) {
+    const fromMs = parseLocalDateMs(from);
     if (Number.isFinite(fromMs) && nowMs < fromMs) return false;
   }
   return includeStale || !isMemoryStale(entry, nowMs);
@@ -436,7 +442,7 @@ export function selectMemoryProfile(entries = [], {
       if (staticIds.has(entry.id) || (projectScopedDynamic && wantProj && !projectMatch)) return false;
       const d = effectiveMemoryDate(entry);
       if (!d) return false;
-      const ageDays = (nowMs - Date.parse(d)) / 86400000;
+      const ageDays = (nowMs - parseLocalDateMs(d)) / 86400000;
       if (!Number.isFinite(ageDays) || ageDays < -1 || ageDays > dynamicWindowDays) return false;
       if (isCodeProject === true && isPersonalKind(entry) && !projectMatch && !isTechDomain(entry)) {
         return false;
@@ -600,7 +606,7 @@ export function scoreMemoryEntry(entry, wanted, {
 
   const effDate = effectiveMemoryDate(entry);
   if (effDate) {
-    const ageDays = (nowMs - Date.parse(effDate)) / 86400000;
+    const ageDays = (nowMs - parseLocalDateMs(effDate)) / 86400000;
     if (Number.isFinite(ageDays)) {
       if (ageDays <= 90) score += 0.08;
       else if (ageDays > 180) score = Math.max(0.01, score - 0.05);
