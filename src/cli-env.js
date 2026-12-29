@@ -149,7 +149,7 @@ function readMacSystemProxyEnv() {
   const now = Date.now();
   if (cachedSystemProxy !== null && now - cachedSystemProxyAt < 60000) return cachedSystemProxy;
   try {
-    const raw = execFileSync("/usr/sbin/scutil", ["--proxy"], { encoding: "utf8", timeout: 500, stdio: ["ignore", "pipe", "ignore"] });
+    const raw = execFileSync("/usr/sbin/scutil", ["--proxy"], { encoding: "utf8", timeout: 500, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     cachedSystemProxy = parseScutilProxy(raw);
   } catch {
     cachedSystemProxy = {};

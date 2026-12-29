@@ -27,7 +27,7 @@ node scripts/verify-loop.mjs --mode fast --dry-run --json
   - 联动全局 `contract-guard` 核对跨宿主 API、版本常量与 duck-typing 守卫；
   - 若改动触及跨宿主契约（`host-bridge` / `client-bridge` / `plugin.api`），同步核对 `outline-journal-app` 集成测试。
 - **`flags.menubarChanged === true`**：在 macOS 上严格按序执行 `node scripts/sync-menubar-swift.mjs` → `swiftc -typecheck src/menubar.swift` → `swiftlint lint src/menubar.swift`；非 `darwin` 显式记 `SKIP`。
-- **`flags.uiChanged === true`**：确认 `lint:design` 通过；真宿主验证按三档降级：
+- **`flags.uiChanged === true`**：确认 `lint:design` 通过，并查阅 `docs/feature-map.json` 中对应条目的 `uiSurfaces` 核对受影响视图、选择器与定向校验命令；真宿主验证按三档降级：
   1. 已配置环境变量 `AGENT_DECK_SANDBOX_VAULT`（及可选 `AGENT_DECK_SANDBOX_VAULT_NAME`）→ 执行沙箱安装、`host-smoke-syntax`（`node --check` 校验部署产物），以及配置 CLI 时重载与 `dev:errors`；
   2. 未配置沙箱且本次任务确实需要用户正式库实测 → **必须先征得用户明确授权**后再执行 `npm run install:plugin -- <Vault路径>` 与重载；
   3. 无授权或无环境 → 在汇报中显式声明 `SKIP` 未做 Obsidian 实机验证。

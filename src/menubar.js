@@ -188,7 +188,7 @@ export class MenuBarBridge {
     const tmp = this.binPath + ".new";
     try { await fsp.unlink(tmp); } catch { /* none */ }
     const res = await new Promise((resolve) => {
-      const child = spawn("/usr/bin/swiftc", ["-O", "-swift-version", "5", "-framework", "AppKit", "-framework", "SwiftUI", "-framework", "Carbon", "-o", tmp, this.srcPath], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn("/usr/bin/swiftc", ["-O", "-swift-version", "5", "-framework", "AppKit", "-framework", "SwiftUI", "-framework", "Carbon", "-o", tmp, this.srcPath], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       let err = "";
       const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } resolve({ ok: false, err: t("编译超过 90 秒") }); }, 90000);
       child.stdout.on("data", () => {});
@@ -211,7 +211,7 @@ export class MenuBarBridge {
     // 等 pkill 跑完再 open：两个都是异步的，抢跑时 pkill 会把刚起来的新助手一起杀掉，图标就没了
     this.killExisting(() => {
       if (!this.enabled) return;
-      try { execFile("/usr/bin/open", args, () => {}); } catch (e) { console.error("[agent-deck] launch menu bar", e); }
+      try { execFile("/usr/bin/open", args, { windowsHide: true }, () => {}); } catch (e) { console.error("[agent-deck] launch menu bar", e); }
     });
   }
 
@@ -226,7 +226,7 @@ export class MenuBarBridge {
     try { fs.unlinkSync(this.pidPath); } catch { /* none */ }
     // 只认助手本身（路径后面跟空格或结尾）：不加边界的话，编译时 swiftc 的 -o …AgentDeckMenuBar.new 也会被匹配、被杀
     const pattern = this.binPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "( |$)";
-    try { execFile("/usr/bin/pkill", ["-f", pattern], () => done && done()); } catch { done && done(); }
+    try { execFile("/usr/bin/pkill", ["-f", pattern], { windowsHide: true }, () => done && done()); } catch { done && done(); }
   }
 
   show() {

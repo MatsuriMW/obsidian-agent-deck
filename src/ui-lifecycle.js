@@ -365,7 +365,7 @@ export async function confirmApiCall(plugin, { fallback = false } = {}) {
 export function systemConfirm(message, allowLabel, seconds = 60) {
   return new Promise((resolve) => {
     const script = `display dialog ${JSON.stringify(message)} with title "Agent Deck" buttons {${JSON.stringify(t("这次不用"))}, ${JSON.stringify(allowLabel)}} default button ${JSON.stringify(t("这次不用"))} giving up after ${seconds}`;
-    execFile("/usr/bin/osascript", ["-e", script], { timeout: (seconds + 10) * 1000 }, (err, out) => {
+    execFile("/usr/bin/osascript", ["-e", script], { timeout: (seconds + 10) * 1000, windowsHide: true }, (err, out) => {
       if (err) return resolve(null);
       const text = String(out || "");
       resolve(!/gave up:\s*true/i.test(text) && text.includes(allowLabel));

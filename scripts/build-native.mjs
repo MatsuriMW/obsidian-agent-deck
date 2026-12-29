@@ -13,7 +13,7 @@ const source = path.join(root, "src", "native", "treeland-activate.c");
 const proto = path.join(root, "src", "native", "treeland-foreign-toplevel-manager-v1-protocol.c");
 const include = path.join(root, "src", "native");
 
-const pkg = spawnSync("pkg-config", ["--cflags", "--libs", "wayland-client"], { encoding: "utf8" });
+const pkg = spawnSync("pkg-config", ["--cflags", "--libs", "wayland-client"], { encoding: "utf8", windowsHide: true });
 if (pkg.status !== 0) {
   console.log("skip: wayland-client pkg-config not available (treeland helper is optional)");
   process.exit(0);
@@ -21,7 +21,7 @@ if (pkg.status !== 0) {
 const cc = process.env.CC || "cc";
 fs.mkdirSync(outDir, { recursive: true });
 const args = ["-O2", "-Wall", "-o", out, source, proto, `-I${include}`, ...String(pkg.stdout).trim().split(/\s+/)];
-const built = spawnSync(cc, args, { stdio: "inherit" });
+const built = spawnSync(cc, args, { stdio: "inherit", windowsHide: true });
 if (built.status !== 0) {
   console.error("build native helper failed (optional; Linux dispatch will fall back)");
   process.exit(built.status || 1);
