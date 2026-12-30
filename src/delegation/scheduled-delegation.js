@@ -1,14 +1,14 @@
-import { AGENTS, dayKey, journalPath } from "./constants.js";
-import { blockAt, hasLink } from "./delegation-payload.js";
-import { isVaultFile } from "./host/host-bridge.js";
-import { LIST_RE, blockIdOf, ensureBlockId, kwLine, makeBlockId, stripBlockId, uniqueTaskLine } from "./journal/index.js";
-import { isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { commitNoteIfUnchanged, serializeNote, updateNote } from "./notes/updates.js";
-import { frontmatterEnd, ignoredMarkdownLines } from "./core/outline.js";
-import { compactStringDigest } from "./infra/platform.js";
+import { AGENTS, dayKey, journalPath } from "../constants.js";
+import { blockAt, hasLink } from "./payload.js";
+import { isVaultFile } from "../host/host-bridge.js";
+import { LIST_RE, blockIdOf, ensureBlockId, kwLine, makeBlockId, stripBlockId, uniqueTaskLine } from "../journal/index.js";
+import { isPathExcluded, isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { commitNoteIfUnchanged, serializeNote, updateNote } from "../notes/updates.js";
+import { frontmatterEnd, ignoredMarkdownLines } from "../core/outline.js";
+import { compactStringDigest } from "../infra/platform.js";
 import { activeJob, destinations } from "./workflow.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const MINUTE = 60_000;
 const checks = new WeakMap();

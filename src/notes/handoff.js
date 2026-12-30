@@ -4,8 +4,8 @@ import fs from "fs";
 import path from "path";
 import { AGENTS, truncate } from "../constants.js";
 import { vaultConfigDir, writeClipboard } from "../host/host-bridge.js";
-import { blockAt, paragraphBlock } from "../delegation-payload.js";
-import { freshTaskText, stripInternalIdentifiers } from "../harness.js";
+import { blockAt, paragraphBlock } from "../delegation/payload.js";
+import { freshTaskText, stripInternalIdentifiers } from "../delegation/harness.js";
 import { detectEol, normalizeEol, writeAtomicSync } from "../infra/platform.js";
 import {
   exactTaskIdMatch,

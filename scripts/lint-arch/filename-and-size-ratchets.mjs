@@ -3,22 +3,15 @@ import path from "node:path";
 import { normalizeArchRel, parseModuleAst } from "./ast-primitives.mjs";
 
 export const LEGACY_ROOT_JS_FILES = new Set([
-  "acp-runner.js", "agent-assets.js", "agent-binaries.js", "agent-ingestors.js",
-  "agent-registry.js", "agent-watchers.js", "analytics.js", "aux-session-meta.js",
-  "background-output.js", "cli-env.js", "client-bridge.js", "constants.js",
-  "conversation.js", "custom-acp.js", "custom-tracking.js", "data-directory.js",
-  "data-paths.js", "delegation-payload.js", "delegation-runners.js", "delegation-writeback.js",
-  "delegation.js", "desktop-sessions.js", "external-state.js", "harness-detect.js",
-  "harness.js", "history-scope.js", "i18n.js", "llm.js",
+  "agent-assets.js", "agent-ingestors.js", "agent-registry.js", "agent-watchers.js",
+  "analytics.js", "aux-session-meta.js", "client-bridge.js", "constants.js",
+  "custom-tracking.js", "data-directory.js", "data-paths.js", "desktop-sessions.js",
+  "external-state.js", "history-scope.js", "i18n.js", "llm.js",
   "local-state-db.js", "model-groups.js", "plugin-commands.js", "plugin-diagnostics.js",
   "plugin-persistence.js", "readers.js", "scan-worker-client.js", "scan-worker-payload.js",
-  "scan-worker.js", "scheduled-delegation.js", "security-audit.js", "security.js",
-  "session-launcher.js", "session-titles.js", "skill-card-context.js", "staged-queue-controller.js",
-  "staged-queue.js", "steward-watch.js", "stream-log-reader.js", "task-id.js",
-  "task-mentions.js", "task-metrics.js", "teleagent-dispatch-linux.js", "teleagent-dispatch.js",
-  "terminals.js", "trace.js", "ui-lifecycle.js", "usage-adapters.js",
+  "scan-worker.js", "security-audit.js", "security.js", "session-titles.js",
+  "stream-log-reader.js", "trace.js", "ui-lifecycle.js", "usage-adapters.js",
   "usage-cache.js", "usage-store.js", "usage-summary.js", "welcome-demo.js",
-  "workflow.js",
 ]);
 
 export const SEMANTIC_DIR_HINTS = Object.freeze({
@@ -42,12 +35,12 @@ const TOP_LAYER_ROLE_BASENAME_RE = /^(?:service|manager|controller|handler)\.[cm
 
 export const LEGACY_HIGH_EXPORT_FILES = new Set([
   "adapters/sqlite-session-helpers.js",
-  "agent-binaries.js",
   "agent-registry.js",
   "context-core/memory-ops.js",
   "core/memory-query-core.js",
   "core/outline.js",
-  "delegation-payload.js",
+  "delegation/agent-binaries.js",
+  "delegation/payload.js",
   "host/scan-coordinator.js",
   "infra/platform.js",
   "journal/actions.js",

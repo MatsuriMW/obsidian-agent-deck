@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { AgentUsage } from '../src/readers.js';
 import { resolveSqliteBinary } from '../src/infra/sqlite.js';
-import { readConversation } from '../src/conversation.js';
+import { readConversation } from '../src/delegation/conversation.js';
 import * as J from '../src/journal/index.js';
 import { dayKey, dayKeyToday, fmtClock, AGENTS, DEFAULTS, deepMerge } from '../src/constants.js';
 const quote = x => "'" + String(typeof x === 'object' ? JSON.stringify(x) : x).replaceAll("'", "''") + "'";

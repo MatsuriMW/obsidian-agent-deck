@@ -15,9 +15,9 @@ const { desktopMessages, desktopSessions } = await import('../src/desktop-sessio
 const { AgentUsage } = await import('../src/readers.js');
 const { AGENTS, DEFAULTS, deepMerge } = await import('../src/constants.js');
 const J = await import('../src/journal/index.js');
-const { Delegator } = await import('../src/delegation.js');
+const { Delegator } = await import('../src/delegation/delegation.js');
 const { hasAgentCapability, usesDeckSessionLink } = await import('../src/agent-registry.js');
-const { destinations, executionStatus } = await import('../src/workflow.js');
+const { destinations, executionStatus } = await import('../src/delegation/workflow.js');
 const { createRequire } = await import('node:module');
 
 const quote = (x) => "'" + String(typeof x === 'object' ? JSON.stringify(x) : x).replaceAll("'", "''") + "'";
@@ -230,7 +230,7 @@ const { DISPATCH_STAGES,
   normalizePayload,
   parseDispatchOutput,
   runHandoffDispatch,
-  verifyDispatchedSession } = await import('../src/teleagent-dispatch.js');
+  verifyDispatchedSession } = await import('../src/delegation/teleagent-dispatch.js');
 
 test('normalizePayload 校验必填项并给节奏/超时默认值', () => {
   assert.equal(normalizePayload({}).ok, false);
@@ -409,8 +409,8 @@ const { COMPOSER_POINT_RATIO,
   parsePpm,
   parseWindowGeometry,
   submitTeleAgentDispatch,
-  writeClipboard } = await import('../src/teleagent-dispatch-linux.js');
-const { DISPATCH_STAGES, runHandoffDispatch } = await import('../src/teleagent-dispatch.js');
+  writeClipboard } = await import('../src/delegation/teleagent-dispatch-linux.js');
+const { DISPATCH_STAGES, runHandoffDispatch } = await import('../src/delegation/teleagent-dispatch.js');
 
 const ok = (stdout = "") => ({ ok: true, code: 0, stdout, stderr: "", error: "" });
 const fail = (error = "boom") => ({ ok: false, code: 1, stdout: "", stderr: error, error });
@@ -681,7 +681,7 @@ test("失败阶段都登记在 DISPATCH_STAGES，且模块不引入网络请求"
   for (const stage of ["dependency", "focus", "paste", "submit"]) {
     assert.ok(DISPATCH_STAGES.includes(stage), `未登记的阶段：${stage}`);
   }
-  const source = fs.readFileSync(path.join(import.meta.dirname, "../src/teleagent-dispatch-linux.js"), "utf8");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "../src/delegation/teleagent-dispatch-linux.js"), "utf8");
   assert.equal(/https?:\/\//.test(source), false);
   assert.equal(/\bfetch\s*\(/.test(source), false);
   assert.equal(/node:https?/.test(source), false);

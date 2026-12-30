@@ -1,25 +1,25 @@
 // Delegation note writeback: session binding, completion results, Answers extraction, and question capture.
-import * as J from "./journal/index.js";
-import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "./constants.js";
-import { ignoredMarkdownLines } from "./core/outline.js";
-import { readJournalLayout } from "./journal/layout.js";
-import { isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { resolveRegisteredProjectNote } from "./projects/folders.js";
-import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
+import * as J from "../journal/index.js";
+import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "../constants.js";
+import { ignoredMarkdownLines } from "../core/outline.js";
+import { readJournalLayout } from "../journal/layout.js";
+import { isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { resolveRegisteredProjectNote } from "../projects/folders.js";
+import { hasAgentCapability, usesDeckSessionLink } from "../agent-registry.js";
 import { openSession } from "./session-launcher.js";
 import { readConversation } from "./conversation.js";
-import { updateNote } from "./notes/updates.js";
-import { lastQuestionLine, appendQuestionText, makeQuestionId } from "./notes/thread-replies.js";
-import { inboxAdd } from "./notes/reply-inbox.js";
+import { updateNote } from "../notes/updates.js";
+import { lastQuestionLine, appendQuestionText, makeQuestionId } from "../notes/thread-replies.js";
+import { inboxAdd } from "../notes/reply-inbox.js";
 import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds, backgroundQuestion } from "./background-output.js";
-import { cleanUserPrompt, isPayloadWrapperPrompt } from "./core/prompt-text.js";
-import { blockAt, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
+import { cleanUserPrompt, isPayloadWrapperPrompt } from "../core/prompt-text.js";
+import { blockAt, hasLink, linkLine, markDelegated } from "./payload.js";
 import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
-import { t } from "./i18n.js";
-import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { buildSessionBtwList } from "./notes/recent-questions.js";
+import { t } from "../i18n.js";
+import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { buildSessionBtwList } from "../notes/recent-questions.js";
 
 export function recordDeliveredJobMemories(delegator, job) {
   if (!job.contextStats?.memoryIds?.length || job.contextStats.memoryDelivered) return;

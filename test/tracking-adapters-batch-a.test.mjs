@@ -256,7 +256,7 @@ const { diffCodexTokenUsage,
   extractClaudeMessageUsage,
   extractCodexTokenSnapshot } = await import('../src/adapters/transcript-usage-core.js');
 const { AGENTS, AGENT_ORDER, DEFAULTS, deepMerge } = await import('../src/constants.js');
-const { HARNESS_DETECTION_VERSION } = await import('../src/harness-detect.js');
+const { HARNESS_DETECTION_VERSION } = await import('../src/delegation/harness-detect.js');
 const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/readers.js');
 
 function writeJson(filePath, obj) {

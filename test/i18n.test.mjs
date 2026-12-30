@@ -323,7 +323,7 @@ test("Issue #71: dynamic lookup tables, prompts, delegation, and context-core em
   const { allModels, setLanguage: setBundleLanguage, resetLanguage: resetBundleLanguage } = await loadPluginBundle(
     "export { allModels } from './src/host/scan-coordinator.js'; export { setLanguage, resetLanguage } from './src/i18n.js';",
   );
-  const { cleanBackgroundText } = await import("../src/background-output.js");
+  const { cleanBackgroundText } = await import("../src/delegation/background-output.js");
   const { memorySection } = await import("../src/dream/parser.js");
   const { buildTurnConclusionPrompt } = await import("../src/journal/conclusion.js");
   const { plannerPrompt } = await import("../src/memory/planner.js");

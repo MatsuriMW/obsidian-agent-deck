@@ -104,7 +104,7 @@ const { default: assert } = await import('node:assert/strict');
 
 
 const { pickMemories, memorySection, memoryEntries, Dreaming } = await import("../src/dream/dream.js");
-const { registerContextResolver, buildDelegationPayload } = await import("../src/harness.js");
+const { registerContextResolver, buildDelegationPayload } = await import("../src/delegation/harness.js");
 
 const MEMORY = [
   "# Agent Deck 长期记忆",

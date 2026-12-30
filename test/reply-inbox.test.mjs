@@ -526,7 +526,7 @@ const { test } = await import('node:test');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
-const { conversationMessages, conversationMarkdown, conversationPath, conversationTitle, archiveConversation, readConversation } = await import('../src/conversation.js');
+const { conversationMessages, conversationMarkdown, conversationPath, conversationTitle, archiveConversation, readConversation } = await import('../src/delegation/conversation.js');
 const lines=(rows)=>rows.map(JSON.stringify).join('\n');
 const full='多行消息\n'+ '完整正文'.repeat(4000);
 

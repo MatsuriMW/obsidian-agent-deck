@@ -5,7 +5,7 @@ import "./helpers/register-obsidian-stub.mjs";
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { destinations, defaultDestination, activeJob, canOpenClient, executionStatus, workspaceLabel } = await import('../src/workflow.js');
+const { destinations, defaultDestination, activeJob, canOpenClient, executionStatus, workspaceLabel } = await import('../src/delegation/workflow.js');
 
 test("workflow", async () => {
 assert.deepEqual(destinations('antigravity').map(x=>x.id),['background','terminal']);
@@ -41,9 +41,9 @@ const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { createRequire } = await import('node:module');
-const { Delegator, freshTaskText, blockAt, ancestorLines, delegationText } = await import('../src/delegation.js');
+const { Delegator, freshTaskText, blockAt, ancestorLines, delegationText } = await import('../src/delegation/delegation.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
-const { archiveConversation } = await import('../src/conversation.js');
+const { archiveConversation } = await import('../src/delegation/conversation.js');
 const { writeMockNodeBin, cleanupDelegatorDir } = await import('./helpers/mock-cli.mjs');
 
 test("workflow delegation", async () => {
@@ -157,9 +157,9 @@ const { default: path } = await import('node:path');
 
 
 const { DEFAULTS, deepMerge, syncDelegationSettings } = await import("../src/constants.js");
-const { pickDefaultDelegateTarget, pickBackgroundDelegateTarget } = await import("../src/harness-detect.js");
+const { pickDefaultDelegateTarget, pickBackgroundDelegateTarget } = await import("../src/delegation/harness-detect.js");
 const { defaultTargetState } = await import("../src/ui/settings/delegate.js");
-const { openBatchStagedModal } = await import("../src/staged-queue-controller.js");
+const { openBatchStagedModal } = await import("../src/delegation/staged-queue-controller.js");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-default-target-"));
 const missingCodebuddy = path.join(tmp, "missing-codebuddy");
@@ -335,7 +335,7 @@ console.log('PASS confirm send: one action pair, cancel and send behavior, keybo
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
 const J = await import('../src/journal/index.js');
-const { blockAt, ancestorLines, delegationText, freshTaskText, hasLink, Delegator } = await import('../src/delegation.js');
+const { blockAt, ancestorLines, delegationText, freshTaskText, hasLink, Delegator } = await import('../src/delegation/delegation.js');
 const { aiRecordGroups } = await import('../src/journal/ai-records.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
@@ -449,7 +449,7 @@ assert.equal(decorate(bgView,bgPlugin).length,1,'desktop sessions keep their exi
 console.log('PASS background progress: one provider, no finished pill, desktop behavior preserved');
 
 test("草稿链接：从任务块子树里找出派发草稿，后者优先", async () => {
-  const { findDraftLink } = await import("../src/delegation.js");
+  const { findDraftLink } = await import("../src/delegation/delegation.js");
   const lines = [
     "- TODO 做事 ^ad-x",
     "\t- 📝 [[Agent Deck/派发/2026-11-18-a|派发草稿]]",
@@ -463,7 +463,7 @@ test("草稿链接：从任务块子树里找出派发草稿，后者优先", as
 });
 
 test("载荷命名：有块号按块号命名（同一任务只保留一份），无块号带时间戳", async () => {
-  const { Delegator } = await import("../src/delegation.js");
+  const { Delegator } = await import("../src/delegation/delegation.js");
   const d = Object.create(Delegator.prototype);
   const withBlock = d.payloadName({ date: "2026-11-18", time: "051234", name: "整理视频链接", anchor: "ad-wb-abc123" });
   const same = d.payloadName({ date: "2026-11-19", time: "090000", name: "整理视频链接", anchor: "ad-wb-abc123" });
@@ -475,7 +475,7 @@ test("载荷命名：有块号按块号命名（同一任务只保留一份）�
 });
 
 test("光标所在的不带列表标记的普通段落也能当一项发出去", async () => {
-  const { blockAt, paragraphBlock, delegationText } = await import("../src/delegation.js");
+  const { blockAt, paragraphBlock, delegationText } = await import("../src/delegation/delegation.js");
   const lines = ["# 小标题", "", "普通段落一行。", "", "- TODO 下面一条任务", "  - 💬 记录"];
   assert.equal(blockAt(lines, 2), null, "普通段落没有子块，blockAt 不认");
   const para = paragraphBlock(lines, 2);
@@ -498,8 +498,8 @@ const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { createRequire } = await import('node:module');
-const { Delegator, ancestorLines, buildWindowsPowerShellLauncher, psSingleQuote } = await import('../src/delegation.js');
-const { parseCodexTrustedDirs, resetLoginShellPathCache, resolveWindowsTerminalCli } = await import('../src/delegation-runners.js');
+const { Delegator, ancestorLines, buildWindowsPowerShellLauncher, psSingleQuote } = await import('../src/delegation/delegation.js');
+const { parseCodexTrustedDirs, resetLoginShellPathCache, resolveWindowsTerminalCli } = await import('../src/delegation/runners.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const { writeMockNodeBin } = await import('./helpers/mock-cli.mjs');
 

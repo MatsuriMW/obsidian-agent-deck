@@ -17,7 +17,7 @@ const { DEFAULT_WIP_LIMIT,
   stagedQueueSignature,
   shouldNudgeSlotPull,
   formatCaptureBlock,
-  appendCaptureToJournal } = await import('../src/staged-queue.js');
+  appendCaptureToJournal } = await import('../src/delegation/staged-queue.js');
 const { inboxSorted } = await import('../src/notes/reply-inbox.js');
 
 test("extractStagedTasks detects todo4AI/TODO4AI/todo4ai and unbound drafts while skipping bound/fenced/child lines", () => {
@@ -225,9 +225,9 @@ test("formatCaptureBlock and appendCaptureToJournal place captures in handwritte
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { parseScheduledTask, tickScheduledDelegation } = await import('../src/scheduled-delegation.js');
+const { parseScheduledTask, tickScheduledDelegation } = await import('../src/delegation/scheduled-delegation.js');
 const { syncSessionEntry } = await import('../src/journal/index.js');
-const { taskMention } = await import('../src/task-mentions.js');
+const { taskMention } = await import('../src/delegation/task-mentions.js');
 
 const time = (day, hour, minute, second = 0) => new Date(2026, 11, day, hour, minute, second).getTime();
 
@@ -368,7 +368,7 @@ test("领取后关闭或重开预约，尚未启动的任务不会自动补跑",
 });
 
 test("准备派发时关闭预约，启动前不登记任务、不调用执行器", async () => {
-  const { Delegator } = await import("../src/delegation.js");
+  const { Delegator } = await import("../src/delegation/delegation.js");
   const path = "Journal/2026-12-06.md";
   const notes = new Map([[path, "- TODO 09:00 @claude 核对 ^abcdef"]]);
   const { plugin } = fixture(notes);
@@ -391,7 +391,7 @@ test("准备派发时关闭预约，启动前不登记任务、不调用执行�
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { judgeWave, newFindings, syncSeen, STEWARD_STUCK_MS } = await import('../src/steward-watch.js');
+const { judgeWave, newFindings, syncSeen, STEWARD_STUCK_MS } = await import('../src/delegation/steward-watch.js');
 
 const NOW = 1_800_000_000_000;
 const MIN = 60 * 1000;
@@ -498,8 +498,8 @@ const { default: path } = await import('node:path');
 const { writeMockNodeBin, cleanupDelegatorDir } = await import('./helpers/mock-cli.mjs');
 
 const J = await import('../src/journal/index.js');
-const { Delegator, isCliSession } = await import('../src/delegation.js');
-const { cleanBackgroundText, clearBackgroundPending, backgroundQuestion, backgroundRounds } = await import('../src/background-output.js');
+const { Delegator, isCliSession } = await import('../src/delegation/delegation.js');
+const { cleanBackgroundText, clearBackgroundPending, backgroundQuestion, backgroundRounds } = await import('../src/delegation/background-output.js');
 const { JournalSync } = await import('../src/journal/sync.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const longReply = '# 原文\n\n' + '中文内容🙂 保留全部空格与代码。\n'.repeat(400) + '\n```js\nconst text = "末尾 END";\n```\n';
@@ -713,7 +713,7 @@ test('Windows CRLF pending lines clear cleanly and reserved filenames like CON a
 });
 
 test('legacy single-file Answers are not duplicated on re-entry and round 2 uses new monthly path', async () => {
-  const { saveBackgroundAnswer } = await import('../src/background-output.js');
+  const { saveBackgroundAnswer } = await import('../src/delegation/background-output.js');
   const p = fixture('- DOING 旧任务 ^ad-legacy\n');
   const legacyPath = 'Agent Deck/Answers/2026-11-01-旧任务-1.md';
   const legacyBody = '# 旧任务\n\n## 问题\n\n旧问题\n\n## 回答\n\n' + longReply + '\n';

@@ -93,17 +93,17 @@ export async function resolve(specifier, context, next) {
 
 const { AGENTS, AGENT_ORDER, DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { canDelegateDrop } = await import("../src/agent-registry.js");
-const { destinations, defaultDestination } = await import("../src/workflow.js");
-const { syncCustomAcpRegistry } = await import("../src/custom-acp.js");
+const { destinations, defaultDestination } = await import("../src/delegation/workflow.js");
+const { syncCustomAcpRegistry } = await import("../src/delegation/custom-acp.js");
 const {
   blockAt, blockTitle, markDelegated, STATUS_RE, isCliSession, Delegator,
-} = await import("../src/delegation.js");
-const { T3CodeRunner } = await import("../src/delegation-runners.js");
+} = await import("../src/delegation/delegation.js");
+const { T3CodeRunner } = await import("../src/delegation/runners.js");
 const J = await import("../src/journal/index.js");
-const { agentDropMeta } = await import("../src/workflow.js");
+const { agentDropMeta } = await import("../src/delegation/workflow.js");
 const { AgentDeckView } = await import("../src/ui/sidebar/view.js");
 const { installListDragBridge, resolveListItemFromElement } = await import("../src/ui/editor/editor.js");
-const { taskMention, mentionOptions, stripTaskMention } = await import("../src/task-mentions.js");
+const { taskMention, mentionOptions, stripTaskMention } = await import("../src/delegation/task-mentions.js");
 
 function makeDomElement(tag = "div", { cls = "", text = "", attr = {} } = {}) {
   const classes = new Set(String(cls || "").split(/\s+/).filter(Boolean));
@@ -304,7 +304,7 @@ test("Gemini CLI handoffCli & isCliSession and T3 Code continueSession & ENOENT 
   };
 
   // Verify gemini CLI handoff command construction cleanly without opening a real terminal.
-  const src = fs.readFileSync(new URL("../src/delegation.js", import.meta.url), "utf8");
+  const src = fs.readFileSync(new URL("../src/delegation/delegation.js", import.meta.url), "utf8");
   assert.match(src, /else if \(agent === "gemini"\) \{[\s\S]*?"-i"\]/);
 
   // Verify T3CodeRunner gives a friendly ENOENT message instead of exit code -1.
@@ -578,7 +578,7 @@ test("installListDragBridge handles Bullet plugin and vanilla Obsidian unordered
 
 test("explicitAgent card drop overrides conflicting @other_agent while keeping matching @agent/model", async () => {
   const { delegateDrop, delegationText } = await loadPluginBundle(
-    "export { delegateDrop } from './src/notes/delegation.js'; export { delegationText } from './src/delegation.js';",
+    "export { delegateDrop } from './src/notes/delegation.js'; export { delegationText } from './src/delegation/delegation.js';",
   );
   const sent = [];
   const fakePlugin = {

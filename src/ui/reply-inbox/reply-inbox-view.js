@@ -7,7 +7,7 @@ import { replySubmitter } from "./reply-modal.js";
 import { inboxKey, inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } from "../../notes/reply-inbox.js";
 import { suggestOptions } from "../../notes/thread-replies.js";
 import { canContinueSession } from "../../agent-registry.js";
-import { isAmbientSession } from "../../staged-queue.js";
+import { isAmbientSession } from "../../delegation/staged-queue.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 export const REPLY_INBOX_TYPE = "agent-deck-reply-inbox";

@@ -4,10 +4,10 @@ import fs from "fs";
 import path from "path";
 import { randomBytes } from "crypto";
 import { spawn, execFile } from "child_process";
-import { appleScriptString, safeWarpConfigName } from "./security.js";
-import { agentDeckHomeDir, homeDir as defaultHome, osLocalAppDataDir, osUserDataDir, readEnvPath, shellQuote, splitEnvPath, toWinNativePath } from "./infra/platform.js";
-import { openExternalAsync } from "./host/host-bridge.js";
-import { t } from "./i18n.js";
+import { appleScriptString, safeWarpConfigName } from "../security.js";
+import { agentDeckHomeDir, homeDir as defaultHome, osLocalAppDataDir, osUserDataDir, readEnvPath, shellQuote, splitEnvPath, toWinNativePath } from "../infra/platform.js";
+import { openExternalAsync } from "../host/host-bridge.js";
+import { t } from "../i18n.js";
 
 const fsp = fs.promises;
 const HERDR_SPACE = "spagentdeck";

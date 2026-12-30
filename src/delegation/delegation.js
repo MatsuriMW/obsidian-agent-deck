@@ -3,20 +3,20 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
-import { AGENTS, DEFAULTS, truncate, journalPath, defaultModelFor, isDelegatedSession } from "./constants.js";
-import * as J from "./journal/index.js";
+import { AGENTS, DEFAULTS, truncate, journalPath, defaultModelFor, isDelegatedSession } from "../constants.js";
+import * as J from "../journal/index.js";
 import { readScheduledClaim } from "./scheduled-delegation.js";
 import { setAmbientSession } from "./staged-queue.js";
-import { payloadName as buildPayloadName } from "./delegation-payload.js";
+import { payloadName as buildPayloadName } from "./payload.js";
 import { destinations } from "./workflow.js";
-import { folderExists, normalizeProjectFolder, projectFolderForName, resolveDispatchFolder, sameFolder, suggestProjectForTask } from "./projects/folders.js";
+import { folderExists, normalizeProjectFolder, projectFolderForName, resolveDispatchFolder, sameFolder, suggestProjectForTask } from "../projects/folders.js";
 import { TERMINAL_REGISTRY, TERMINAL_NAME, getTerminalOptions, pickTerminal, openTerminal, cliProcess, focusCliSession } from "./terminals.js";
-import { RunTrace } from "./trace.js";
+import { RunTrace } from "../trace.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
-import { hasAgentCapability, getAgentCapability, canContinueInApp, canAgentReadLocalFiles } from "./agent-registry.js";
+import { hasAgentCapability, getAgentCapability, canContinueInApp, canAgentReadLocalFiles } from "../agent-registry.js";
 import { runHandoffDispatch } from "./teleagent-dispatch.js";
 import { dispatchTeleagentLinux } from "./teleagent-dispatch-linux.js";
-import { openExternal, openExternalAsync } from "./host/host-bridge.js";
+import { openExternal, openExternalAsync } from "../host/host-bridge.js";
 import {
   ancestorLines, withContext, freshTaskText, stripInternalIdentifiers,
   buildDelegationPayload, buildPromptFromContext, createDelegationRunner, HarnessPipeline,
@@ -35,23 +35,23 @@ import { AcpRunner } from "./acp-runner.js";
 import {
   resolveCliModel, codexCliArgs, resolveDshModel, dshEffort,
   acpModels, dshModels, qoderPermissionArgs, fetchAgyCliModels, getRunnerClasses, registerRunnerClass,
-} from "./delegation-runners.js";
+} from "./runners.js";
 import {
   BULLET_RE, LINK_RE, RESULT_RE, STATUS_RE,
   blockAt, paragraphBlock, delegationText, blockTitle, hasLink, findLink, statusOf, markDelegated, linkLine,
   findDraftLink, detectRepoRuleFiles, validateExplicitCwd, resolveValidatedDispatchTarget,
   renderDelegationSkillPreview, buildMemoryToolHint, enrichDelegationPrompt,
   readDelegationDraft, writeDelegationPayload,
-} from "./delegation-payload.js";
+} from "./payload.js";
 import {
   recordDeliveredJobMemories, handleDelegatorSession, writeDelegationLink,
   handleDelegatorDone, handleDelegatorError, removeDelegationLink,
   writeDelegationBackgroundResult, writeDelegationResult, captureDelegationQuestion,
-} from "./delegation-writeback.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+} from "./writeback.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
-export { CONFIRM_FIRST } from "./constants.js";
+export { CONFIRM_FIRST } from "../constants.js";
 export {
   BULLET_RE, LINK_RE, RESULT_RE, STATUS_RE,
   blockAt, paragraphBlock, delegationText, blockTitle, hasLink, findLink, statusOf, markDelegated, linkLine,

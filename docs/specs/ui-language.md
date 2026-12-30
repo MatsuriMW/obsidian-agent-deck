@@ -57,5 +57,5 @@ Swift helper 源码分片维护在 `src/menubar/*.swift`（`npm run build` 前�
 ## 测试与 Shift-Left 门禁
 
 - `scripts/lint-arch.mjs` 的 `checkNoModuleLevelI18n()` 禁止在模块顶层（函数/方法/箭头函数外）调用 `t()` / `tr()`，避免 `setLanguage()` 生效前将词条冻结为中文。
-- 纯 Node `src/context-core/` 严禁引用 `i18n.js`；通过 `src/context-core/lang.js`（优先级：显式参数 → `AGENT_DECK_LANG` → `config.uiLanguage` → 本机 `state.sqlite` `resolvedUiLanguage` → `"zh"`）与 `src/context-core/mcp-catalog.js` 输出中英双语上下文、工具描述、检查点与召回 Hook，且 `src/delegation-runners.js` 向子进程透传 `AGENT_DECK_LANG`。
+- 纯 Node `src/context-core/` 严禁引用 `i18n.js`；通过 `src/context-core/lang.js`（优先级：显式参数 → `AGENT_DECK_LANG` → `config.uiLanguage` → 本机 `state.sqlite` `resolvedUiLanguage` → `"zh"`）与 `src/context-core/mcp-catalog.js` 输出中英双语上下文、工具描述、检查点与召回 Hook，且 `src/delegation/runners.js` 向子进程透传 `AGENT_DECK_LANG`。
 - `test/i18n.test.mjs` 检查五件事：英文表里没有残留中文、分片之间没有重复 key、递归扫描 `src/` 全量模块（含 `tr()` 别名调用）确认每个字面量 key 都有对应英文、占位符两边一致，以及动态词表（`AGENTS.where`、`MODEL_CATALOG`、`MEMORY_KINDS`/`MEMORY_LABELS`、`CONFIRM_FIRST`/`DIRECT_EXECUTE`）与英文模式下的派发/总结/MCP/Hook 输出不含中文样板。

@@ -16,7 +16,7 @@ import { normalizeProjectRoot } from "../host/session-paths.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
 import { extractInlineClockMinutes, normalizeDateOnly, resolveTaskTimestamp } from "../core/task-timestamp-policy.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
-import { activeJob } from "../workflow.js";
+import { activeJob } from "../delegation/workflow.js";
 
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const recordBody = /^(?:💬|❓|✍️?|📋|⏱|🔗|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/u;

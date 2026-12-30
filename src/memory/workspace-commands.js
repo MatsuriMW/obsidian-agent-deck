@@ -3,11 +3,11 @@
 import { resolveDataPaths } from "../data-paths.js";
 import { MarkdownView } from "obsidian";
 import { dayKeyToday } from "../constants.js";
-import { blockAt } from "../delegation-payload.js";
+import { blockAt } from "../delegation/payload.js";
 import { ancestorLines } from "../core/outline.js";
 import { resolveDispatchFolder } from "../projects/folders.js";
 import { dispatchRefresh } from "../ui/editor/editor-refresh.js";
-import { mentionOptions, mentionTrigger } from "../task-mentions.js";
+import { mentionOptions, mentionTrigger } from "../delegation/task-mentions.js";
 import { buildPlanMarkdown, parsePlan, planSlug, plannerFixPrompt, plannerPrompt } from "./planner.js";
 import { callJsonModelWithRetry } from "../dream/parser.js";
 import { buildWorkbenchNote } from "../projects/workbench-note.js";

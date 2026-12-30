@@ -129,7 +129,7 @@ const SESSION_TITLE_CONSUMER_FILES = new Set([
   "ui/review/review-data.js",
   "notes/sessions.js",
   "client-bridge.js",
-  "conversation.js",
+  "delegation/conversation.js",
   "external-state.js",
   "notes/delegation.js",
   "notes/recent-questions.js",

@@ -28,7 +28,7 @@ const CS = await import("../src/adapters/cursor-sessions.js");
 const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { JournalSync } = await import("../src/journal/sync.js");
-const { conversationMessages, conversationMarkdown, readConversation, archiveConversation } = await import("../src/conversation.js");
+const { conversationMessages, conversationMarkdown, readConversation, archiveConversation } = await import("../src/delegation/conversation.js");
 const J = await import("../src/journal/index.js");
 const { AGENTS, DEFAULTS } = await import("../src/constants.js");
 
@@ -825,15 +825,15 @@ const { writeMockNodeBin } = await import('./helpers/mock-cli.mjs');
 
 
 const { DEFAULTS, deepMerge } = await import("../src/constants.js");
-const { Delegator } = await import("../src/delegation.js");
-const { resolveInstalledAgentBinary, parseScutilProxy, cleanEnv, resetSystemProxyCache } = await import("../src/delegation-runners.js");
+const { Delegator } = await import("../src/delegation/delegation.js");
+const { resolveInstalledAgentBinary, parseScutilProxy, cleanEnv, resetSystemProxyCache } = await import("../src/delegation/runners.js");
 const { canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
 const { ingestCursorEvent } = await import("../src/adapters/cursor-sessions.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
 const { AgentUsage } = await import("../src/readers.js");
 const { ingestCodexLine, ingestDshLine } = await import("../src/agent-ingestors.js");
 const { JournalSync } = await import("../src/journal/sync.js");
-const { destinations, defaultDestination } = await import("../src/workflow.js");
+const { destinations, defaultDestination } = await import("../src/delegation/workflow.js");
 
 function makeDelegation(vault, delegateCursor = {}) {
   const settings = deepMerge(DEFAULTS, {

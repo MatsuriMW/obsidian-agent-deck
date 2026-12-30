@@ -5,7 +5,7 @@ import {
 } from "../constants.js";
 import { projectName } from "../host/session-paths.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
-import { sessionDeepLink, isCliSession, isCodexDesktop } from "../session-launcher.js";
+import { sessionDeepLink, isCliSession, isCodexDesktop } from "../delegation/session-launcher.js";
 import { getAgentCapability, usesDeckSessionLink } from "../agent-registry.js";
 import { t } from "../i18n.js";
 import * as J from "../journal/index.js";
@@ -13,7 +13,7 @@ import {
   resolveSessionProject, isWaitingSession, isActiveNowSession,
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
 } from "../projects/workbench.js";
-import { isAmbientSession } from "../staged-queue.js";
+import { isAmbientSession } from "../delegation/staged-queue.js";
 import { remoteHostLabel } from "../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "../journal/spiral-compat.js";

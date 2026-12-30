@@ -1,11 +1,11 @@
 import { Menu } from "obsidian";
-import { semanticTaskId } from "../task-id.js";
-import { defaultDestination, activeJob, canOpenClient } from "../workflow.js";
+import { semanticTaskId } from "../delegation/task-id.js";
+import { defaultDestination, activeJob, canOpenClient } from "../delegation/workflow.js";
 import { AGENTS, AGENT_ORDER, ITEM_MIME, dayKeyToday, truncate, resolveRecordRules } from "../constants.js";
 import { isMarkdownView } from "../host/host-bridge.js";
-import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink, owningSessionTask } from "../delegation-payload.js";
-import { openAgentApp as openAgentAppRaw } from "../session-launcher.js";
-import { freshTaskText, stripInternalIdentifiers } from "../harness.js";
+import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink, owningSessionTask } from "../delegation/payload.js";
+import { openAgentApp as openAgentAppRaw } from "../delegation/session-launcher.js";
+import { freshTaskText, stripInternalIdentifiers } from "../delegation/harness.js";
 import { parseTaskHandoff } from "../context-core/task-handoff.js";
 import { ancestorLines } from "../core/outline.js";
 import { folderExists, resolveProjectForTask, sameFolder, sessionProjectLabel } from "../projects/folders.js";
@@ -14,12 +14,12 @@ import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "../ui/m
 import { agentIcon } from "../ui/icons.js";
 import * as J from "../journal/index.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
-import { mentionOptions, mentionTrigger, taskMention } from "../task-mentions.js";
+import { mentionOptions, mentionTrigger, taskMention } from "../delegation/task-mentions.js";
 import { t } from "../i18n.js";
 import { hasAgentCapability, canContinueSession as canContinueSessionHelper, canDelegateDrop } from "../agent-registry.js";
 import { QUESTION_RE, pendingQuestion, latestWrittenAnswer } from "./thread-replies.js";
 import { isActiveNowSession } from "../projects/workbench.js";
-import { countFocusActive, resolveWipLimit } from "../staged-queue.js";
+import { countFocusActive, resolveWipLimit } from "../delegation/staged-queue.js";
 import {
   getStagedQueueItems,
   refreshStagedQueue,
@@ -32,7 +32,7 @@ import {
   captureToTodayJournal,
   openQuickCaptureModal,
   setSessionAmbient,
-} from "../staged-queue-controller.js";
+} from "../delegation/staged-queue-controller.js";
 import {
   toggleRecordPin,
   parentTimelineLine,

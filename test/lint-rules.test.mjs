@@ -67,7 +67,7 @@ test("ESLint AST guards catch direct violations, optional-chaining bypasses, and
   assert.equal(dotObsidianAllowed.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
 
   // 6. Direct electron require() blocked outside host-bridge.js
-  const electronReq = await lintText(eslint, 'export const e = () => require("electron");\n', "src/teleagent-dispatch-linux.js");
+  const electronReq = await lintText(eslint, 'export const e = () => require("electron");\n', "src/delegation/teleagent-dispatch-linux.js");
   assert.ok(electronReq.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("getElectronModule")));
 
   // 7. Pure Node context-core guards (obsidian, i18n, DOM globals, app.*)

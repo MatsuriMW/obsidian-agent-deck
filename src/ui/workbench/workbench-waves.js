@@ -1,18 +1,18 @@
 // Agent Deck — project workbench wave & steward multi-stage orchestration.
 
 import { AGENTS, truncate } from "../../constants.js";
-import { blockAt, findLink } from "../../delegation-payload.js";
+import { blockAt, findLink } from "../../delegation/payload.js";
 import { ancestorLines } from "../../core/outline.js";
 import { detectEol, normalizeEol } from "../../infra/platform.js";
-import { uninstalledAgentsFor } from "../../agent-binaries.js";
-import { pickBackgroundDelegateTarget } from "../../harness-detect.js";
+import { uninstalledAgentsFor } from "../../delegation/agent-binaries.js";
+import { pickBackgroundDelegateTarget } from "../../delegation/harness-detect.js";
 import { folderExists, resolveProjectForTask } from "../../projects/folders.js";
 import { dispatchRefresh } from "../editor/editor-refresh.js";
-import { mentionTrigger } from "../../task-mentions.js";
+import { mentionTrigger } from "../../delegation/task-mentions.js";
 import { updateNote } from "../../notes/updates.js";
-import { defaultDestination, destinations } from "../../workflow.js";
+import { defaultDestination, destinations } from "../../delegation/workflow.js";
 import { safeRun } from "../../core/runtime-guard.js";
-import { judgeWave, newFindings, syncSeen, STEWARD_WATCH_MS } from "../../steward-watch.js";
+import { judgeWave, newFindings, syncSeen, STEWARD_WATCH_MS } from "../../delegation/steward-watch.js";
 import * as J from "../../journal/index.js";
 import {
   extractTaskBoardGroups,

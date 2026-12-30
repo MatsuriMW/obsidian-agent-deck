@@ -1,14 +1,14 @@
 // Per-delegation options sheet, send confirmation modal, and session follow-up modal.
 
 import { Modal, Notice } from "obsidian";
-import { replaceSkillCardSection } from "../../skill-card-context.js";
+import { replaceSkillCardSection } from "../../delegation/skill-card-context.js";
 import { AGENTS, EFFORTS, CLAUDE_PERMISSIONS, CODEX_SANDBOXES, DEFAULTS } from "../../constants.js";
 import { getAgentCapability, delegateAgents, hasAgentCapability } from "../../agent-registry.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { lattice } from "../../core/lattice.js";
-import { blockAt, blockTitle, BULLET_RE, delegationText } from "../../delegation-payload.js";
-import { mentionOptions, mentionTrigger } from "../../task-mentions.js";
-import { destinations, defaultDestination } from "../../workflow.js";
+import { blockAt, blockTitle, BULLET_RE, delegationText } from "../../delegation/payload.js";
+import { mentionOptions, mentionTrigger } from "../../delegation/task-mentions.js";
+import { destinations, defaultDestination } from "../../delegation/workflow.js";
 import { kwLine, fencedLines } from "../../journal/index.js";
 import {
   renderProjectFolderPicker,

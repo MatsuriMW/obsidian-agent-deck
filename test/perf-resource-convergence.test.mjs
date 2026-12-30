@@ -313,7 +313,7 @@ test("hidden ProjectTaskBoardView, scheduled-delegation cache, MemoryGraphView c
   assert.equal(board._pendingRefresh, true, "hidden ProjectTaskBoardView defers refresh");
 
   // scheduled-delegation skips repeated reads when journal is unchanged and no todo is due
-  const { tickScheduledDelegation } = await loadPluginBundle("export { tickScheduledDelegation } from './src/scheduled-delegation.js';");
+  const { tickScheduledDelegation } = await loadPluginBundle("export { tickScheduledDelegation } from './src/delegation/scheduled-delegation.js';");
   let readCount = 0;
   const todayFile = { path: "2026-12-13.md", extension: "md", stat: { mtime: 100, size: 42 } };
   const schedEnabled = new Date(2026, 11, 13, 8, 0, 0).getTime();

@@ -2,10 +2,10 @@
 
 import { AGENTS, truncate } from "../constants.js";
 import { currentLanguage, t } from "../i18n.js";
-import { activeJob } from "../workflow.js";
+import { activeJob } from "../delegation/workflow.js";
 import * as J from "../journal/index.js";
 import { frontmatterEnd, parseMirrorRef } from "../core/outline.js";
-import { taskMention, stripTaskMention } from "../task-mentions.js";
+import { taskMention, stripTaskMention } from "../delegation/task-mentions.js";
 import { normalizeJobState } from "./session-groups.js";
 import { parseTaskHandoff } from "../context-core/task-handoff.js";
 

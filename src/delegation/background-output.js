@@ -1,12 +1,12 @@
-import { resolveDataPaths } from "./data-paths.js";
+import { resolveDataPaths } from "../data-paths.js";
 import { createHash } from "crypto";
-import { ensureVaultFolder, serializeNote, updateNote } from "./notes/updates.js";
-import { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
-import { t } from "./i18n.js";
-import * as J from "./journal/index.js";
-import { cleanUserPrompt } from "./core/prompt-text.js";
-import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { ensureVaultFolder, serializeNote, updateNote } from "../notes/updates.js";
+import { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE } from "../constants.js";
+import { t } from "../i18n.js";
+import * as J from "../journal/index.js";
+import { cleanUserPrompt } from "../core/prompt-text.js";
+import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const BACKGROUND_INLINE_LIMIT = 1200;
 

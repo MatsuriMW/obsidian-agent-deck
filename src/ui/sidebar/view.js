@@ -26,7 +26,7 @@ import {
 
 export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../projects/workbench.js";
-import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
+import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../delegation/staged-queue.js";
 import { renderAmbientSection, renderCollapsedAgentsRow, renderRecentToolbar, renderStagedStrip } from "./staged-queue-ui.js";
 import { isActiveEditorInSourceMode, renderProgressiveNudge, renderResumeCue, renderSidebarOnboardingCard } from "./onboarding-card.js";
 import { classifyOnboardingTrack, computeProgressiveNudges, pickResumeHighlight, shouldShowLegacyEmptyOnboarding } from "../../core/onboarding-model.js";

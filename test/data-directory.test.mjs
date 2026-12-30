@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../src/data-directory.js";
-import { saveBackgroundAnswer } from "../src/background-output.js";
+import { saveBackgroundAnswer } from "../src/delegation/background-output.js";
 import { normalizeLoadedSettings } from "../src/constants.js";
 import { Dreaming } from "../src/dream/dream.js";
 import { memoryBase } from "../src/memory/store.js";
@@ -160,8 +160,8 @@ test("切换后后台回答继续写入已迁移的文件，任务绑定和派�
 test("新建派发草稿、会话归档、欢迎页和工作台链接跟随设置", async () => {
   const { plugin, add, nodes } = fixture({ dataDir: root });
   const { writeDelegationPayload, findDraftLink, archiveConversation, showcasePath, buildWorkbenchNote } = await loadPluginBundle(`
-    export { writeDelegationPayload, findDraftLink } from "./src/delegation-payload.js";
-    export { archiveConversation } from "./src/conversation.js";
+    export { writeDelegationPayload, findDraftLink } from "./src/delegation/payload.js";
+    export { archiveConversation } from "./src/delegation/conversation.js";
     export { showcasePath } from "./src/welcome-demo.js";
     export { buildWorkbenchNote } from "./src/projects/workbench-note.js";
   `);
@@ -485,7 +485,7 @@ test("旧自定义目录冲突项多次切换后仍隔离，个人笔记和同�
 });
 
 test("派发草稿遵循磁盘大小写，保留原始扩展名，发送和归档使用同一文件",async()=>{
-  const {findDraftLink,readDelegationDraft}=await loadPluginBundle('export {findDraftLink,readDelegationDraft} from "./src/delegation-payload.js";');
+  const {findDraftLink,readDelegationDraft}=await loadPluginBundle('export {findDraftLink,readDelegationDraft} from "./src/delegation/payload.js";');
   const {plugin,add,nodes}=fixture({dataDir:"My"});
   const vault=plugin.app.vault;
   vault.adapter.insensitive=true;

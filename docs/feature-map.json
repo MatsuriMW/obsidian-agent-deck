@@ -16,7 +16,7 @@
     {
       "id": "delegation-cli-acp",
       "title": "笔记/todo4AI 委派、CLI/ACP 执行与 Harness 注入",
-      "owners": ["src/delegation.js", "src/delegation-runners.js", "src/acp-runner.js", "src/harness.js", "src/agent-registry.js"],
+      "owners": ["src/delegation/delegation.js", "src/delegation/runners.js", "src/delegation/acp-runner.js", "src/delegation/harness.js", "src/agent-registry.js"],
       "cliEntry": null,
       "invariants": ["注入前剥离 ^ad-* 保留 ^mem-*", "Antigravity 禁走 agy acp", "批量派发不扇出复制交接"],
       "testSuites": ["test/delegation-workflow.test.mjs", "test/delegation-enrich.test.mjs", "test/harness-context.test.mjs", "test/acp-and-delegation-adapters.test.mjs", "test/task-mentions.test.mjs", "test/runtime-hardening.test.mjs"],
@@ -41,7 +41,7 @@
     {
       "id": "runtime-security-and-llm",
       "title": "子进程回收、脱敏清洗、二进制探测与后台 LLM 容错",
-      "owners": ["src/security.js", "src/cli-env.js", "src/agent-binaries.js", "src/llm.js"],
+      "owners": ["src/security.js", "src/delegation/cli-env.js", "src/delegation/agent-binaries.js", "src/llm.js"],
       "cliEntry": null,
       "invariants": ["POSIX 进程树快照与 SIGKILL 升级仅作用于 detached 子进程", "redactSecrets 零 lookbehind 且幂等", "agy 探测仅收口于 agent-binaries.js 并强制 160 KB 预算守卫"],
       "testSuites": ["test/runtime-hardening.test.mjs", "test/security-audit.test.mjs", "test/llm.test.mjs"],
@@ -71,7 +71,7 @@
     {
       "id": "conclusion-and-mirrors",
       "title": "结论沉淀、语义标识符与项目↔日记双向镜像",
-      "owners": ["src/journal/conclusion.js", "src/journal/session-state.js", "src/task-id.js"],
+      "owners": ["src/journal/conclusion.js", "src/journal/session-state.js", "src/delegation/task-id.js"],
       "cliEntry": null,
       "invariants": ["用户改过的标题原样保留", "跨日延续保留镜像目标"],
       "testSuites": ["test/conclusion-layer.test.mjs", "test/semantic-identifiers.test.mjs", "test/project-feedback-e2e.test.mjs"],
@@ -143,7 +143,7 @@
     {
       "id": "workbench-waves",
       "title": "项目工作台、多波次协同与问答信箱",
-      "owners": ["src/projects/workbench.js", "src/projects/workbench-wave-model.js", "src/staged-queue.js", "src/notes/reply-inbox.js"],
+      "owners": ["src/projects/workbench.js", "src/projects/workbench-wave-model.js", "src/delegation/staged-queue.js", "src/notes/reply-inbox.js"],
       "cliEntry": null,
       "invariants": ["写回块号同步波次状态", "多会话发送已写回答须显式选择"],
       "testSuites": ["test/project-workbench.test.mjs", "test/staged-queue.test.mjs", "test/reply-inbox.test.mjs", "test/btw-side-questions.test.mjs"],

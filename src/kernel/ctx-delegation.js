@@ -4,7 +4,7 @@ import * as noteSessions from "../notes/sessions.js";
 import * as noteDelegation from "../notes/delegation.js";
 import * as replyActions from "../notes/reply-actions.js";
 import * as waveCmds from "../ui/workbench/workbench-waves.js";
-import { tickScheduledDelegation } from "../scheduled-delegation.js";
+import { tickScheduledDelegation } from "../delegation/scheduled-delegation.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
 export function createDelegationContext(plugin) {

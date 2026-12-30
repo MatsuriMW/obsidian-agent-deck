@@ -937,7 +937,7 @@ test("E2E Flow 4: staged-queue controller, note tree ops, journal DONE/reopen & 
   const vaultDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-e2e-note-"));
   try {
     const mod = await loadPluginBundle(`
-      export * from "./src/staged-queue-controller.js";
+      export * from "./src/delegation/staged-queue-controller.js";
       export { mergeTaskLines, nestTaskLines } from "./src/notes/delegation.js";
       export { markRecordDone, reopenArchivedRecord, nestTask } from "./src/journal/index.js";
       export { setTaskLineStatus } from "./src/ui/keyword/task-status.js";

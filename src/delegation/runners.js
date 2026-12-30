@@ -1,12 +1,12 @@
 // Agent-specific delegation runners facade, non-ACP headless/CLI runners, and runner factory.
 import path from "path";
 import { randomUUID } from "crypto";
-import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
-import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
-import { redactSecrets, spawnCli, execCli } from "./security.js";
+import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "../constants.js";
+import { CodexDesktopRunner } from "../adapters/codex-desktop.js";
+import { redactSecrets, spawnCli, execCli } from "../security.js";
 import { scrubConflictingAuthEnv } from "./cli-env.js";
-import { currentLanguage } from "./i18n.js";
-import { sameFolder } from "./projects/folders.js";
+import { currentLanguage } from "../i18n.js";
+import { sameFolder } from "../projects/folders.js";
 
 function runnerEnv() {
   const env = cleanEnv();
@@ -16,7 +16,7 @@ function runnerEnv() {
   }
   return env;
 }
-import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
+import { expandPath as norm, splitShellArgs } from "../infra/platform.js";
 import {
   expandedPathEntries,
   findInPathDirs,
@@ -59,8 +59,8 @@ import {
   pickPermissionOption,
   acpSpawnArgs,
 } from "./acp-runner.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export {
   expandedPathEntries,

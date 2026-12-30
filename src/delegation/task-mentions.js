@@ -1,8 +1,8 @@
 // Task routing is stored in the task's own first line, never in its children.
-import { AGENTS, AGENT_ORDER, EFFORTS } from "./constants.js";
-import { hasAgentCapability } from "./agent-registry.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { AGENTS, AGENT_ORDER, EFFORTS } from "../constants.js";
+import { hasAgentCapability } from "../agent-registry.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const escapeRegExp = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

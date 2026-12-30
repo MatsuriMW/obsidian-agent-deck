@@ -1,21 +1,21 @@
 // Staged `todo4AI` queue refresh, quick capture, batch dispatch, and ambient toggle controller.
 
-import { vaultIgnoresCase } from "./host/host-bridge.js";
-import { isDraftPath } from "./data-paths.js";
-import { AGENT_ORDER, dayKeyToday, journalPath } from "./constants.js";
-import { blockAt, paragraphBlock, findLink } from "./delegation-payload.js";
+import { vaultIgnoresCase } from "../host/host-bridge.js";
+import { isDraftPath } from "../data-paths.js";
+import { AGENT_ORDER, dayKeyToday, journalPath } from "../constants.js";
+import { blockAt, paragraphBlock, findLink } from "./payload.js";
 import { defaultDestination } from "./workflow.js";
-import { projectNameForSelection, resolveTaskProjectState } from "./ui/project-folder-picker.js";
+import { projectNameForSelection, resolveTaskProjectState } from "../ui/project-folder-picker.js";
 import { mentionTrigger } from "./task-mentions.js";
-import { canDelegateDrop } from "./agent-registry.js";
+import { canDelegateDrop } from "../agent-registry.js";
 import { pickBackgroundDelegateTarget } from "./harness-detect.js";
-import { updateNote } from "./notes/updates.js";
-import { setTaskLineStatus } from "./ui/keyword/task-status.js";
+import { updateNote } from "../notes/updates.js";
+import { setTaskLineStatus } from "../ui/keyword/task-status.js";
 import { appendCaptureToJournal, extractStagedTasks, setAmbientSession, stagedQueueSignature } from "./staged-queue.js";
-import { BatchStagedModal, QuickCaptureModal } from "./ui/sidebar/staged-queue-ui.js";
-import { recordOnboardingAction } from "./core/onboarding-model.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { BatchStagedModal, QuickCaptureModal } from "../ui/sidebar/staged-queue-ui.js";
+import { recordOnboardingAction } from "../core/onboarding-model.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export function getStagedQueueItems(plugin) {
   return resolveKernelContext(plugin).delegation?._stagedQueue?.items || [];

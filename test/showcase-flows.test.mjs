@@ -105,22 +105,22 @@ globalThis.window = { setTimeout, clearTimeout, innerWidth: 1000, innerHeight: 8
 
 const M = await loadPluginBundle(`
   export { default as AgentDeckPlugin } from "./src/main.js";
-  export { Delegator, findDraftLink } from "./src/delegation.js";
-  export { registerRunnerClass } from "./src/delegation-runners.js";
+  export { Delegator, findDraftLink } from "./src/delegation/delegation.js";
+  export { registerRunnerClass } from "./src/delegation/runners.js";
   export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults, buildStarterGuideMarkdown, starterPath, STARTER_RECORD_KEY, applyStarterDefaults } from "./src/welcome-demo.js";
   export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/projects/workbench.js";
   export { parseMirrorRef } from "./src/core/outline.js";
   export { aiRecordGroups } from "./src/journal/ai-records.js";
   export { splitTask } from "./src/journal/index.js";
   export { parseThread } from "./src/notes/thread-replies.js";
-  export { buildDelegationPayload, extractWikilinkRefs } from "./src/harness.js";
+  export { buildDelegationPayload, extractWikilinkRefs } from "./src/delegation/harness.js";
   export { pickMemories } from "./src/dream/dream.js";
   export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory/store.js";
   export { Dreaming } from "./src/dream/dream.js";
   export { MemoryBoardView } from "./src/ui/memory/memory-board.js";
   export { stageGlossaryCorrection } from "./src/memory/commands.js";
   export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
-  export { parseScheduledTask } from "./src/scheduled-delegation.js";
+  export { parseScheduledTask } from "./src/delegation/scheduled-delegation.js";
   export { DEFAULTS, deepMerge } from "./src/constants.js";
 `, { obsidianStub, cmStub });
 

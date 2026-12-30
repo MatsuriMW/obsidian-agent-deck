@@ -20,12 +20,12 @@ import { syncResolvedUiLanguage } from "./plugin-persistence.js";
 import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./core/update-check.js";
 import { REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, starterPath, applyShowcaseDefaults, applyStarterDefaults, buildShowcaseMarkdown, buildStarterGuideMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
-import { activeJob } from "./workflow.js";
+import { activeJob } from "./delegation/workflow.js";
 import { createFreshOnboardingState } from "./core/onboarding-model.js";
 import { isActiveNowSession } from "./projects/workbench.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { countFocusActive, isAmbientSession, resolveWipLimit, shouldNudgeSlotPull } from "./staged-queue.js";
+import { countFocusActive, isAmbientSession, resolveWipLimit, shouldNudgeSlotPull } from "./delegation/staged-queue.js";
 
 export function setupRibbon(plugin) {
   if (resolveKernelContext(plugin).ui.ribbonEl) { resolveKernelContext(plugin).ui.ribbonEl.remove(); resolveKernelContext(plugin).ui.ribbonEl = null; }

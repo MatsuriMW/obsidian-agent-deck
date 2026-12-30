@@ -12,8 +12,8 @@ import https from "https";
 import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal/index.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
-import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv, scrubConflictingAuthEnv } from "./cli-env.js";
-import { applyAgyPromptBudget, captureCliProcess, fetchAgyCliModels, resolveInstalledAgentBinary } from "./agent-binaries.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv, scrubConflictingAuthEnv } from "./delegation/cli-env.js";
+import { applyAgyPromptBudget, captureCliProcess, fetchAgyCliModels, resolveInstalledAgentBinary } from "./delegation/agent-binaries.js";
 import { expandPath, homeDir as home, osLocalAppDataDir, rmTempDirSync, stripBom } from "./infra/platform.js";
 
 const rmTempDir = (dir) => rmTempDirSync(dir);

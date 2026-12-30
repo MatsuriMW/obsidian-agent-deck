@@ -28,7 +28,7 @@ test('semantic and legacy IDs share tracking, hiding and DONE cleanup without ch
  assert.equal(legacy.blockId,'ad-legacy');
 });
 test('Chinese names use the configured naming model once and remain stable across renames and concurrent calls',async()=>{
- const {semanticTaskId}=await import('../src/task-id.js');
+ const {semanticTaskId}=await import('../src/delegation/task-id.js');
  const plugin={settings:{autoLogProvider:'codex'}};let calls=0;
  const model=async(prompt,settings)=>{calls++;assert.equal(settings,plugin.settings);assert.ok(prompt.includes('整理日志'));return '{"slug":"journal-cleanup"}'};
  const [one,two]=await Promise.all([semanticTaskId(plugin,sid,'antigravity','整理日志',model),semanticTaskId(plugin,sid,'antigravity','整理日志',model)]);
@@ -36,7 +36,7 @@ test('Chinese names use the configured naming model once and remain stable acros
  assert.equal(await semanticTaskId(plugin,sid,'antigravity','修改后的任务标题',model),one);assert.equal(calls,1);
 });
 test('short English labels need no model call; failed or invalid translations preserve delegation with stable legacy IDs',async()=>{
- const {semanticTaskId}=await import('../src/task-id.js');
+ const {semanticTaskId}=await import('../src/delegation/task-id.js');
  const plugin={settings:{}};
  const id=await semanticTaskId(plugin,'english','codex','Journal cleanup',()=>assert.fail('already a short English label'));
  assert.match(id,/^codex-journal-cleanup-/);
@@ -51,7 +51,7 @@ test('short English labels need no model call; failed or invalid translations pr
  }
 });
 test('delegation writes the prepared semantic ID against fresh note contents and preserves existing IDs',async()=>{
- const {Delegator}=await import('../src/delegation.js');
+ const {Delegator}=await import('../src/delegation/delegation.js');
  const {DEFAULTS,deepMerge}=await import('../src/constants.js');
  let note='- TODO 整理日志';let names=0;
  const expected=J.makeBlockId(sid,'qoder','journal-cleanup');

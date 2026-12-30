@@ -43,18 +43,18 @@
 
 昨晚至今日（`2026-11-18`）的 20 个本地提交已经把记忆库、派发草稿、载荷快照、回复协议和 `memory-query.mjs` 推到了可用状态，但直接核对源码后发现 **6 个卡住“高质量上下文提供者”定位的实际缺口**：
 
-1. **双轨拼装分裂（`src/harness.js` vs `src/delegation.js`）**：
-   - `resolveDelegationContext`（`src/harness.js:180`）先提取祖先链、前 3 篇双链摘录与 Dream 记忆；
-   - `Delegator.enrichPrompt`（`src/delegation.js:535`）又在外面重新用正则扫 `block.text`（**漏扫祖先链 `contextLines`**），把引用路径、记忆工具提示、`replyPromptText`、技能卡路径**往字符串头部倒序前置**，导致每轮变化的 `replyText` 插在固定前缀前面，破坏模型 Prefix Cache（KV Cache）对齐；
+1. **双轨拼装分裂（`src/delegation/harness.js` vs `src/delegation/delegation.js`）**：
+   - `resolveDelegationContext`（`src/delegation/harness.js:180`）先提取祖先链、前 3 篇双链摘录与 Dream 记忆；
+   - `Delegator.enrichPrompt`（`src/delegation/delegation.js:535`）又在外面重新用正则扫 `block.text`（**漏扫祖先链 `contextLines`**），把引用路径、记忆工具提示、`replyPromptText`、技能卡路径**往字符串头部倒序前置**，导致每轮变化的 `replyText` 插在固定前缀前面，破坏模型 Prefix Cache（KV Cache）对齐；
    - `scripts/memory-query.mjs:25` 为了脱离仓库独立跑而复制了一份 `terms()`。**导致上下文发动机无法干干净净拆出来给 MCP 或外部客户端复用。**
 2. **五处静默丢失上下文（与红线违背）**：
-   - `src/harness.js:140` 超过 `MAX_LINKED_NOTES = 3` 直接 `break`，第 4 篇起没有任何省略说明；
-   - `src/harness.js:172` 对截断后的长笔记仅盲截前 600 字（未附后续章节行号目录），且对正文为空的概念页直接 `if (!compact) continue;` 静默跳过（实测库内 1665 篇概念页有 1049 篇正文 ≤ 50 字，其中 995 篇的内容都在日记/概念反链里）；
+   - `src/delegation/harness.js:140` 超过 `MAX_LINKED_NOTES = 3` 直接 `break`，第 4 篇起没有任何省略说明；
+   - `src/delegation/harness.js:172` 对截断后的长笔记仅盲截前 600 字（未附后续章节行号目录），且对正文为空的概念页直接 `if (!compact) continue;` 静默跳过（实测库内 1665 篇概念页有 1049 篇正文 ≤ 50 字，其中 995 篇的内容都在日记/概念反链里）；
    - 找不到 `#^blockId`（`:161`）、找不到 `#标题`（`:167`）直接 `continue`；读笔记异常（`:175` `catch { /* unreadable linked note */ }`）静默吞错；
    - `outlineAncestors` 没有预算保护，长笔记里可能被冗长上级标题/列表占满预算；
    - `plugin.readNote` 读缓存/磁盘而不是编辑器当前未落盘缓冲，刚改完笔记就派发可能读到旧版（G4）。
 3. **结构元信息在进入模型前被整块切光**：
-   - `src/harness.js:169` 一律从 `frontmatterEnd` 往后截，把 `type` / `def` / `domain` / `father` / `status` / `verified` 全部丢掉，Agent 看不到任何节点身份与信任信号。
+   - `src/delegation/harness.js:169` 一律从 `frontmatterEnd` 往后截，把 `type` / `def` / `domain` / `father` / `status` / `verified` 全部丢掉，Agent 看不到任何节点身份与信任信号。
 4. **记忆检索对短中文词与单个英文词存在召回盲区**：
    - `src/dream.js:228` `pickMemories` 硬卡 `MIN_MEMORY_OVERLAP = 2`，而 `terms()` 对单个英文词（如 `Windows`、`esbuild`）或两字中文词（如 `排版`）只切出 1 个词元，等于**单关键词永远零召回**；且 `memory-query.mjs` 目前只能查 `记忆/` 33 条，无法检索库内 5486 篇概念与项目笔记。
 5. **隐私与 Agent 能力边界尚未接入注入层**：
@@ -126,8 +126,8 @@
 **目标**：让注入的入口地图带出笔记的“结构语义”，用锚点 hash 防止引用漂移，并让用户在点击派发前看清“到底带了哪些上下文”。
 
 1. **节点属性摘要注入（Q5 + 契约 §4）**：
-   - 改变 `src/harness.js:169` 一刀切掉 frontmatter 的做法：只读提取 4–6 个高信噪比字段映射为轻量摘要行——`type`、`def`（缺失时退取首段首句，库内已有 1336 篇 `def`）、`domain` / `category`、`father`、以及 `status` / `verified` 存在性；**不整块 dump YAML，不要求改写已有笔记，容忍未知字段**。
-   - **正文为空时退到反链块（概念页 = 正文 + 反链）**：库里概念页大多由日记里的双链块长出来，正文本身是空的，内容在反链面板里。2026-11-18 扫描：`Concepts/` + 根目录散页共 1665 篇，正文 ≤ 50 字的 1049 篇，其中 995 篇有反链；这些反链 3495 条来自日记、1399 条来自其他概念页。现行代码遇到空正文直接 `continue`（`src/harness.js:172`），Agent 只拿到一个打开是空的路径。改为按 **`def` → 正文 → 反链块** 逐级退：
+   - 改变 `src/delegation/harness.js:169` 一刀切掉 frontmatter 的做法：只读提取 4–6 个高信噪比字段映射为轻量摘要行——`type`、`def`（缺失时退取首段首句，库内已有 1336 篇 `def`）、`domain` / `category`、`father`、以及 `status` / `verified` 存在性；**不整块 dump YAML，不要求改写已有笔记，容忍未知字段**。
+   - **正文为空时退到反链块（概念页 = 正文 + 反链）**：库里概念页大多由日记里的双链块长出来，正文本身是空的，内容在反链面板里。2026-11-18 扫描：`Concepts/` + 根目录散页共 1665 篇，正文 ≤ 50 字的 1049 篇，其中 995 篇有反链；这些反链 3495 条来自日记、1399 条来自其他概念页。现行代码遇到空正文直接 `continue`（`src/delegation/harness.js:172`），Agent 只拿到一个打开是空的路径。改为按 **`def` → 正文 → 反链块** 逐级退：
      - **取块单位**：含 `[[X]]` 的那一行 + 它的子块；链接若在子块里，再带一行母块当面包屑（对应库内「术语作母块、相关表述作子块」的写法）。只有 `- [[X]]` 而没有子块的，只算标记，不内联、只计数。
      - **信号强弱（按位置，不打分）**：先剥掉列表符、复选框、任务关键词、标题 `#`、行尾块号与注释，再看链接两侧——**链接单独站在块的开头或结尾都是强信号**（开头是「这块讲的就是 X」，结尾相当于给这块贴的标签；连在一起的多个链接视为一组，如 `[[等待尝试]][[护肤]]`）；**两侧都有正文、嵌在句子中间的是弱信号**（`……是一个[[心理学]]术语`，这块其实在讲别的）。日记实测：独占一行 2855、块首 7165、块尾 1663、句中 6732，强信号约占 63%。已知误差：句号后的句首提及（`？[[自我决定论]] 认为……`）会被判成句中，只是排得靠后、不会被丢。**符号扩展（`#tag`）**：支持识别 `#tag` 等原生符号作为范围筛选与强弱辅助信号（例如在反链筛选或任务块里显式标注关注切面），与 `[[双链]]` 共同构成零新语法的显式上下文控制。
      - **排序与 `why`**：强信号在前，同档内日记日期新的在前（反映「用户最近在关心这个实体的什么」）；每条带人话 `why`，如「块首 · 2023-07-29 日记」「句中提及 · 人物/项飙」，**不输出分数**。
@@ -172,8 +172,8 @@
    - 新增全库 4 动词（CLI 与 MCP 共用同一内核）：`vault_outline`、`vault_read`、`vault_related`、`vault_find`（已接入 SQLite FTS5 `trigram` 正文短语与两字回退检出，返回高亮 `片段：` 且保持严格无私密泄漏）；
    - **跨平台路径与 9 家客户端一键接入**：`mcp-clients.js` + 设置页「实验功能 → 外部 Agent 接入」卡片支持自动探测并备份无损写入 **9 家客户端**——Claude Code（`~/.claude.json`）、Codex（TOML）、Cursor、Antigravity、Claude Desktop、Gemini CLI、OpenCode（`~/.config/opencode/opencode.json` `mcp.servers`）及 DeepSeek Harness（Desktop & ACP `cordis.patch.yml` 无损块编辑）+ 一键「检测握手」与 CLI `mcp-clients`/`mcp-install`/`mcp-uninstall`。
 3. **入口地图预算裁剪、中英预算校准、仓库规则分工与真机呼出率验证（D2 + 索引导航）——🟢 代码、离线评测与隔离 3 客户端 6 任务实测已落地，日常 20 次生产派发抽检待持续积累**：
-   - `src/harness.js` 已落地中英加权 `estimateTokens`、外围预算自动压缩（永不截断用户任务块并明示可用 `vault_outline` / `vault_read` 按需拉取）与按 Agent 能力自动分流的 `entryMapMode`（单篇长笔记引用实测从 `326 → 208` tokens、`eval-context.mjs` `SpecDoc` 从 `339 → 148` tokens，零静默丢失）；
-   - `src/delegation.js` 已落地 `detectRepoRuleFiles` 识别外部工作目录 `AGENTS.md` / `CLAUDE.md` 并向 `memoryToolHint()` 注入「仓内规范以规则文件为准，跨仓经验/全库上下文按需调 `vault-*` / MCP」与项目入口指针；
+   - `src/delegation/harness.js` 已落地中英加权 `estimateTokens`、外围预算自动压缩（永不截断用户任务块并明示可用 `vault_outline` / `vault_read` 按需拉取）与按 Agent 能力自动分流的 `entryMapMode`（单篇长笔记引用实测从 `326 → 208` tokens、`eval-context.mjs` `SpecDoc` 从 `339 → 148` tokens，零静默丢失）；
+   - `src/delegation/delegation.js` 已落地 `detectRepoRuleFiles` 识别外部工作目录 `AGENTS.md` / `CLAUDE.md` 并向 `memoryToolHint()` 注入「仓内规范以规则文件为准，跨仓经验/全库上下文按需调 `vault-*` / MCP」与项目入口指针；
    - **隔离真机呼出率实测（2026-11-27，macOS arm64）**：在 `/tmp` 隔离 Vault 构造 4 篇深章节测试笔记（确保入口地图不包含深层答案），用真实生成的 `entryMapMode` prompt 实测 3 家外部 Agent 各 2 任务（共 6 次）：**Antigravity 官方 `agy` CLI（2/2 读路径 + 命中）**、**DeepSeek Harness `dsh acp`（2/2 调 `read` 读路径 + 命中）**、**Codex `codex exec -m gpt-6.1-sol --sandbox read-only`（2/2 主动读取 + 命中，其中 1 次显式调用 `memory-query.mjs vault-read`）**——总计 **6/6（100%）路径/工具主动呼出且 6/6 零脑补精确作答**。后续日常真实 Vault 派发满 20 次再做自然工况抽检。
 
 **M1.3 验收标准**：
@@ -234,7 +234,7 @@
 | 轨道 | 事项 | 说明与边界 |
 | --- | --- | --- |
 | **轨道 W：Windows 跨平台实现与真机验收** | ✅ 跨平台底座与双宿主桥已随 `1.13.1–1.13.44` 合入 `main`（`src/infra/platform.js` 路径归一化/原子写/`quoteHookArg`、`src/host/host-bridge.js`、`src/client-bridge.js`、`src/infra/sqlite.js` 内置 `node:sqlite` 消除 `sqlite3.exe` 依赖、`src/security.js` `execCli` 与 `taskkill /T /F` 进程树清理、`agy --input-format stream-json` stdin 传参、PowerShell UTF-8 启动器、`parseWindowsRegProxy`、`APPDATA`/长路径/联结防护及 GitHub Actions `windows-latest` CI 矩阵）；⏳ **待补**：Windows 真机 Obsidian / Outline Journal GUI 交互、非 `wt.exe` 终端切换与桌面客户端实测 | 跨平台核心路径与单测已在 CI 验证通过；仅缺 Windows 真机实操回归 |
-| **轨道 A：Agent 委派、追踪与终端矩阵扩展（既有能力纵深扩展）** | ✅ 21 家内置 Agent 扩展（含 Hermes Agent、千问办公、Kimi Code、MiniMax Code、Muse、TeleAgent、Cindy、Orca、豆包工作、Gemini CLI、Trae）及 11 家表驱动终端注册表 `src/terminals.js` 均已合入 `main`；⏳ 持续演进：**Claude 客户端直接委派**与更多社区新客户端适配 | 属于既有追踪/委派能力的横向深入，与 M1 上下文主线互补；M1.3 stdio Context MCP 已冻结，新增 Agent 可直接接入同一套上下文提供者，仍遵守 `acp-integration.zh-CN.md` 三原则与“缺失 token 绝不估算”红线 |
+| **轨道 A：Agent 委派、追踪与终端矩阵扩展（既有能力纵深扩展）** | ✅ 21 家内置 Agent 扩展（含 Hermes Agent、千问办公、Kimi Code、MiniMax Code、Muse、TeleAgent、Cindy、Orca、豆包工作、Gemini CLI、Trae）及 11 家表驱动终端注册表 `src/delegation/terminals.js` 均已合入 `main`；⏳ 持续演进：**Claude 客户端直接委派**与更多社区新客户端适配 | 属于既有追踪/委派能力的横向深入，与 M1 上下文主线互补；M1.3 stdio Context MCP 已冻结，新增 Agent 可直接接入同一套上下文提供者，仍遵守 `acp-integration.zh-CN.md` 三原则与“缺失 token 绝不估算”红线 |
 | **轨道 T1：既有追踪与核验（高优维护）** | `MAT-629` Muse 会话追踪、`MAT-630` Claude CLI 全链路复核 | 按现有 `agent-ingestors.js` / `agent-registry.js` 规范推进，不改动 `harness.js` 主干 |
 | **轨道 T2：既定分支收口与体验债（低优，M1 后再排）** | `MAT-622` Cursor Windows 实测、`MAT-623` 阅读视图评估、`MAT-624` 分形看板剩余说明整理、`MAT-625` Dashboard 任务闭环率、`MAT-631` 工具时间线/推理面板、`MAT-632` ACP 流式回写与 `allow_always`、`MAT-479` 其余重构（token 累加、设置样板、面板 HTML 性能） | 均排在 M1 之后，避免分散注意力 |
 
@@ -329,7 +329,7 @@
 | **Eval（评测）** | `scripts/eval-context.mjs`（`npm run eval`） | 记忆召回率 `≥ 0.9`、精确率 `≥ 0.8`、隐私 0 泄露、0 静默丢失、KV-Cache 前缀字节 0 漂移 | 随 M1.2 反链块信号与 M1.3 `vault_find` 扩充脱敏 Golden 样本集；M2 补入任务域分流样例；M3 接入 `RunTrace` 失败轨迹回流与基线版本对比，作为 Prompt/召回改动的硬门禁 |
 | **Trace（可观测）** | `src/trace.js`（`RunTrace` + 30 条协议帧环形缓冲 + `~/.agent-deck/traces/*.jsonl`）与 `export-diagnostics` 命令 | 单次派发生成 `traceId` 串联 `context.resolve` / `payload.snapshot` / ACP 权限决策 / 错误分类（`classifyError`），日志自动脱敏且失败不阻断主流程 | M1.3 接入 MCP/指针实际读取追踪，反哺「指针生效率 ≥ 40%」判据；M3 补齐 `continueSession` / `handoff` / `Dreaming` 接入 `RunTrace` 与非 ACP 工具帧，支撑离线诊断 |
 | **Deploy（部署）** | `.github/workflows/ci.yml`（`ubuntu`/`macos`/`windows` 三端矩阵 + `swiftc -typecheck`）与 `scripts/check-deploy.mjs`（`npm run check:deploy`） | 版本号三处对齐、`main.js ≤ 3.8MB` / `styles.css ≤ 512KB` 体积预算、`MEMORY_QUERY_ASSET_VERSION` / `MEMORY_MCP_ASSET_VERSION` 与构建产物一致性校验 | M2.1 记忆四维迁移前强制自动备份至 `.agent-deck/backups/`；Windows 实机真库验收 |
-| **Security（安全）** | `src/security.js` + `src/llm.js` + `src/delegation.js` + `src/delegation-runners.js` + `src/main.js` | API Key 支持 `env:VAR` / `secret:key`（`~/.agent-deck/secrets.json` `0600`）避免明文进同步盘；`evaluatePermissionPolicy` 在 `autoApprove=true` 时仍对高危 shell、敏感路径（`.ssh`/`.aws`/`.env`）与越界写删强制升阶确认；`appleScriptString` 与独立 Warp YAML 名防注入与覆盖竞争 | M1.3 stdio Context MCP 对所有输入路径做 `realpath` 防穿越校验，统一过 `private: true` 与 `excludedDirs` 闸门 |
+| **Security（安全）** | `src/security.js` + `src/llm.js` + `src/delegation/delegation.js` + `src/delegation/runners.js` + `src/main.js` | API Key 支持 `env:VAR` / `secret:key`（`~/.agent-deck/secrets.json` `0600`）避免明文进同步盘；`evaluatePermissionPolicy` 在 `autoApprove=true` 时仍对高危 shell、敏感路径（`.ssh`/`.aws`/`.env`）与越界写删强制升阶确认；`appleScriptString` 与独立 Warp YAML 名防注入与覆盖竞争 | M1.3 stdio Context MCP 对所有输入路径做 `realpath` 防穿越校验，统一过 `private: true` 与 `excludedDirs` 闸门 |
 
 ### 8.3 未决问题清单（需在对应节点前拍板）
 
@@ -378,7 +378,7 @@
 
 ### v4.1 → v4.2（2026-11-22，吸收 `obsidian-agent-client` 5 项生态借鉴）
 对照 `RAIT-09/obsidian-agent-client`（Apache-2.0）梳理 5 项高价值能力并按 Agent Deck 原则分流：
-1. **P0 自定义 ACP Agent 通用入口（✅ 已落地）**：新增 `src/custom-acp.js` 与 `settings.customAcpAgents`，设置页「委派 → 自定义 ACP Agent」支持配置任意 ACP CLI 命令、参数与环境变量（值走 `resolveSecret` 支持 `secret:KEY` / `env:VAR`，不落明文），动态注册进 `AGENTS` / `AGENT_ORDER` / `CAPABILITIES` 与 `@` 路由，免发版接入 Gemini CLI / Kiro / Mistral Vibe / Pi 等新 CLI。
+1. **P0 自定义 ACP Agent 通用入口（✅ 已落地）**：新增 `src/delegation/custom-acp.js` 与 `settings.customAcpAgents`，设置页「委派 → 自定义 ACP Agent」支持配置任意 ACP CLI 命令、参数与环境变量（值走 `resolveSecret` 支持 `secret:KEY` / `env:VAR`，不落明文），动态注册进 `AGENTS` / `AGENT_ORDER` / `CAPABILITIES` 与 `@` 路由，免发版接入 Gemini CLI / Kiro / Mistral Vibe / Pi 等新 CLI。
 2. **P1 会话级上下文占用指示器 + 会话 Fork（→ `MAT-631` / `MAT-632`）**：仅在日志或 ACP 协议返回真实 token 且已知模型上下文上限时在侧栏会话卡与 `FollowUpModal` 展示占用条（缺失绝不估算）；按能力位 `fork` 逐家开放 Claude `--fork-session` 与支持 fork 的 ACP 分支续聊，子会话自动纳入 `parentSid` 父子树。
 3. **P1/P2 Obsidian Keychain 存储 API Key（→ §8.2.1 Security 演进）**：桌面端优先使用 Obsidian Keychain / Electron `safeStorage`（`keychain:` 后端），保留 `secret:`（`~/.agent-deck/secrets.json`）与 `env:` 给纯 Node 脚本、离线评测与测试兜底。
 4. **P2 Windows WSL 模式（→ 轨道 W `MAT-643`）**：在 Windows 下提供 `wsl.exe -d <distro>` 启动封装、Windows ↔ `/mnt/<drive>/...` 双向路径转换（含 `cwd` 与注入笔记/技能路径），并支持从 `\\wsl$\<distro>\...` 读取会话日志。

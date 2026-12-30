@@ -1,9 +1,9 @@
 import fs from "fs";
 import path from "path";
-import { fencedLines } from "./core/outline.js";
-import { isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.js";
-import { t } from "./i18n.js";
-import { SKILL_DIR, cardPathOf, readFrontmatter, splitCard } from "./infra/skill-cards.js";
+import { fencedLines } from "../core/outline.js";
+import { isPrivateFrontmatter, isPathExcluded } from "../core/memory-query-core.js";
+import { t } from "../i18n.js";
+import { SKILL_DIR, cardPathOf, readFrontmatter, splitCard } from "../infra/skill-cards.js";
 
 const SKILLS_START = "<!-- agent-deck:skills:start -->";
 const SKILLS_END = "<!-- agent-deck:skills:end -->";

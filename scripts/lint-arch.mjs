@@ -316,7 +316,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "usage-cache.js")).href),
     import(pathToFileURL(path.join(srcDir, "usage-store.js")).href),
-    import(pathToFileURL(path.join(srcDir, "harness-detect.js")).href),
+    import(pathToFileURL(path.join(srcDir, "delegation/harness-detect.js")).href),
     import(pathToFileURL(path.join(srcDir, "context-core/vault-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "context-core/fts-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "local-state-db.js")).href),

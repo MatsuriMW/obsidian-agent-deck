@@ -9,7 +9,7 @@ const { default: assert } = await import('node:assert/strict');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
-const { isCodexDesktop } = await import('../src/delegation.js');
+const { isCodexDesktop } = await import('../src/delegation/delegation.js');
 const { CodexDesktopRunner, codexDesktopBinary } = await import('../src/adapters/codex-desktop.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
 assert.equal(isCodexDesktop('agent_deck'),true);

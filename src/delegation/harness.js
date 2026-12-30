@@ -1,10 +1,10 @@
 // Extensible Harness pipeline: outline/link context resolvers, payload builder, and runner factory.
-import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
-import * as J from "./journal/index.js";
-import { ancestorLines, extractWikilinkRefs, subtreeEnd } from "./core/outline.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { isMemoryCurrent, isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.js";
-import { parseMemoryFile } from "./memory/store.js";
+import { CONFIRM_FIRST, DIRECT_EXECUTE } from "../constants.js";
+import * as J from "../journal/index.js";
+import { ancestorLines, extractWikilinkRefs, subtreeEnd } from "../core/outline.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { isMemoryCurrent, isPrivateFrontmatter, isPathExcluded } from "../core/memory-query-core.js";
+import { parseMemoryFile } from "../memory/store.js";
 import {
   aiGeneratedLineIndices,
   buildGeneratedMatchers,
@@ -13,10 +13,10 @@ import {
   extractOkfSummaryParts,
   findHeadingRange,
   parseFrontmatter,
-} from "./context-core/note-hygiene.js";
+} from "../context-core/note-hygiene.js";
 import { stripTaskMention, mentionTrigger } from "./task-mentions.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export { ancestorLines, extractWikilinkRefs };
 

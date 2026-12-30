@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { cleanEnv, findInPathDirs } from "../cli-env.js";
+import { cleanEnv, findInPathDirs } from "../delegation/cli-env.js";
 import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, splitEnvPath, writeAtomicSync } from "../infra/platform.js";
 import { killChildProcess } from "../security.js";
 import {

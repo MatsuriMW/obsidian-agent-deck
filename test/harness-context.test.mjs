@@ -15,7 +15,7 @@ const {
   registerContextResolver,
   clearCustomContextResolvers,
   estimateTokens,
-} = await import("../src/harness.js");
+} = await import("../src/delegation/harness.js");
 const { setLanguage } = await import("../src/i18n.js");
 
 function makePlugin(notes = {}, { fail = new Set() } = {}) {
@@ -344,7 +344,7 @@ test("注入前清掉对 AI 无意义的排版符号，保留双链与块号", a
 });
 
 test("agentText 保留代码块、不误伤下划线标识符", async () => {
-  const { agentText } = await import("../src/harness.js");
+  const { agentText } = await import("../src/delegation/harness.js");
   const input = ["前 `**a**` 后", "```js", "const x = **y**;", "```", "变量 user_id 与 __name__"].join("\n");
   const out = agentText(input);
   assert.match(out, /`\*\*a\*\*`/, "行内代码不处理");
@@ -354,7 +354,7 @@ test("agentText 保留代码块、不误伤下划线标识符", async () => {
 });
 
 test("extractOkfHeader 在整篇双链内联时提取极简 OKF 元信息，纯正文笔记不加前缀", async () => {
-  const { extractOkfHeader } = await import("../src/harness.js");
+  const { extractOkfHeader } = await import("../src/delegation/harness.js");
   assert.equal(extractOkfHeader("# 普通标题\n正文内容"), "");
   const header = extractOkfHeader("---\ntype: 概念\ndef: \"双链知识契约\"\ndomain: architecture\nstatus: stable\nverified: true\n---\n\n正文内容");
   assert.match(header, /\[元信息：type: 概念 \| def: 双链知识契约 \| domain: architecture \| status: stable \| verified: true\]/);
@@ -505,7 +505,7 @@ test("harness surfaces explicit partial progress in delegation context and omits
 });
 
 test("ContextBundle 将常驻画像 profileSection 置于稳定前缀并在 tail 之前渲染", async () => {
-  const { createContextBundle, renderContextBundle } = await import("../src/harness.js");
+  const { createContextBundle, renderContextBundle } = await import("../src/delegation/harness.js");
   const plugin = makePlugin({});
   const bundle = createContextBundle(plugin, {
     block: single("- TODO 实现新功能"),
