@@ -60,7 +60,6 @@ export const LEGACY_HIGH_EXPORT_FILES = new Set([
   "projects/attention-model.js",
   "projects/folders.js",
   "projects/task-model.js",
-  "ui/project-board/project-board-chrome.js",
 ]);
 
 const EXPORT_CAP_EXEMPT_BASENAMES = new Set(["index.js", "i18n.js", "constants.js", "types.js"]);
