@@ -1646,8 +1646,14 @@ test("board live search bar enforces IME guard, 120ms debounce, / focus, Esc cle
 test("time-axis search stepping into /btw (without taskKey) and Dream memory immediately re-renders hit counter and tick highlight", async () => {
   const now = Date.now();
   const DAY = 86_400_000;
+  const fmtLocalDay = (ms) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const taskDay = fmtLocalDay(now - 3 * DAY);
+  const memDay = fmtLocalDay(now - 1 * DAY);
   const tasksList = [
-    task("t-sync", "doing", { kw: "DOING", title: "Sync needle pipeline", sourcePath: "Daily/2026-12-28.md", eventTs: now - 3 * DAY, sortTs: now - 3 * DAY, tsPrecision: "exact" }),
+    task("t-sync", "doing", { kw: "DOING", title: "Sync needle pipeline", sourcePath: `Daily/${taskDay}.md`, eventTs: now - 3 * DAY, sortTs: now - 3 * DAY, tsPrecision: "exact" }),
   ];
   const { view, plugin, flush } = setup({ snapshotFor: (id) => snapshot(id, tasksList) });
   plugin.settings = { ui: { projectBoard: { version: 4, rulerMode: "time", rulerWindow: "30d" } } };
@@ -1675,8 +1681,8 @@ test("time-axis search stepping into /btw (without taskKey) and Dream memory imm
       "type: 项目经验",
       "state: 有效",
       "status: active",
-      "date: 2026-12-27",
-      "event_date: 2026-12-27",
+      `date: ${memDay}`,
+      `event_date: ${memDay}`,
       "project: Alpha",
       "verified: true",
       "---",
