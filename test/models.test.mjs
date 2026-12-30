@@ -637,12 +637,12 @@ console.log('PASS about architecture mermaid reflects current capabilities clean
 
   const roadmapBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap');
   roadmapBtn.onclick();
-  assert.equal(openedUrls[3], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
+  assert.equal(openedUrls[3], 'https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#wishlist');
 
   const visionBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '我们的愿景');
   assert.ok(visionBtn, 'About tab exposes Our Vision button in Version and Support card');
   visionBtn.onclick();
-  assert.equal(openedUrls[4], 'https://matsuri.site/portfolio/journal-workflow/#vision');
+  assert.equal(openedUrls[4], 'https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#vision');
 
   const aboutAuthor = aboutTab.containerEl.all().find((el) => el.classList.contains('ad-about-author') && !el.classList.contains('ad-about-community'));
   assert.ok(aboutAuthor, 'about tab renders author attribution line');
@@ -669,7 +669,7 @@ console.log('PASS about architecture mermaid reflects current capabilities clean
   communityBtns[2].onclick();
   assert.deepEqual(openedUrls.slice(7, 10), [
     'https://v.douyin.com/group/730667959339',
-    'https://matsuri.site/portfolio/journal-workflow/#community',
+    'https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#community',
     'https://discord.gg/hVPpAnChv7',
   ], 'community buttons open Douyin group, Xiaohongshu community page, and Discord invite');
 

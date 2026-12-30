@@ -13,7 +13,7 @@ import xhsGroupQr from "../../../assets/xhs-group-qr.png";
 const AUTHOR_DOUYIN_URL = "https://v.douyin.com/jZEnPKH5etA/";
 const AUTHOR_XHS_URL = "https://www.xiaohongshu.com/user/profile/622da76b00000000100083ac";
 const GROUP_DOUYIN_URL = "https://v.douyin.com/group/730667959339";
-const GROUP_XHS_URL = "https://matsuri.site/portfolio/journal-workflow/#community";
+const GROUP_XHS_URL = "https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#community";
 const GROUP_DISCORD_URL = "https://discord.gg/hVPpAnChv7";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -255,8 +255,8 @@ export function renderAboutTab(tab, body) {
   tab.bigButton(btns, t("查看 Wiki 文档"), () => p.openExternal?.(t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki")));
   tab.bigButton(btns, t("打开 GitHub 仓库"), () => p.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck"));
   tab.bigButton(btns, t("反馈 Issue"), () => p.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
-  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/#wishlist"));
-  tab.bigButton(btns, t("我们的愿景"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/#vision"));
+  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#wishlist"));
+  tab.bigButton(btns, t("我们的愿景"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#vision"));
   tab.bigButton(btns, t("复制调试信息"), async () => {
     const text = JSON.stringify({ version: p.manifest.version, settings: p.settings, files: p.usage.files.size, sessions: p.usage.meta.size, errors: p.usage.errors }, null, 2);
     writeClipboard(text, { app: p.app });

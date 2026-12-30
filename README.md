@@ -12,7 +12,7 @@
 [![CI](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml/badge.svg)](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/MatsuriMW/obsidian-agent-deck?color=ef5b5b&label=release)](https://github.com/MatsuriMW/obsidian-agent-deck/releases)
 
-[**Install**](#install) · [Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Home.en) · [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist) · [Changelog](CHANGELOG.md) · [Community](#community) · [Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions)
+[**Install**](#install) · [Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Home.en) · [Roadmap](https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=readme#wishlist) · [Changelog](CHANGELOG.md) · [Community](#community) · [Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions)
 
 </div>
 
@@ -213,11 +213,7 @@ Three groups — join whichever you like:
 
 - **Douyin (抖音)**: https://v.douyin.com/group/730667959339
 - **Discord** (permanent invite; never expires, unlimited uses): https://discord.gg/hVPpAnChv7
-- **Xiaohongshu (小红书) group "agent deck 螺旋日程用户群"**: copy the whole block below and open the Xiaohongshu app (valid until December 17; the group is in Chinese), or hover the Xiaohongshu icon under **Settings → About → Community** to scan its QR code / click for the latest invite at https://matsuri.site/portfolio/journal-workflow/#community:
-
-  ```
-  0【全部复制—打开🍠APP】 12月17日截止，"agent deck螺旋日程用户群"欢迎有缘人 CZ3798 :/#s🐂🥭😊😘😏🥒🥭🍟🍟😗🐱🍌
-  ```
+- **Xiaohongshu (小红书) group "agent deck 螺旋日程用户群"** (Chinese): hover the Xiaohongshu icon under **Settings → About → Community** to scan its QR code, or open https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=readme#community for the latest invite.
 
 You can also ask in [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) and [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues).
 
