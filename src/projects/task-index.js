@@ -38,7 +38,7 @@ import {
   setProjectTaskPriority,
   setProjectTaskStatus,
 } from "./task-actions.js";
-import { locateStatusTask } from "../ui/keyword/task-status.js";
+import { locateStatusTask } from "../journal/tree.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 import { KERNEL_EVENTS } from "../kernel/event-bus.js";
 import { resolveEffectiveDayCutoff } from "../journal/spiral-compat.js";

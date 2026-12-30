@@ -1,13 +1,14 @@
 import { Menu, Notice } from "obsidian";
 import * as J from "../../journal/index.js";
-import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines } from "../../core/outline.js";
+import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit } from "../../core/outline.js";
+import { locateStatusTask } from "../../journal/tree.js";
 import { t } from "../../i18n.js";
 import { readObsidianTasksStatuses } from "../../host/host-bridge.js";
 import { createKeywordIconEl } from "./keyword-icons.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
 
-export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
+export { itemLineFor, parentItem, contentSpan, groupRowsEdit, locateStatusTask };
 
 const EXTRA_STATE_KWS = ["YES", "NO", "MAYBE", "ARCHIVED"];
 const isValidStatusKeyword = (kw) => kw === "todo4AI" || /^[A-Z][A-Z0-9_-]*$/.test(kw);
@@ -63,19 +64,6 @@ export function selectedTaskLines(doc, selection) {
     fenced,
     skipLine: (line) => J.RECORD_LINE_RE.test(line),
   });
-}
-
-export function locateStatusTask(text, target) {
-  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
-  const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
-  const ignored = ignoredMarkdownLines(lines, bodyStart);
-  const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
-  const wantRaw = String(target?.raw || '').replace(/\r$/, '');
-  const id = J.blockIdOf(wantRaw);
-  const hits = lines.flatMap((raw, n) => n >= bodyStart && !ignored.has(n) && !indented.has(n) && J.LIST_RE.test(raw) && (id ? J.blockIdOf(raw) === id : raw === wantRaw) ? [n] : []);
-  if (hits.length === 1) return hits[0];
-  if (hits.length > 1 && Number.isInteger(target?.line) && hits.includes(target.line) && lines[target.line] === wantRaw) return target.line;
-  return -1;
 }
 
 function liveSourceViewForTarget(plugin, target) {

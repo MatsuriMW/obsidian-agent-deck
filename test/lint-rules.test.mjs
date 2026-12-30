@@ -1373,4 +1373,27 @@ test("PR 1 Shift-Left guards catch viewType duplication, duplicate field-shell r
   assert.ok(fsErrs.some((e) => e.includes("stale entry") && e.includes("ui/stale-search.js")));
 });
 
+test("domain-to-UI ratchet blocks new reverse imports, allows legacy edges, and flags stale entries", async () => {
+  const arch = await import("../scripts/lint-arch.mjs");
+  const g = arch.buildImportGraph({
+    "projects/new.js": 'import "../ui/icons.js"; export const a = 1;\n',
+    "delegation/new.js": 'import "../ui/icons.js"; export const b = 1;\n',
+    "notes/new.js": 'import "../ui/icons.js"; export const c = 1;\n',
+    "delegation/payload.js": 'import "../ui/record-views/record-menu.js"; export const d = 1;\n',
+    "projects/task-index.js": 'import "../journal/tree.js"; export const e = 1;\n',
+  });
+  const errs = arch.checkLayerBoundaries(g, {
+    legacyDomainToUi: new Set([
+      "delegation/payload.js -> ui/record-views/record-menu.js",
+      "projects/task-index.js -> ui/keyword/task-status.js",
+    ]),
+    checkDomainUiStale: true,
+  });
+  assert.equal(errs.length, 4);
+  assert.ok(errs.some((e) => e.includes("src/projects/new.js") && e.includes("ui/icons.js")));
+  assert.ok(errs.some((e) => e.includes("src/delegation/new.js") && e.includes("ui/icons.js")));
+  assert.ok(errs.some((e) => e.includes("src/notes/new.js") && e.includes("ui/icons.js")));
+  assert.ok(errs.some((e) => e.includes("stale entry") && e.includes("projects/task-index.js -> ui/keyword/task-status.js")));
+});
+
 }

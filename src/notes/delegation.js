@@ -9,7 +9,7 @@ import { freshTaskText, stripInternalIdentifiers } from "../delegation/harness.j
 import { parseTaskHandoff } from "../context-core/task-handoff.js";
 import { ancestorLines } from "../core/outline.js";
 import { folderExists, resolveProjectForTask, sameFolder, sessionProjectLabel } from "../projects/folders.js";
-import { projectNameForSelection, resolveTaskProjectState } from "../ui/project-folder-picker.js";
+import { projectNameForSelection, resolveTaskProjectState } from "../projects/task-attribution.js";
 import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "../ui/modals/dialog.js";
 import { agentIcon } from "../ui/icons.js";
 import * as J from "../journal/index.js";

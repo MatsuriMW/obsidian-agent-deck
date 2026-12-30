@@ -5,7 +5,7 @@ import { isDraftPath } from "../data-paths.js";
 import { AGENT_ORDER, dayKeyToday, journalPath } from "../constants.js";
 import { blockAt, paragraphBlock, findLink } from "./payload.js";
 import { defaultDestination } from "./workflow.js";
-import { projectNameForSelection, resolveTaskProjectState } from "../ui/project-folder-picker.js";
+import { projectNameForSelection, resolveTaskProjectState } from "../projects/task-attribution.js";
 import { mentionTrigger } from "./task-mentions.js";
 import { canDelegateDrop } from "../agent-registry.js";
 import { pickBackgroundDelegateTarget } from "./harness-detect.js";

@@ -143,7 +143,7 @@
     {
       "id": "workbench-waves",
       "title": "项目工作台、多波次协同与问答信箱",
-      "owners": ["src/projects/workbench.js", "src/projects/workbench-wave-model.js", "src/delegation/staged-queue.js", "src/notes/reply-inbox.js"],
+      "owners": ["src/projects/workbench.js", "src/projects/workbench-wave-model.js", "src/delegation/workbench-waves.js", "src/delegation/staged-queue.js", "src/notes/reply-inbox.js"],
       "cliEntry": null,
       "invariants": ["写回块号同步波次状态", "多会话发送已写回答须显式选择"],
       "testSuites": ["test/project-workbench.test.mjs", "test/staged-queue.test.mjs", "test/reply-inbox.test.mjs", "test/btw-side-questions.test.mjs"],

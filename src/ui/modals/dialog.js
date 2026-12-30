@@ -26,8 +26,8 @@ export {
   resolveTaskProjectState,
   projectNameForSelection,
   validateSelectedProjectState,
-  renderProjectFolderPicker,
-} from "../project-folder-picker.js";
+} from "../../projects/task-attribution.js";
+export { renderProjectFolderPicker } from "../project-folder-picker.js";
 
 export {
   DelegateOptionsModal,

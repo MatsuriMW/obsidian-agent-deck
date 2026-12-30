@@ -33,7 +33,8 @@ import {
   rewriteTaskLineTitle,
   safeVaultRelPath,
 } from "./task-model.js";
-import { applyStatusChoice, locateStatusTask } from "../ui/keyword/task-status.js";
+import { locateStatusTask } from "../journal/tree.js";
+import { applyStatusChoice } from "../ui/keyword/task-status.js";
 import { t } from "../i18n.js";
 
 export async function setProjectTaskStatus(index, task, keyword) {
