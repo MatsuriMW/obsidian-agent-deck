@@ -11,10 +11,10 @@ import { mentionOptions, mentionTrigger } from "../../delegation/task-mentions.j
 import { destinations, defaultDestination } from "../../delegation/workflow.js";
 import { kwLine, fencedLines } from "../../journal/index.js";
 import {
-  renderProjectFolderPicker,
   resolveTaskProjectState,
   validateSelectedProjectState,
-} from "../project-folder-picker.js";
+} from "../../projects/task-attribution.js";
+import { renderProjectFolderPicker } from "../project-folder-picker.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";

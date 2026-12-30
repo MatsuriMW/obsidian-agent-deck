@@ -1119,7 +1119,7 @@ test("E2E Flow 6: FractalBoard DOM, RecordDisplay views, Editor drag bridge & wo
     export { aiRecordDisplayExtension, renderAIRecords } from "./src/ui/record-views/record-display.js";
     export { SESSION_MIME, ITEM_MIME, dndHandlers, GripWidget } from "./src/ui/editor/editor-drag-bridge.js";
     export { createWorkbenchWave, syncWaveWithState } from "./src/projects/workbench.js";
-    export * as waves from "./src/ui/workbench/workbench-waves.js";
+    export * as waves from "./src/delegation/workbench-waves.js";
   `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
 
   // 1. FractalBoard widget render + quick-add + checkbox bulk bar + pin/column toggle

@@ -3,7 +3,7 @@
 import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "../constants.js";
 import { t } from "../i18n.js";
 import { detectEol, normalizeEol } from "../infra/platform.js";
-import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "../core/outline.js";
+import { LIST_RE, width, fencedLines, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines, markOwner, subtreeEnd, subtreeLastLine } from "../core/outline.js";
 import { blockIdOf, boldAutoTitle, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./text.js";
 import {
   AGENT_KW_RE,
@@ -36,6 +36,24 @@ import {
 } from "./core.js";
 
 const EMPTY_ITEM_RE = /^(\s*(?:[-*+]|\d+[.)]))\s*$/;
+
+/** Locate a unique task line by block ID or exact raw line outside frontmatter and code blocks. */
+export function locateStatusTask(text, target) {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
+  const ignored = ignoredMarkdownLines(lines, bodyStart);
+  const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
+  const wantRaw = String(target?.raw || "").replace(/\r$/, "");
+  const id = blockIdOf(wantRaw);
+  const hits = lines.flatMap((raw, n) => (
+    n >= bodyStart && !ignored.has(n) && !indented.has(n) && LIST_RE.test(raw) && (id ? blockIdOf(raw) === id : raw === wantRaw)
+      ? [n]
+      : []
+  ));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1 && Number.isInteger(target?.line) && hits.includes(target.line) && lines[target.line] === wantRaw) return target.line;
+  return -1;
+}
 
 /**
  * Re-indent a subtree's lines under `targetIndent` while preserving relative nesting levels.

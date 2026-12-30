@@ -143,8 +143,35 @@ export function findImportCycles(graph) {
   return cycles;
 }
 
-export function checkLayerBoundaries(graph) {
+const DOMAIN_TO_UI_SOURCE_RE = /^(?:projects|delegation|notes)\//;
+
+export const LEGACY_DOMAIN_TO_UI_IMPORTS = new Set([
+  "delegation/payload.js -> ui/record-views/record-menu.js",
+  "delegation/staged-queue-controller.js -> ui/keyword/task-status.js",
+  "delegation/staged-queue-controller.js -> ui/sidebar/staged-queue-ui.js",
+  "delegation/workbench-waves.js -> ui/editor/editor-refresh.js",
+  "notes/delegation.js -> ui/icons.js",
+  "notes/delegation.js -> ui/modals/dialog.js",
+  "notes/record-actions.js -> ui/icons.js",
+  "notes/record-actions.js -> ui/record-views/record-menu.js",
+  "notes/record-actions.js -> ui/record-views/task-export.js",
+  "notes/reply-actions.js -> ui/modals/dialog.js",
+  "notes/reply-actions.js -> ui/reply-inbox/reply-inbox-view.js",
+  "notes/reply-actions.js -> ui/reply-inbox/reply-modal.js",
+  "notes/sessions.js -> ui/conversation/conversation-modal.js",
+  "notes/sessions.js -> ui/editor/editor-refresh.js",
+  "projects/task-actions.js -> ui/keyword/task-status.js",
+]);
+
+export function checkLayerBoundaries(
+  graph,
+  {
+    legacyDomainToUi = LEGACY_DOMAIN_TO_UI_IMPORTS,
+    checkDomainUiStale = false,
+  } = {},
+) {
   const errors = [];
+  const seenDomainUi = new Set();
   const CONTEXT_CORE_ALLOWED_INTERNAL = new Set([
     "infra/platform.js",
     "core/outline.js",
@@ -193,6 +220,24 @@ export function checkLayerBoundaries(graph) {
       if ((fromRel.startsWith("drivers/") || fromRel.startsWith("adapters/")) && toRel.startsWith("ui/")) {
         errors.push(
           `Layer violation: driver/adapter src/${fromRel} cannot import UI module src/${toRel}`,
+        );
+      }
+      if (DOMAIN_TO_UI_SOURCE_RE.test(fromRel) && toRel.startsWith("ui/")) {
+        const edge = `${fromRel} -> ${toRel}`;
+        seenDomainUi.add(edge);
+        if (!legacyDomainToUi.has(edge)) {
+          errors.push(
+            `Layer violation: domain module src/${fromRel} must not introduce new import of UI module src/${toRel}`,
+          );
+        }
+      }
+    }
+  }
+  if (checkDomainUiStale) {
+    for (const edge of [...legacyDomainToUi].sort()) {
+      if (!seenDomainUi.has(edge)) {
+        errors.push(
+          `Domain-to-UI ratchet: stale entry "${edge}" in LEGACY_DOMAIN_TO_UI_IMPORTS no longer exists; remove it to tighten the ratchet`,
         );
       }
     }

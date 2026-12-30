@@ -9,7 +9,7 @@ import { blockAt, blockTitle } from "../../delegation/payload.js";
 import { ancestorLines } from "../../core/outline.js";
 import { uninstalledAgentsFor } from "../../delegation/agent-binaries.js";
 import { pickBackgroundDelegateTarget } from "../../delegation/harness-detect.js";
-import { collectFolderOptions, resolveTaskProjectState } from "../project-folder-picker.js";
+import { collectFolderOptions, resolveTaskProjectState } from "../../projects/task-attribution.js";
 import { renderModalHead } from "../ui-primitives.js";
 import { patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderForName, resolveProjectForTask, sameFolder } from "../../projects/folders.js";

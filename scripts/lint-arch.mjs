@@ -98,6 +98,8 @@ export {
 
   DRIVER_PUBLIC_ENTRYPOINTS,
 
+  LEGACY_DOMAIN_TO_UI_IMPORTS,
+
   UI_SUBLAYER_ALLOW,
 
   uiSublayerOfRel,
@@ -276,7 +278,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   for (const cyc of findImportCycles(graph)) {
     errors.push(`Circular import detected: ${cyc.map((c) => `src/${c}`).join(" -> ")}`);
   }
-  errors.push(...checkLayerBoundaries(graph));
+  errors.push(...checkLayerBoundaries(graph, { checkDomainUiStale: true }));
   errors.push(...checkUiSublayerBoundaries(graph));
   errors.push(...checkDataPathBoundary(filesByRel));
   errors.push(...checkGrammarMarkerBoundary(filesByRel));
