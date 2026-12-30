@@ -12,7 +12,7 @@
 [![CI](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml/badge.svg)](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/MatsuriMW/obsidian-agent-deck?color=ef5b5b&label=release)](https://github.com/MatsuriMW/obsidian-agent-deck/releases)
 
-[**安装插件**](#安装) · [Wiki 文档](https://github.com/MatsuriMW/obsidian-agent-deck/wiki) · [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist) · [更新日志](CHANGELOG.md) · [用户群](#用户群) · [Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions)
+[**安装插件**](#安装) · [Wiki 文档](https://github.com/MatsuriMW/obsidian-agent-deck/wiki) · [Roadmap](https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=readme#wishlist) · [更新日志](CHANGELOG.md) · [用户群](#用户群) · [Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions)
 
 </div>
 
@@ -213,11 +213,7 @@ Agent Deck 内置支持 **22 家本地 Agent + SSH 远端服务器（8 款 CLI �
 
 - **抖音用户群**：https://v.douyin.com/group/730667959339
 - **Discord**（永久邀请，不过期、不限次数）：https://discord.gg/hVPpAnChv7
-- **小红书「agent deck 螺旋日程用户群」**：复制下面整段，打开小红书 App 就能加入（12 月 17 日截止）；也可在插件「设置 → 关于 → 用户群」悬停小红书图标扫码或点击获取最新入口（https://matsuri.site/portfolio/journal-workflow/#community ）：
-
-  ```
-  0【全部复制—打开🍠APP】 12月17日截止，"agent deck螺旋日程用户群"欢迎有缘人 CZ3798 :/#s🐂🥭😊😘😏🥒🥭🍟🍟😗🐱🍌
-  ```
+- **小红书「agent deck 螺旋日程用户群」**：请在插件「设置 → 关于 → 用户群」悬停小红书图标扫码，或打开 https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=readme#community 获取最新入群入口。
 
 也可以继续在 [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) 和 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提问。
 
