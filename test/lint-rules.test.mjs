@@ -113,8 +113,8 @@ test("host guards cover computed properties, dynamic imports, and globalThis", a
     ["export const f = (details, k) => details[k];\n", "src/ui/modals/project-folder-modal.js"],
     ["export const f = (details, k) => details?.[k];\n", "src/ui/modals/project-folder-modal.js"],
     ["export const f = (details, k) => (details || {})[k];\n", "src/ui/modals/project-folder-modal.js"],
-    ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/project-folders.js"],
-    ["export const f = (normalizeProjectFolder, a, b) => a !== normalizeProjectFolder(b);\n", "src/session-groups.js"],
+    ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/projects/folders.js"],
+    ["export const f = (normalizeProjectFolder, a, b) => a !== normalizeProjectFolder(b);\n", "src/projects/session-groups.js"],
     ["export const f = (normalizeProjectRoot, a, b) => normalizeProjectRoot(a) === b;\n", "src/host/session-paths.js"],
     ["export const f = (normalizeFsPath, a, b) => a !== normalizeFsPath(b);\n", "src/context-core/config.js"],
     ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/context-core/shared-memory.js"],
@@ -123,9 +123,9 @@ test("host guards cover computed properties, dynamic imports, and globalThis", a
     assert.ok(messages.some((m) => m.ruleId === "no-restricted-syntax"), `expected violation for: ${code} (${file})`);
   }
   for (const [code, file] of [
-    ["export const f = (details, k) => details[k];\n", "src/project-folders.js"],
+    ["export const f = (details, k) => details[k];\n", "src/projects/folders.js"],
     ["export const f = (ev) => ev.target.details[0];\n", "src/ui/sidebar/view-projects.js"],
-    ['export const f = (normalizeProjectFolder, a) => normalizeProjectFolder(a) === "";\n', "src/project-folders.js"],
+    ['export const f = (normalizeProjectFolder, a) => normalizeProjectFolder(a) === "";\n', "src/projects/folders.js"],
   ]) {
     const messages = await lintText(eslint, code, file);
     assert.equal(messages.filter((m) => m.ruleId === "no-restricted-syntax").length, 0, `expected allow for: ${code}`);
@@ -483,7 +483,7 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
     "note-sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
     "ui/sidebar/view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const PROJECT_DRAG = "application/x-agent-deck-project-folder";',
     "ui/sidebar/view-cards.js": 'export const x = "<!-- agent-deck-project:v1 abc -->";',
-    "project-route.js": 'export const MARKER = "<!-- agent-deck-project:v1 ";',
+    "projects/route.js": 'export const MARKER = "<!-- agent-deck-project:v1 ";',
     "outline.js": 'export const CONT_REF_MARKER_RE = /<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/;',
     "journal-core.js": 'export const x = "<!-- ad-cont:abc:1234 -->";',
   });

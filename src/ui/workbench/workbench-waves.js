@@ -6,7 +6,7 @@ import { ancestorLines } from "../../core/outline.js";
 import { detectEol, normalizeEol } from "../../infra/platform.js";
 import { uninstalledAgentsFor } from "../../agent-binaries.js";
 import { pickBackgroundDelegateTarget } from "../../harness-detect.js";
-import { folderExists, resolveProjectForTask } from "../../project-folders.js";
+import { folderExists, resolveProjectForTask } from "../../projects/folders.js";
 import { dispatchRefresh } from "../editor/editor-refresh.js";
 import { mentionTrigger } from "../../task-mentions.js";
 import { updateNote } from "../../note-updates.js";
@@ -40,7 +40,7 @@ import {
   isTerminalWorkerState,
   queuedStageMapForWave,
   MAX_STEWARD_ROUNDS,
-} from "../../project-workbench.js";
+} from "../../projects/workbench.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 

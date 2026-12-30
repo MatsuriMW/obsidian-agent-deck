@@ -1,11 +1,11 @@
 // Session grouping, live status bucketing, project identity attribution, and role-agent selection.
 
-import { AGENTS, AGENT_ORDER } from "./constants.js";
-import { t } from "./i18n.js";
-import { isTempPath, normalizeProjectFolder, pathKey } from "./infra/platform.js";
-import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./host/session-paths.js";
-import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey, sidebarProjectKeyVariants } from "./project-folders.js";
-import { activeJob } from "./workflow.js";
+import { AGENTS, AGENT_ORDER } from "../constants.js";
+import { t } from "../i18n.js";
+import { isTempPath, normalizeProjectFolder, pathKey } from "../infra/platform.js";
+import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "../host/session-paths.js";
+import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey, sidebarProjectKeyVariants } from "./folders.js";
+import { activeJob } from "../workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
 

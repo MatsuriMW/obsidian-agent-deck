@@ -9,7 +9,7 @@ import { openLocalStateDb, RUNTIME_STATE_KEYS, vaultStateKey } from "../src/loca
 import { readPluginConfig } from "../src/context-core/config.js";
 import { UsageStore, mergeUsageDayRecords } from "../src/usage-store.js";
 import { cleanCompletedIdentifiers, collectOwnedCleanupIds, makeBlockId } from "../src/journal-core.js";
-import { sidebarProjectKey } from "../src/project-folders.js";
+import { sidebarProjectKey } from "../src/projects/folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 function withTempDir(fn) {

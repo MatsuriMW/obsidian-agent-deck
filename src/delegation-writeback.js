@@ -4,7 +4,7 @@ import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "./constants.j
 import { ignoredMarkdownLines } from "./core/outline.js";
 import { readJournalLayout } from "./journal-layout.js";
 import { isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { resolveRegisteredProjectNote } from "./project-folders.js";
+import { resolveRegisteredProjectNote } from "./projects/folders.js";
 import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { openSession } from "./session-launcher.js";
 import { readConversation } from "./conversation.js";

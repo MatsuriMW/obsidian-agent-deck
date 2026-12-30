@@ -13,10 +13,10 @@ import {
   normalizeBoardColumnOrder,
   normalizeProjectBoardLayout,
   reorderBoardColumns,
-} from "../../project-attention-model.js";
+} from "../../projects/attention-model.js";
 import { hasVisibleProjectTaskBoard } from "../project-attention-ruler.js";
 import { batchDispatchBoardTasks, renderBoardBulkBar } from "./project-board-actions.js";
-import { sidebarProjectKey } from "../../project-folders.js";
+import { sidebarProjectKey } from "../../projects/folders.js";
 import { normalizeProjectRoot } from "../../host/session-paths.js";
 import { openKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";

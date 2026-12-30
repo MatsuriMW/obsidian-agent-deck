@@ -24,8 +24,8 @@ const {
   export * from "./src/ui/sidebar/view-projects.js";
   export { AGENTS } from "./src/constants.js";
   export { setLanguage } from "./src/i18n.js";
-  export { buildVisibleProjectRows, dismissSidebarSession, resolveProjectsDays } from "./src/session-groups.js";
-  export { isRestorableHiddenProject, sidebarProjectKey } from "./src/project-folders.js";
+  export { buildVisibleProjectRows, dismissSidebarSession, resolveProjectsDays } from "./src/projects/session-groups.js";
+  export { isRestorableHiddenProject, sidebarProjectKey } from "./src/projects/folders.js";
 `);
 setLanguage("en");
 

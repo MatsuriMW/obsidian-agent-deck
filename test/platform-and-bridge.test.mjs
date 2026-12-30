@@ -79,8 +79,8 @@ import {
 } from "../src/client-bridge.js";
 import { qoderDesktopDbPaths, inferWorkspaceRoot } from "../src/readers.js";
 import { stepText } from "../src/agent-ingestors.js";
-import { buildProjectGroups } from "../src/session-groups.js";
-import { recentProjectFolders } from "../src/project-folders.js";
+import { buildProjectGroups } from "../src/projects/session-groups.js";
+import { recentProjectFolders } from "../src/projects/folders.js";
 import { resetSqliteBinaryCache, resolveSqliteBinary, toSqliteUriPath } from "../src/infra/sqlite.js";
 
 test("platform.js normalizes Windows long/UNC paths, tilde expansion, file URLs, and OS directories", () => {

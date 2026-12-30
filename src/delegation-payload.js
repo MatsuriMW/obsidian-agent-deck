@@ -11,7 +11,7 @@ import { updateNote, ensureVaultFolder } from "./note-updates.js";
 import { replyPromptText, parseThread, QUESTION_RE, ANSWER_RE } from "./thread-replies.js";
 import { parentTimelineLine } from "./ui/record-views/record-menu.js";
 import { stripTaskMention } from "./task-mentions.js";
-import { folderExists, isTempPath, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
+import { folderExists, isTempPath, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./projects/folders.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 import { loadMemories } from "./context-core/memory-ops.js";

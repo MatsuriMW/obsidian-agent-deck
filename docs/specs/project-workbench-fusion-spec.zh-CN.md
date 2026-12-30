@@ -2,7 +2,7 @@
 
 > 基线：**v1.28.1**（2026-12-29）｜ 状态：已落地
 > 适用仓库：`obsidian-agent-deck`（不改动 `nautilus-spiral`）
-> 管辖模块：`src/core/{board-search-matcher,task-timestamp-policy,attention-time-axis}.js`、`src/host/project-timeline-collector.js`、`src/project-attention-model.js`、`src/project-rules.js`、`src/project-task-model.js`、`src/project-task-index.js`、`src/project-task-actions.js`、`src/ui/{project-attention-ruler,ruler-header-controls,ruler-time-axis-view}.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-layout,project-board-ruler-bridge,project-board-search-bar,project-board-stages,project-create-modal,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
+> 管辖模块：`src/core/{board-search-matcher,task-timestamp-policy,attention-time-axis}.js`、`src/host/project-timeline-collector.js`、`src/projects/attention-model.js`、`src/projects/rules.js`、`src/projects/task-model.js`、`src/projects/task-index.js`、`src/projects/task-actions.js`、`src/ui/{project-attention-ruler,ruler-header-controls,ruler-time-axis-view}.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-layout,project-board-ruler-bridge,project-board-search-bar,project-board-stages,project-create-modal,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
 > 范围：定义 Agent Deck 项目任务看板与侧栏项目文件夹视图的交互与数据契约，守住 **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。
 
 ---
@@ -31,10 +31,10 @@ L0 纯叶（零内部 src/ 导入 / 零正则后行断言）
 L1/宿主数据边界
   └── src/host/project-timeline-collector.js # 惰性收集内存 /btw 旁问 + mtime 指纹缓存已确认 Dream 记忆（private/excludedDirs/proposed 隔离）
 L3 纯领域模型（零 DOM / 零 Obsidian API）
-  ├── src/project-attention-model.js   # 注意力高度/叠片/分段、优先级兼容映射、遇阻 diff、跨 Agent 聚合、6点分页、v4 设置与布局
-  ├── src/project-task-model.js        # 接入 task-timestamp-policy 诚实时间戳、行内优先级、todo4AI/@agent 写入格式
-  ├── src/project-task-index.js        # __all__ 跨项目快照与索引查询（传 dayCutoffHours 与 frontmatter date）
-  └── src/project-task-actions.js      # 状态、优先级、耗时、标题、子任务、回复与项目笔记/日志写回（applyNoteUpdate 防嵌套锁）
+  ├── src/projects/attention-model.js   # 注意力高度/叠片/分段、优先级兼容映射、遇阻 diff、跨 Agent 聚合、6点分页、v4 设置与布局
+  ├── src/projects/task-model.js        # 接入 task-timestamp-policy 诚实时间戳、行内优先级、todo4AI/@agent 写入格式
+  ├── src/projects/task-index.js        # __all__ 跨项目快照与索引查询（传 dayCutoffHours 与 frontmatter date）
+  └── src/projects/task-actions.js      # 状态、优先级、耗时、标题、子任务、回复与项目笔记/日志写回（applyNoteUpdate 防嵌套锁）
 L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
   ├── src/ui/project-attention-ruler.js              # 共享刻度尺公开 API 门面、Pin Dock（上限 5）、Focus 步骤时间轴尺
   ├── src/ui/ruler-header-controls.js                # 共享标尺顶栏（列序|时间轴、时间窗、图层开关、未标日期(N)、命中步进器）
@@ -122,9 +122,9 @@ ui.projectBoard = {
 - **新建项目**：看板顶部与侧栏项目页均提供「新建项目」（`CreateProjectModal`），支持纯笔记项目（双端可用）、绑定/新建本地工作目录（桌面端）或两者同步创建，复用 `createProjectNote` 守卫私密笔记。
 - **刷新状态**：看板顶部与专注批阅头部提供带转圈反馈的「刷新状态」按钮，桌面端串联 `refreshExternalState` + `rescanAndLog`/`scanNow` 与索引强制刷新并防重入，移动端跳过本地扫描仅刷新笔记任务索引。
 - **单击折叠与右键多选**：单击卡片正文折叠/展开当前卡（保留选区划词保护）；多选收口至卡片右键菜单（`多选卡片 / 加入多选 / 取消多选此卡 / 清空选择`）、`⌘/Ctrl+单击` 及进入多选态后显现的复选框。
-- **侧栏项目页吸顶与看板联动**：侧栏项目页顶部时间范围（`7/30/120 天`）与注意力刻度尺严格吸顶固定，仅下方列表滚动；只要项目任务看板可见，侧栏隐藏自身注意力刻度尺（单项目看板下仍同步锁定只显示该项目及其会话集合）。侧栏项目列表与看板「选择项目」下拉共用 `buildVisibleProjectRows`（`src/session-groups.js`），实时同步手动添加/置顶/优先级/排序、隐藏排除（含 macOS `/var` ↔ `/private/var` 别名）、时间窗与新活跃工作目录发现。
+- **侧栏项目页吸顶与看板联动**：侧栏项目页顶部时间范围（`7/30/120 天`）与注意力刻度尺严格吸顶固定，仅下方列表滚动；只要项目任务看板可见，侧栏隐藏自身注意力刻度尺（单项目看板下仍同步锁定只显示该项目及其会话集合）。侧栏项目列表与看板「选择项目」下拉共用 `buildVisibleProjectRows`（`src/projects/session-groups.js`），实时同步手动添加/置顶/优先级/排序、隐藏排除（含 macOS `/var` ↔ `/private/var` 别名）、时间窗与新活跃工作目录发现。
 - **顺序冻结快照**：在 `list`（全部）与 `decision` 视图内，折叠/展开或后台刷新不改变当前排列，仅在切项目、切 Tab、手动刷新或执行状态变更时重排。
-- **「项目规则」双向同步**：侧栏「编辑项目规则」与看板「项目规则」直读本地 `AGENTS.md`/`CLAUDE.md`（mtime 缓存，无 `AGENTS.md` 时不遮蔽 `CLAUDE.md`）；弹窗支持「结构化 / 原文」双栏（缺 Goals/Non-Goals 时默认直开原文，横幅自动回退首段摘要；仅改个人备注与参考资料不碰规则文件；写回前以内容哈希防外部改动覆盖）；参考资料由 `project-rules.js` 统一归一化，支持「库内参考笔记 / 库外本地文件（`refFiles`）/ 库内文件夹 / 本地文件夹」四类条目并留在插件本地。
+- **「项目规则」双向同步**：侧栏「编辑项目规则」与看板「项目规则」直读本地 `AGENTS.md`/`CLAUDE.md`（mtime 缓存，无 `AGENTS.md` 时不遮蔽 `CLAUDE.md`）；弹窗支持「结构化 / 原文」双栏（缺 Goals/Non-Goals 时默认直开原文，横幅自动回退首段摘要；仅改个人备注与参考资料不碰规则文件；写回前以内容哈希防外部改动覆盖）；参考资料由 `src/projects/rules.js` 统一归一化，支持「库内参考笔记 / 库外本地文件（`refFiles`）/ 库内文件夹 / 本地文件夹」四类条目并留在插件本地。
 - **状态胶囊自适应**：卡片左上角状态胶囊与文本行共用弹性布局，按「待决策 / 专注 / 看板」与视图密度自动缩放字号、内边距和省略截断；点击笔记任务打开状态菜单，点击外部会话可记入笔记并设状态。
 
 ### 4.2 待决策行动栏、内联 `❓` 回复、右键二级状态菜单与 4 秒撤回

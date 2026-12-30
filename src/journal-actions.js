@@ -28,7 +28,7 @@ import {
   openBatchStatusMenu, itemLineFor, parentItem, contentSpan, selectionLineRanges, groupRowsEdit,
 } from "./ui/keyword/task-status.js";
 import { ProjectWorkbenchModal } from "./ui/workbench/workbench-modal.js";
-import { extractTaskBoardGroups, resolveSessionProject, STANDALONE_PROJECT_ID } from "./project-workbench.js";
+import { extractTaskBoardGroups, resolveSessionProject, STANDALONE_PROJECT_ID } from "./projects/workbench.js";
 import { setTaskBoardEffect, taskBoardMode } from "./ui/fractal-board/fractal-board.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

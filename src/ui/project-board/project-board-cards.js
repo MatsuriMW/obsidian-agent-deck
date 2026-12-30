@@ -9,10 +9,10 @@ import {
   extractConciseSummary,
   formatDisplaySummary,
   paginateSummaryList,
-} from "../../project-attention-model.js";
+} from "../../projects/attention-model.js";
 import { suggestOptions } from "../../thread-replies.js";
 import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-import { formatEstimateMinutes } from "../../project-task-model.js";
+import { formatEstimateMinutes } from "../../projects/task-model.js";
 
 /**
  * Render Markdown safely inside Project Task Board cards while keeping headless fake-DOM tests synchronous.

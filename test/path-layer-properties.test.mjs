@@ -8,8 +8,8 @@ import esbuild from "esbuild";
 import { ESLint } from "eslint";
 import * as P from "../src/infra/platform.js";
 import * as SP from "../src/host/session-paths.js";
-import * as PF from "../src/project-folders.js";
-import * as SG from "../src/session-groups.js";
+import * as PF from "../src/projects/folders.js";
+import * as SG from "../src/projects/session-groups.js";
 import { isDemoFile } from "../src/data-paths.js";
 import { vaultStateKey } from "../src/local-state-db.js";
 import { isPathContainedIn } from "../src/context-core/config.js";
@@ -473,7 +473,7 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
     stdin: {
       contents: `
         export * as P from "./src/infra/platform.js";
-        export * as PF from "./src/project-folders.js";
+        export * as PF from "./src/projects/folders.js";
         export { isPathContainedIn } from "./src/context-core/config.js";
       `,
       resolveDir: ROOT,
@@ -627,7 +627,7 @@ test("Theorem P6: Sidebar details CRUD alias purge (CE-7), journal link non-over
 });
 
 test("Theorem P7: Case-insensitive vault privacy supremacy across randomized case permutations", async () => {
-  const { ProjectTaskIndex } = await loadPluginBundle('export { ProjectTaskIndex } from "./src/project-task-index.js";');
+  const { ProjectTaskIndex } = await loadPluginBundle('export { ProjectTaskIndex } from "./src/projects/task-index.js";');
   const rng = mulberry32(0x97000007);
   const basePrivate = "Projects/SecretApp.md";
   const basePublic = "Projects/PublicApp.md";
@@ -667,8 +667,8 @@ test("Theorem P8: ESLint path & sidebar details static guard soundness and compl
   const lint = async (code, relPath) => (await eslint.lintText(code, { filePath: path.join(ROOT, relPath) })).flatMap((r) => r.messages);
 
   const rng = mulberry32(0x98000008);
-  const files = ["src/ui/sidebar/view-projects.js", "src/session-groups.js", "src/context-core/config.js", "src/context-core/shared-memory.js"];
-  const detailsFiles = ["src/ui/sidebar/view-projects.js", "src/session-groups.js"];
+  const files = ["src/ui/sidebar/view-projects.js", "src/projects/session-groups.js", "src/context-core/config.js", "src/context-core/shared-memory.js"];
+  const detailsFiles = ["src/ui/sidebar/view-projects.js", "src/projects/session-groups.js"];
   const fns = ["normalizeProjectFolder", "normalizeProjectRoot", "normalizeFsPath"];
   const badDetailsForms = [
     (k) => `sp.details[${k}]`,
@@ -701,7 +701,7 @@ test("Theorem P8: ESLint path & sidebar details static guard soundness and compl
       assert.equal(okNum.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
       const okLit = await lint(`export const f = (${fn}, a) => ${fn}(a) ${op} "";\n`, file);
       assert.equal(okLit.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
-      const okAllow = await lint("export const f = (details, k) => details[k];\n", "src/project-folders.js");
+      const okAllow = await lint("export const f = (details, k) => details[k];\n", "src/projects/folders.js");
       assert.equal(okAllow.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
     }
   }

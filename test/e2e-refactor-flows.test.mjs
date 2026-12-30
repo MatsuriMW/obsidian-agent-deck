@@ -1115,10 +1115,10 @@ test("E2E Flow 5: MiniMax & T3 Code SQLite adapters + AgentUsage/UsageStore/cach
 test("E2E Flow 6: FractalBoard DOM, RecordDisplay views, Editor drag bridge & workbench waves execute end-to-end", async () => {
   const bundle = await loadPluginBundle(`
     export { taskBoardExtension } from "./src/ui/fractal-board/fractal-board.js";
-    export { buildTaskBoardModel, extractTaskBoardGroups } from "./src/project-workbench.js";
+    export { buildTaskBoardModel, extractTaskBoardGroups } from "./src/projects/workbench.js";
     export { aiRecordDisplayExtension, renderAIRecords } from "./src/ui/record-views/record-display.js";
     export { SESSION_MIME, ITEM_MIME, dndHandlers, GripWidget } from "./src/ui/editor/editor-drag-bridge.js";
-    export { createWorkbenchWave, syncWaveWithState } from "./src/project-workbench.js";
+    export { createWorkbenchWave, syncWaveWithState } from "./src/projects/workbench.js";
     export * as waves from "./src/ui/workbench/workbench-waves.js";
   `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
 

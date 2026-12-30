@@ -2,8 +2,8 @@
 import { Modal } from "obsidian";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { canPickNativeFolder, pickNativeFolder } from "../../project-folders.js";
-import { defaultProjectNotePath } from "../../project-task-model.js";
+import { canPickNativeFolder, pickNativeFolder } from "../../projects/folders.js";
+import { defaultProjectNotePath } from "../../projects/task-model.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 
 /**

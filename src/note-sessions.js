@@ -5,7 +5,7 @@ import { blockAt } from "./delegation-payload.js";
 import { openSession as openSessionRaw } from "./session-launcher.js";
 import { pickPermissionOption } from "./acp-runner.js";
 import { canOpenClient, activeJob } from "./workflow.js";
-import { isTempPath, recentProjectFolders, sameFolder } from "./project-folders.js";
+import { isTempPath, recentProjectFolders, sameFolder } from "./projects/folders.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
 import * as J from "./journal.js";
 import { parseCrossDayRefLine, ignoredMarkdownLines } from "./core/outline.js";
@@ -13,7 +13,7 @@ import { AcpPermissionModal, ConversationModal } from "./ui/conversation/convers
 import { t } from "./i18n.js";
 import { getAgentCapability, hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { updateNote } from "./note-updates.js";
-import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project-workbench.js";
+import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./projects/workbench.js";
 import { parseLinkLine } from "./menubar/state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

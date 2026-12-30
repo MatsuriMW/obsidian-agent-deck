@@ -77,11 +77,11 @@ import { deriveShortMemoryTitle, expandExtendsMemories } from "../src/memory-gra
 import { memoryFileName, orderForReview } from "../src/memory-store.js";
 import { parseMarkdownToMemories } from "../src/memory-import-parser.js";
 import { isPathExcluded, isPrivateFrontmatter } from "../src/core/memory-query-core.js";
-import { parseProjectRuleMarkdown, applyStructuredRuleEdits } from "../src/project-rules.js";
-import { hasUnsafeWinVaultPath, parseProjectTaskSource, resolveProjectLogFolder } from "../src/project-task-model.js";
+import { parseProjectRuleMarkdown, applyStructuredRuleEdits } from "../src/projects/rules.js";
+import { hasUnsafeWinVaultPath, parseProjectTaskSource, resolveProjectLogFolder } from "../src/projects/task-model.js";
 import { detectJournalProviders } from "../src/llm.js";
 import { discoverDshProjects } from "../src/drivers/dsh.js";
-import { resolveSidebarProjectDetail } from "../src/session-groups.js";
+import { resolveSidebarProjectDetail } from "../src/projects/session-groups.js";
 import { payloadName } from "../src/delegation-payload.js";
 import { planSlug } from "../src/planner.js";
 import { defaultProjectGlossaryPath } from "../src/context-core/project-glossary.js";
@@ -818,7 +818,7 @@ test("CLI/MCP 的 Windows 库根保留盘符和 UNC 共享，支持带引号、�
 
 test("cross-platform containment and external session matching handle mixed slashes and casing", async () => {
   const { isPathContainedIn } = await import("../src/context-core/config.js");
-  const { buildExternalSessionCards } = await import("../src/project-task-model.js");
+  const { buildExternalSessionCards } = await import("../src/projects/task-model.js");
   const { sameFolder } = await import("../src/infra/platform.js");
   assert.equal(isPathContainedIn("C:/Vault", "c:\\vault\\Shared\\note.md"), true);
   assert.equal(isPathContainedIn("C:/Vault", "c:\\vault-other\\note.md"), false);

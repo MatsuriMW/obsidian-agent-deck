@@ -52,7 +52,7 @@ import { loadUsageCache, packFile, saveUsageCache, unpackFile, USAGE_CACHE_VERSI
 import { readConversation } from "../src/conversation.js";
 import { canOpenClient } from "../src/workflow.js";
 import { aggregateDashboard, formatDashboardSummaryMarkdown } from "../src/analytics.js";
-import { buildProjectGroups, STANDALONE_PROJECT_ID } from "../src/session-groups.js";
+import { buildProjectGroups, STANDALONE_PROJECT_ID } from "../src/projects/session-groups.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { rmDirSafe } from "./helpers/mock-cli.mjs";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";

@@ -558,7 +558,7 @@ test("mobile path.win32 shim preserves UNC roots and anchors drive traversal", a
     stdin: {
       contents: `
         export { pathKey } from "./src/infra/platform.js";
-        export { sidebarProjectKey, readSidebarProjectDetail } from "./src/project-folders.js";
+        export { sidebarProjectKey, readSidebarProjectDetail } from "./src/projects/folders.js";
       `,
       resolveDir: ROOT,
       sourcefile: "mobile-path-entry.js",

@@ -1,6 +1,6 @@
 // 工作台总览：把 AI 生成的各类产物聚到一页 Markdown 里（不新增格式，只是索引）。
-import { DEFAULT_PATHS, memoryPaths } from "./data-paths.js";
-import { t } from "./i18n.js";
+import { DEFAULT_PATHS, memoryPaths } from "../data-paths.js";
+import { t } from "../i18n.js";
 
 const link = (path, label) => `[[${String(path).replace(/\.md$/, "")}|${label || String(path).split("/").pop().replace(/\.md$/, "")}]]`;
 

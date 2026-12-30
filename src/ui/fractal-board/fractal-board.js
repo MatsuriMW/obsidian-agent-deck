@@ -6,7 +6,7 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { Component, MarkdownRenderer, Menu } from "obsidian";
 import { AGENTS } from "../../constants.js";
 import { t } from "../../i18n.js";
-import { folderExists } from "../../project-folders.js";
+import { folderExists } from "../../projects/folders.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
 import { recordRuns, trackedBlockIds } from "../../ai-records.js";
 import {
@@ -27,7 +27,7 @@ import {
   boardCardPinKey,
   applyTaskBoardPins,
   deleteTaskBoardCards,
-} from "../../project-workbench.js";
+} from "../../projects/workbench.js";
 import {
   BOARD_CARD_MIME,
   renderBoardToggleDom,

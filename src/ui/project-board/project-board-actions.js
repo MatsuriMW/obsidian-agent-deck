@@ -2,8 +2,8 @@
 import { Menu, Modal, Notice } from "obsidian";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { MAX_PINNED_ITEMS } from "../../project-attention-model.js";
-import { formatEstimateMinutes, parseInlineEstimateMinutes } from "../../project-task-model.js";
+import { MAX_PINNED_ITEMS } from "../../projects/attention-model.js";
+import { formatEstimateMinutes, parseInlineEstimateMinutes } from "../../projects/task-model.js";
 import { openKeywordStatusMenu, populateKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle, focusLater, renderModalHead } from "../ui-primitives.js";
 import { canOpenClient } from "../../workflow.js";

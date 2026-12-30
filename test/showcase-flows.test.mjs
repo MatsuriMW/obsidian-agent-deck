@@ -108,7 +108,7 @@ const M = await loadPluginBundle(`
   export { Delegator, findDraftLink } from "./src/delegation.js";
   export { registerRunnerClass } from "./src/delegation-runners.js";
   export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults, buildStarterGuideMarkdown, starterPath, STARTER_RECORD_KEY, applyStarterDefaults } from "./src/welcome-demo.js";
-  export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/project-workbench.js";
+  export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/projects/workbench.js";
   export { parseMirrorRef } from "./src/core/outline.js";
   export { aiRecordGroups } from "./src/ai-records.js";
   export { splitTask } from "./src/journal.js";

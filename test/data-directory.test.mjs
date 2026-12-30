@@ -163,7 +163,7 @@ test("新建派发草稿、会话归档、欢迎页和工作台链接跟随设�
     export { writeDelegationPayload, findDraftLink } from "./src/delegation-payload.js";
     export { archiveConversation } from "./src/conversation.js";
     export { showcasePath } from "./src/welcome-demo.js";
-    export { buildWorkbenchNote } from "./src/workbench-note.js";
+    export { buildWorkbenchNote } from "./src/projects/workbench-note.js";
   `);
   const file = add("任务.md", "- TODO 测试 ^abc");
   const payload = await writeDelegationPayload({ plugin, payloadName: () => "测试.md" },

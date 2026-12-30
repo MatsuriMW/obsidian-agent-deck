@@ -739,7 +739,7 @@ test("记忆看板：多次刷新后拖入文件只触发一次导入弹窗", as
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
 const { buildPlanMarkdown, parsePlan, planSlug, plannerPrompt } = await import('../src/planner.js');
-const { extractTaskBoardGroups } = await import('../src/project-workbench.js');
+const { extractTaskBoardGroups } = await import('../src/projects/workbench.js');
 
 test("解析规划：容忍代码块与前后废话，过长的步骤被截断", () => {
   const plan = parsePlan('```json\n{"title":"上线看板","steps":[{"step":"写接口","acceptance":"接口文档 + 单测通过"},{"step":"接看板","acceptance":"拖动后 md 变化"}]}\n```');
@@ -801,7 +801,7 @@ test("规划提示词强制 JSON，并带一次补救提示", async () => {
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { buildWorkbenchNote } = await import('../src/workbench-note.js');
+const { buildWorkbenchNote } = await import('../src/projects/workbench-note.js');
 
 test("工作台总览：列出看板文件、记忆统计、最近规划，并给出生成入口", () => {
   const text = buildWorkbenchNote({

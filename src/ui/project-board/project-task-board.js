@@ -7,7 +7,7 @@ import {
   BOARD_VIEW_MODES,
   normalizeProjectBoardSettings,
   taskAttentionProfile,
-} from "../../project-attention-model.js";
+} from "../../projects/attention-model.js";
 import {
   createBoardCard,
   createBoardColumnGroup,
@@ -61,7 +61,7 @@ import {
 import { openCreateProjectModal } from "./project-create-modal.js";
 import { openProjectMetaForProject } from "./project-meta-modal.js";
 import { addBoardTodoForProject } from "./project-todo-modal.js";
-import { ProjectTaskIndex } from "../../project-task-index.js";
+import { ProjectTaskIndex } from "../../projects/task-index.js";
 import { ManagedTimers } from "../../core/runtime-guard.js";
 import { resolveWipLimit } from "../../staged-queue.js";
 import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";

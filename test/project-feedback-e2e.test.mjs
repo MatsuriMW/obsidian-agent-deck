@@ -8,8 +8,8 @@ import { cleanupDelegatorDir, writeMockNodeBin } from "./helpers/mock-cli.mjs";
 import { cleanUserPrompt, condenseUserPrompt, isPayloadWrapperPrompt } from "../src/core/prompt-text.js";
 import * as J from "../src/journal.js";
 import { aiRecordGroups, visibleTableEntries } from "../src/ai-records.js";
-import { buildProjectFolderTree } from "../src/session-groups.js";
-import { resolveProjectNote, resolveRegisteredProjectNote } from "../src/project-folders.js";
+import { buildProjectFolderTree } from "../src/projects/session-groups.js";
+import { resolveProjectNote, resolveRegisteredProjectNote } from "../src/projects/folders.js";
 import { DEFAULTS, deepMerge, AGENT_ORDER, journalPath, dayKeyToday } from "../src/constants.js";
 
 const workRoot = path.resolve("/work").split(path.sep).join("/");

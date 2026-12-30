@@ -1,13 +1,13 @@
 // In-place Fractal Task Board model, Markdown extraction, card mutations, and sibling context.
 
-import { AGENTS, truncate } from "./constants.js";
-import { currentLanguage, t } from "./i18n.js";
-import { activeJob } from "./workflow.js";
-import * as J from "./journal.js";
-import { frontmatterEnd, parseMirrorRef } from "./core/outline.js";
-import { taskMention, stripTaskMention } from "./task-mentions.js";
+import { AGENTS, truncate } from "../constants.js";
+import { currentLanguage, t } from "../i18n.js";
+import { activeJob } from "../workflow.js";
+import * as J from "../journal.js";
+import { frontmatterEnd, parseMirrorRef } from "../core/outline.js";
+import { taskMention, stripTaskMention } from "../task-mentions.js";
 import { normalizeJobState } from "./session-groups.js";
-import { parseTaskHandoff } from "./context-core/task-handoff.js";
+import { parseTaskHandoff } from "../context-core/task-handoff.js";
 
 const REDISPATCHABLE_TASK_KEYWORDS = new Set([
   "ERRORED", "FAILED", "CANCELED", "CANCELLED", "NEEDOK",

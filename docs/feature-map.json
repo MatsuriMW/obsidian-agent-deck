@@ -118,7 +118,7 @@
     {
       "id": "project-task-board",
       "title": "跨笔记项目任务看板与注意力刻度尺",
-      "owners": ["src/core/board-search-matcher.js", "src/core/task-timestamp-policy.js", "src/core/attention-time-axis.js", "src/host/project-timeline-collector.js", "src/project-task-index.js", "src/project-task-model.js", "src/project-attention-model.js", "src/ui/project-attention-ruler.js", "src/ui/ruler-header-controls.js", "src/ui/ruler-time-axis-view.js", "src/ui/project-board/project-task-board.js", "src/host/session-paths.js"],
+      "owners": ["src/core/board-search-matcher.js", "src/core/task-timestamp-policy.js", "src/core/attention-time-axis.js", "src/host/project-timeline-collector.js", "src/projects/task-index.js", "src/projects/task-model.js", "src/projects/attention-model.js", "src/ui/project-attention-ruler.js", "src/ui/ruler-header-controls.js", "src/ui/ruler-time-axis-view.js", "src/ui/project-board/project-task-board.js", "src/host/session-paths.js"],
       "cliEntry": null,
       "invariants": ["private: true 笔记零写入零影子文件", "UI 子层 DAG 与 CSS 作用域 1:1 隔离", "无日期项目任务绝不读取 file.stat.mtime", "private/excludedDirs/status: proposed Dream 记忆闭环隔离"],
       "testSuites": ["test/attention-time-axis.test.mjs", "test/board-search-matcher.test.mjs", "test/project-task-board.test.mjs", "test/project-task-index.test.mjs", "test/project-task-model.test.mjs", "test/project-attention-model.test.mjs", "test/project-folders.test.mjs", "test/view-projects.test.mjs", "test/path-layer-properties.test.mjs"],
@@ -143,7 +143,7 @@
     {
       "id": "workbench-waves",
       "title": "项目工作台、多波次协同与问答信箱",
-      "owners": ["src/project-workbench.js", "src/workbench-wave-model.js", "src/staged-queue.js", "src/reply-inbox.js"],
+      "owners": ["src/projects/workbench.js", "src/projects/workbench-wave-model.js", "src/staged-queue.js", "src/reply-inbox.js"],
       "cliEntry": null,
       "invariants": ["写回块号同步波次状态", "多会话发送已写回答须显式选择"],
       "testSuites": ["test/project-workbench.test.mjs", "test/staged-queue.test.mjs", "test/reply-inbox.test.mjs", "test/btw-side-questions.test.mjs"],
@@ -229,7 +229,7 @@
     {
       "id": "mobile-zero-node-shim",
       "title": "移动端零 Node 垫片同态兼容",
-      "owners": ["scripts/esbuild-mobile-shims.mjs", "src/infra/platform.js", "src/project-folders.js"],
+      "owners": ["scripts/esbuild-mobile-shims.mjs", "src/infra/platform.js", "src/projects/folders.js"],
       "cliEntry": null,
       "invariants": ["桌面 Node 与零 Node 移动端 bundle 路径语义 1:1 一致", "移动端仅限阅读与轻管理"],
       "testSuites": ["test/mobile-compat.test.mjs", "test/path-layer-properties.test.mjs"],

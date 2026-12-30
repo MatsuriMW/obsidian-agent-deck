@@ -9,7 +9,7 @@ import { readScheduledClaim } from "./scheduled-delegation.js";
 import { setAmbientSession } from "./staged-queue.js";
 import { payloadName as buildPayloadName } from "./delegation-payload.js";
 import { destinations } from "./workflow.js";
-import { folderExists, normalizeProjectFolder, projectFolderForName, resolveDispatchFolder, sameFolder, suggestProjectForTask } from "./project-folders.js";
+import { folderExists, normalizeProjectFolder, projectFolderForName, resolveDispatchFolder, sameFolder, suggestProjectForTask } from "./projects/folders.js";
 import { TERMINAL_REGISTRY, TERMINAL_NAME, getTerminalOptions, pickTerminal, openTerminal, cliProcess, focusCliSession } from "./terminals.js";
 import { RunTrace } from "./trace.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";

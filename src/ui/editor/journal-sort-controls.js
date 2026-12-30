@@ -2,7 +2,7 @@
 import { Menu } from "obsidian";
 import { StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import { unregisteredJournalFolders } from "../../project-folders.js";
+import { unregisteredJournalFolders } from "../../projects/folders.js";
 import { openAddProjectFolder } from "../modals/project-folder-modal.js";
 import { journalPath, isDailyJournalPath } from "../../constants.js";
 import { splitFrontMatterLines } from "../../journal-policy.js";

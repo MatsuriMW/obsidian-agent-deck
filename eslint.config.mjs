@@ -60,19 +60,19 @@ const OBSIDIAN_PATH_SYNTAX_RULES = [
 const SIDEBAR_DETAILS_SYNTAX_GUARDS = [
   {
     selector: "MemberExpression[computed=true][object.property.name='details']:not([property.type='Literal'][property.raw=/^\\d+$/])",
-    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct *.details[key] lookup (breaks Windows drive casing and /private aliases).",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/projects/folders.js instead of direct *.details[key] lookup (breaks Windows drive casing and /private aliases).",
   },
   {
     selector: "MemberExpression[computed=true][object.type='LogicalExpression'][object.left.property.name='details']:not([property.type='Literal'][property.raw=/^\\d+$/])",
-    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct (*.details || {})[key] lookup (breaks Windows drive casing and /private aliases).",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/projects/folders.js instead of direct (*.details || {})[key] lookup (breaks Windows drive casing and /private aliases).",
   },
   {
     selector: "MemberExpression[computed=true][object.type='LogicalExpression'][object.left.type='Identifier'][object.left.name=/^(?:details|spDetails|sidebarDetails)$/]:not([property.type='Literal'][property.raw=/^\\d+$/])",
-    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct (details || {})[key] lookup (breaks Windows drive casing and /private aliases).",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/projects/folders.js instead of direct (details || {})[key] lookup (breaks Windows drive casing and /private aliases).",
   },
   {
     selector: "MemberExpression[computed=true][object.type='Identifier'][object.name=/^(?:details|spDetails|sidebarDetails)$/]:not([property.type='Literal'][property.raw=/^\\d+$/])",
-    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct details[key] lookup (breaks Windows drive casing and /private aliases).",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/projects/folders.js instead of direct details[key] lookup (breaks Windows drive casing and /private aliases).",
   },
 ];
 
@@ -255,7 +255,7 @@ export default [
       "src/context-core/**/*.js",
       ...OBSIDIAN_HOST_ALLOWLIST,
       "src/main.js",
-      "src/project-folders.js",
+      "src/projects/folders.js",
       "src/harness-detect.js",
     ],
     rules: {
@@ -271,7 +271,7 @@ export default [
   },
   // 2b. Narrow owner allowlist for details[key] (project-folders owns canonical sidebar details; harness-detect owns probe map)
   {
-    files: ["src/project-folders.js", "src/harness-detect.js"],
+    files: ["src/projects/folders.js", "src/harness-detect.js"],
     rules: {
       "no-restricted-syntax": [
         "error",

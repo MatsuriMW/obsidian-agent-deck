@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { writeMockNodeBin, rmDirSafe } from "./helpers/mock-cli.mjs";
-import { normalizeProjectFolder } from "../src/project-folders.js";
+import { normalizeProjectFolder } from "../src/projects/folders.js";
 import { AGENT_ORDER, dayKey } from "../src/constants.js";
 import * as J from "../src/journal.js";
 

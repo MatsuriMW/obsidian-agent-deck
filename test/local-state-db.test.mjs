@@ -24,7 +24,7 @@ import { JournalSync } from "../src/sync.js";
 import { canWriteSession } from "../src/journal-session-state.js";
 import { AGENT_ORDER, DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
 import { HISTORY_SCOPE_VERSION } from "../src/history-scope.js";
-import { sidebarProjectKey } from "../src/project-folders.js";
+import { sidebarProjectKey } from "../src/projects/folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { loadNodeSqlite } from "../src/infra/sqlite.js";
 import { FTS_SCHEMA_VERSION } from "../src/context-core/fts-index.js";
@@ -989,7 +989,7 @@ test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归�
     export { AgentUsage } from "./src/readers.js";
     export { JournalSync } from "./src/sync.js";
     export { canWriteSession } from "./src/journal-session-state.js";
-    export { sessionProjectResolver } from "./src/project-folders.js";
+    export { sessionProjectResolver } from "./src/projects/folders.js";
   `);
   await withTempDir(async home => {
     const codex = path.join(home, ".codex");

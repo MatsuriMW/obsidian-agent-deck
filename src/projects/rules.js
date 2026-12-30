@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { t } from "./i18n.js";
+import { t } from "../i18n.js";
 import {
   detectEol,
   isAbsPath,
@@ -14,7 +14,7 @@ import {
   stripBom,
   stripWinPrefix,
   writeAtomicSync,
-} from "./infra/platform.js";
+} from "../infra/platform.js";
 
 const PROJECT_RULE_FILENAMES = Object.freeze(["AGENTS.md", "CLAUDE.md"]);
 

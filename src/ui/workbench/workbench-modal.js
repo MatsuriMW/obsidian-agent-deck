@@ -12,7 +12,7 @@ import { pickBackgroundDelegateTarget } from "../../harness-detect.js";
 import { collectFolderOptions, resolveTaskProjectState } from "../project-folder-picker.js";
 import { renderModalHead } from "../ui-primitives.js";
 import { patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderForName, resolveProjectForTask, sameFolder } from "../../project-folders.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderForName, resolveProjectForTask, sameFolder } from "../../projects/folders.js";
 import { mentionTrigger, stripTaskMention } from "../../task-mentions.js";
 import { destinations, defaultDestination } from "../../workflow.js";
 import { JOURNAL_PROVIDERS, detectJournalProviders, resolveJournalProvider, runJournalModel } from "../../llm.js";
@@ -33,7 +33,7 @@ import {
   detectStageScopeOverlaps,
   staggerConflictingStages,
   isQuotaOrProviderErrorText,
-} from "../../project-workbench.js";
+} from "../../projects/workbench.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 function extractGoalFromBlock(block, trigger) {

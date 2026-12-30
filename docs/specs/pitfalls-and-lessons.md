@@ -9,7 +9,7 @@
 
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时须将窄范围 `@` 补全重排到内部 `suggests` 前列，卸载时按对象移除（升级 Obsidian 须复测未公开 `suggests`）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于显示当前条目；须以 `lineStatus` 返回同一会话且含 token 为准，不活跃会话须从备用元数据合成输入+输出 token。
-- **嵌套写锁死锁**：在已持有 `serializeNote` 文件写锁的回调函数内（如 [`src/project-task-actions.js`](../../src/project-task-actions.js)）严禁再调 `updateNote`，须统一走 `applyNoteUpdate` 避免自身死锁。
+- **嵌套写锁死锁**：在已持有 `serializeNote` 文件写锁的回调函数内（如 [`src/projects/task-actions.js`](../../src/projects/task-actions.js)）严禁再调 `updateNote`，须统一走 `applyNoteUpdate` 避免自身死锁。
 - **软链接穿透与大小写不敏感隐私绕过**：`resolveNearestRealPath`（[`src/infra/platform.js`](../../src/infra/platform.js)）解析相对 `readlinkSync` 目标前必须先对父目录 `realpathSync.native`，且超 40 跳/循环/读失败必须返回 `""` Fail-Closed；大小写不敏感库（macOS / Windows）查笔记前统一经 `vaultEntry` 还原规范 `.path`，避免 `getAbstractFileByPath` 大小写漏判绕过 `private: true` 防护。
 - **锁外等待模型 + 局部扫描**：LLM 调用必须在按文件写锁（[`src/note-updates.js`](../../src/note-updates.js)）外执行，返回后校验笔记变更并避开 IME 组字；长日志仅查受影响行与块尾偏移，避免 O(N²) 全篇重扫。
 - **控制消息、标题保护与缓存同步**：Codex `send_user_message_question_reply` 与 DSH 系统注入统一由 `src/core/prompt-text.js` 剥离/提取；Antigravity 服务重启通知后无工具闲置应答须忽略（`pendingServerRestart` 随缓存 `psr` 持久化）；`sessionRecordSpan` 取 `Math.max(meta.lastAt, roundLastAt)`，`JournalSync` 按 `originDay` 取段防跨午夜丢起点；`autoLogState.key` 带 `**...**`，跨插件对齐去重须剥粗规范化；保留用户改过的 AI 标题跳过空格压缩与时间前缀剥离，改动解析规则须递增 `USAGE_CACHE_VERSION`。
@@ -29,6 +29,6 @@
   - CM6 扩展引入 `t as tr` 时，事务参数统一命名 `tx` 防遮蔽；`<button>` 省略号用 `display: inline-block`（非 `flex`）；`.ad-settings .ad-btn` 显式声明底色盖过 Obsidian `button:not(.clickable-icon)`；`openExternalAsync(url)` 须异步等待 scheme 唤起结果；`src/menubar.swift` 为 `src/menubar/*.swift` 合成产物，改动必须落入分片源文件。
   - **共享 CSS Token 容器与 `ui-shared` 边界**：`base/pills.css` / `base/inline-note.css` 顶层只声明 `--*` 变量的容器选择器（如 `.ad-review`、`.ad-memory-board`）由 `ignoreTopLevelTokenScopes` 排除出共享类，避免视图根类泄漏；`src/ui/` 根目录 6 个 `ui-shared` 文件必须保持对 13 个界面子目录零反向导入。
   - **项目看板加载占位与签名去重**：切换无缓存项目时严禁先用空快照写入 `_lastRenderSig` 再在 `_renderSnapshot` 外覆写 `_summaryEl`——真实快照返回空项目时会因签名一致短路导致永久卡在「正在读取项目任务…」；加载态须作为一等字段（`snapshot.loading`）纳入渲染与 `computeBoardRenderSig`，出错分支亦须退出加载态。
-- **项目任务索引冷扫抗饿死与候选收口（`src/project-task-index.js`）**：大库冷启动须采用受控并发读盘与在途单文件去重（`_reading`），并将结构性失效（`_structureRevision`）与单文件改动（`_fileGen`）解耦；无关笔记事件、未改变拓扑的 `metadataCache.resolved` 以及 `ui.projectBoard.*` 等无关设置保存不得清空已解析缓存或打断冷扫，中途脏文件仅在末尾做有界重读；`_candidateFilesFor` 须按目标项目过滤 frontmatter 并仅沿 `#^` 块引用展开镜像，同时严守 `private: true` 零缓存零写入（含扫描中途切私密）与无日期任务绝不读 `file.stat.mtime`。
+- **项目任务索引冷扫抗饿死与候选收口（`src/projects/task-index.js`）**：大库冷启动须采用受控并发读盘与在途单文件去重（`_reading`），并将结构性失效（`_structureRevision`）与单文件改动（`_fileGen`）解耦；无关笔记事件、未改变拓扑的 `metadataCache.resolved` 以及 `ui.projectBoard.*` 等无关设置保存不得清空已解析缓存或打断冷扫，中途脏文件仅在末尾做有界重读；`_candidateFilesFor` 须按目标项目过滤 frontmatter 并仅沿 `#^` 块引用展开镜像，同时严守 `private: true` 零缓存零写入（含扫描中途切私密）与无日期任务绝不读 `file.stat.mtime`。
 - **启动顺序与跨层导入红线**：`onload()` 恢复 `this.jobs` 前防空 `jobs` 覆盖写盘；`applySharedJournalPolicy` 对 `settingTab`/`activeTab` 判空；`constants.js` 禁反向导入 `journal-policy.js`（防 L1→L3 循环依赖）；共用 `loadNodeSqlite`、`inCode` 与 `agent-watchers.js`。
 - **i18n 模块顶层冻结红线（`checkNoModuleLevelI18n`）**：禁止在模块顶层（函数/方法/箭头函数外）调用 `t()`/`tr()`，否则会在 `setLanguage()` 前把英文界面的词条冻结为中文；动态词表（`AGENTS.where`、`MODEL_CATALOG`、`MEMORY_KINDS`/`MEMORY_LABELS`、`CONFIRM_FIRST`/`DIRECT_EXECUTE`）与纯 Node `context-core` 双语输出由 `test/i18n.test.mjs` 统一守护。

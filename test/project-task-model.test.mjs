@@ -15,7 +15,7 @@ import {
   rewriteTaskLineEstimate,
   rewriteTaskLinePriority,
   rewriteTaskLineTitle,
-} from "../src/project-task-model.js";
+} from "../src/projects/task-model.js";
 
 const projects = { Alpha: ["alpha"], Beta: ["beta"], Both: ["alpha", "beta"] };
 const parse = (text, sourcePath, options = {}) => parseProjectTaskSource(text, {

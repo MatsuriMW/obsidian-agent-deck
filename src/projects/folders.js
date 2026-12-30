@@ -6,18 +6,18 @@
 
 import fs from "fs";
 import path from "path";
-import { extractWikilinkRefs } from "./core/outline.js";
-import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./infra/platform.js";
+import { extractWikilinkRefs } from "../core/outline.js";
+import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "../infra/platform.js";
 import {
   canPickNativeFile as hostCanPickNativeFile,
   canPickNativeFolder as hostCanPickNativeFolder,
   pickNativeFile as hostPickNativeFile,
   pickNativeFolder as hostPickNativeFolder,
-} from "./host/host-bridge.js";
-import { extractWorktreeRepoHint, isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./host/session-paths.js";
-import { isPathExcluded, normalizeProjectKey } from "./core/memory-query-core.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { formatHostProjectLabel } from "./remote-ssh/host-labels.js";
+} from "../host/host-bridge.js";
+import { extractWorktreeRepoHint, isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "../host/session-paths.js";
+import { isPathExcluded, normalizeProjectKey } from "../core/memory-query-core.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { formatHostProjectLabel } from "../remote-ssh/host-labels.js";
 
 export { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix };
 

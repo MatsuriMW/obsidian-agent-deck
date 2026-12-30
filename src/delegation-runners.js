@@ -6,7 +6,7 @@ import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { redactSecrets, spawnCli, execCli } from "./security.js";
 import { scrubConflictingAuthEnv } from "./cli-env.js";
 import { currentLanguage } from "./i18n.js";
-import { sameFolder } from "./project-folders.js";
+import { sameFolder } from "./projects/folders.js";
 
 function runnerEnv() {
   const env = cleanEnv();

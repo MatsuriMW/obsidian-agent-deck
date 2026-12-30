@@ -10,10 +10,10 @@ import { SUMMARY_VERSION } from "./usage-store.js";
 import { vaultConfigDir } from "./host/host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "./infra/platform.js";
-import { extractConciseSummary } from "./project-attention-model.js";
-import { canLinkJournalFolder, journalFolderLinks, projectFolderEntries, projectNameForFolder, sameFolder, sidebarProjectKey } from "./project-folders.js";
-import { resolveEffectiveProjectMeta } from "./project-rules.js";
-import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "./session-groups.js";
+import { extractConciseSummary } from "./projects/attention-model.js";
+import { canLinkJournalFolder, journalFolderLinks, projectFolderEntries, projectNameForFolder, sameFolder, sidebarProjectKey } from "./projects/folders.js";
+import { resolveEffectiveProjectMeta } from "./projects/rules.js";
+import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "./projects/session-groups.js";
 import { normalizeProjectRoot } from "./host/session-paths.js";
 import { activeJob } from "./workflow.js";
 
