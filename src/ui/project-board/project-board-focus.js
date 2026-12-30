@@ -8,7 +8,7 @@ import {
   formatDisplaySummary,
   paginateSummaryList,
 } from "../../projects/attention-model.js";
-import { flashRulerTarget, renderStepRuler } from "../project-attention-ruler.js";
+import { flashRulerTarget, renderStepRuler } from "../attention-ruler/attention-ruler.js";
 import { triggerCardAiPrompt } from "./project-board-actions.js";
 import { createBoardCard, renderBoardMarkdown, updateBoardCard } from "./project-board-cards.js";
 import { patchAttr, patchClass, patchText } from "../../core/ui-reactive.js";

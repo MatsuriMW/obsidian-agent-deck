@@ -16,7 +16,7 @@ import {
   normalizeProjectBoardLayout,
   reorderBoardColumns,
 } from "../../projects/attention-model.js";
-import { hasVisibleProjectTaskBoard } from "../project-attention-ruler.js";
+import { hasVisibleProjectTaskBoard } from "../attention-ruler/attention-ruler.js";
 import { batchDispatchBoardTasks, renderBoardBulkBar } from "./project-board-actions.js";
 import { sidebarProjectKey } from "../../projects/folders.js";
 import { normalizeProjectRoot } from "../../host/session-paths.js";

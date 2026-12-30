@@ -15,7 +15,7 @@ import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, API_
 import { DEFAULT_CUSTOM_CONCLUSION_PROMPT, previewConclusion } from "../../journal/conclusion.js";
 import { detectObsidianDailyTemplate } from "../../journal/policy.js";
 import { worklogInstruction } from "../../journal/daily-worklog.js";
-import { VaultMarkdownPickerModal } from "../modals/journal-setup-modal.js";
+import { VaultNotePickerModal } from "../modals/vault-pickers.js";
 import { isDesktopHost } from "../../host/host-bridge.js";
 import { isSpiralInstalled } from "../../journal/spiral-compat.js";
 import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderSourceScanCard } from "./record-agents.js";
@@ -156,9 +156,9 @@ function renderJournalArchiveCard(tab, body, s, p) {
         inp.onchange = () => { p.updateJournalPolicy?.({ templatePath: inp.value.trim(), configured: true }); };
         const pick = row.createEl("button", { cls: "ad-btn", text: t("选择文件"), attr: { type: "button" } });
         pick.onclick = () => {
-          new VaultMarkdownPickerModal(tab.app, (file) => {
+          new VaultNotePickerModal(tab.app, "", (file) => {
             Promise.resolve(p.updateJournalPolicy?.({ templatePath: file.path, configured: true })).then(() => tab.display());
-          }).open();
+          }, { placeholder: t("输入模板笔记路径或文件名…"), returnFile: true }).open();
         };
       });
     } else if (policy.templateSource === "custom") {

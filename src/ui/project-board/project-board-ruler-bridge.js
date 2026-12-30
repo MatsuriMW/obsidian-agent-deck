@@ -26,7 +26,7 @@ import {
   renderAttentionRuler,
   renderPinDock,
   runRulerJump,
-} from "../project-attention-ruler.js";
+} from "../attention-ruler/attention-ruler.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
 
 function findSidebarSessionEl(plugin, { agent = "", sid = "" } = {}) {

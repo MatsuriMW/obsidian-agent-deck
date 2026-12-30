@@ -1145,7 +1145,8 @@ const {
   writeProjectRuleFile,
 } = await loadPluginBundle(`
   export * from "./src/projects/rules.js";
-  export * from "./src/ui/project-board/project-meta-modal.js";
+  export * from "./src/ui/modals/project-rules-modal.js";
+  export * from "./src/ui/modals/vault-pickers.js";
   export { canPickNativeFile, pickNativeFile } from "./src/projects/folders.js";
   export { setLanguage } from "./src/i18n.js";
 `);

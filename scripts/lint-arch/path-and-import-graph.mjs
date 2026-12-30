@@ -17,6 +17,7 @@ const UI_PRESENTATION_FILE_RE = /^(?:ui\/(?!settings\/).+\.js|(?:main|menubar\/[
 
 export const UI_SUBLAYER_ALLOW = {
   "ui-shared": new Set(["ui-shared"]),
+  "attention-ruler": new Set(["attention-ruler", "ui-shared"]),
   keyword: new Set(["keyword", "ui-shared"]),
   modals: new Set(["modals", "ui-shared"]),
   conversation: new Set(["conversation", "ui-shared"]),
@@ -25,11 +26,11 @@ export const UI_SUBLAYER_ALLOW = {
   memory: new Set(["memory", "ui-shared"]),
   "record-views": new Set(["record-views", "ui-shared", "keyword"]),
   "fractal-board": new Set(["fractal-board", "ui-shared", "keyword"]),
-  "project-board": new Set(["project-board", "ui-shared", "keyword"]),
+  "project-board": new Set(["project-board", "ui-shared", "keyword", "modals", "attention-ruler"]),
   settings: new Set(["settings", "ui-shared", "modals"]),
   editor: new Set(["editor", "ui-shared", "modals", "record-views", "fractal-board"]),
   workbench: new Set(["workbench", "ui-shared", "editor"]),
-  sidebar: new Set(["sidebar", "ui-shared", "modals", "editor", "project-board"]),
+  sidebar: new Set(["sidebar", "ui-shared", "modals", "editor", "attention-ruler"]),
 };
 
 export function uiSublayerOfRel(rel) {

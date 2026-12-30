@@ -9,7 +9,7 @@ import {
   normalizeProjectBoardSettings,
   taskAttentionProfile,
 } from "../../projects/attention-model.js";
-import { hasVisibleProjectTaskBoard } from "../project-attention-ruler.js";
+import { hasVisibleProjectTaskBoard } from "../attention-ruler/attention-ruler.js";
 import {
   createBoardCard,
   createBoardColumnGroup,
@@ -59,9 +59,9 @@ import {
   renderProgressStage,
   renderPublishStage,
 } from "./project-board-stages.js";
-import { openCreateProjectModal } from "./project-create-modal.js";
-import { openProjectMetaForProject } from "./project-meta-modal.js";
-import { TodoProjectPickerModal, addBoardTodoForProject } from "./project-todo-modal.js";
+import { openCreateProjectModal } from "../modals/project-create-modal.js";
+import { openProjectMetaForProject } from "../modals/project-rules-modal.js";
+import { TodoProjectPickerModal, addBoardTodoForProject } from "../modals/project-todo-modal.js";
 import { ProjectTaskIndex } from "../../projects/task-index.js";
 import { ManagedTimers } from "../../core/runtime-guard.js";
 import { resolveWipLimit } from "../../delegation/staged-queue.js";

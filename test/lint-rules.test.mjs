@@ -585,19 +585,21 @@ test("scripts/lint-arch.mjs UI_SUBLAYER_ALLOW and checkUiSublayerBoundaries enfo
     "ui/memory/memory-board.js": 'import "../sidebar/view.js"; export const a = 1;',
     "ui/editor/editor.js": 'import "../sidebar/view-projects.js"; export const b = 1;',
     "ui/ui-primitives.js": 'import "./modals/dialog.js"; export const c = 1;',
+    "ui/sidebar/view.js": 'import "../project-board/project-task-board.js"; export const d = 1;',
   });
   const subErrs = arch.checkUiSublayerBoundaries(badUiGraph);
   assert.ok(subErrs.some((e) => e.includes('unregistered sub-layer "rogue"')));
   assert.ok(subErrs.some((e) => e.includes("src/ui/memory/memory-board.js") && e.includes("sidebar")));
   assert.ok(subErrs.some((e) => e.includes("src/ui/editor/editor.js") && e.includes("sidebar")));
   assert.ok(subErrs.some((e) => e.includes("src/ui/ui-primitives.js") && e.includes("modals")));
-  assert.equal(subErrs.length, 4);
+  assert.ok(subErrs.some((e) => e.includes("src/ui/sidebar/view.js") && e.includes("project-board")));
+  assert.equal(subErrs.length, 5);
 
   const okUiGraph = arch.buildImportGraph({
     "ui/sidebar/view.js": [
       'import "../modals/dialog.js";',
       'import "../editor/journal-sort-controls.js";',
-      'import "../project-board/project-meta-modal.js";',
+      'import "../attention-ruler/attention-ruler.js";',
       'import "../icons.js";',
       'import "./view-cards.js";',
       'import "../../constants.js";',

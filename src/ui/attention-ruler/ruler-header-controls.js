@@ -1,9 +1,9 @@
 // Shared Attention Ruler header controls (ui-shared):
 // mode toggle (Status | Time), window presets (7d/30d/90d/all), layer toggles, undated pill, and search hit stepper.
 
-import { TIME_AXIS_WINDOWS, normalizeTimeAxisLayers, normalizeTimeAxisWindow } from "../core/attention-time-axis.js";
-import { patchAttr, patchClass, patchText } from "../core/ui-reactive.js";
-import { t } from "../i18n.js";
+import { TIME_AXIS_WINDOWS, normalizeTimeAxisLayers, normalizeTimeAxisWindow } from "../../core/attention-time-axis.js";
+import { patchAttr, patchClass, patchText } from "../../core/ui-reactive.js";
+import { t } from "../../i18n.js";
 
 function getLayerDefs() {
   return [

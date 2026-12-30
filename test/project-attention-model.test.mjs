@@ -503,7 +503,7 @@ const {
   runRulerJump,
   setLanguage,
 } = await loadPluginBundle(`
-  export * from "./src/ui/project-attention-ruler.js";
+  export * from "./src/ui/attention-ruler/attention-ruler.js";
   export { setLanguage } from "./src/i18n.js";
 `);
 setLanguage("en");
