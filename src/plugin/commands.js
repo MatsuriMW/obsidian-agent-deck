@@ -5,7 +5,7 @@ import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "
 import * as J from "../journal/index.js";
 import { t } from "../i18n.js";
 import { selectedTaskLines, openBatchStatusMenu, populateBatchStatusMenu } from "../ui/keyword/task-status.js";
-import { jumpBackToBoard } from "../ui/project-board/project-board-chrome.js";
+import { jumpBackToBoard } from "../ui/project-board/board-jump-bridge.js";
 import { activeJob } from "../delegation/workflow.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 

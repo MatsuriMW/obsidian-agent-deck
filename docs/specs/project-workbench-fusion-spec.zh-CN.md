@@ -2,7 +2,7 @@
 
 > 基线：**v1.28.1**（2026-12-29）｜ 状态：已落地
 > 适用仓库：`obsidian-agent-deck`（不改动 `nautilus-spiral`）
-> 管辖模块：`src/core/{board-search-matcher,task-timestamp-policy,attention-time-axis}.js`、`src/host/project-timeline-collector.js`、`src/projects/attention-model.js`、`src/projects/rules.js`、`src/projects/task-model.js`、`src/projects/task-index.js`、`src/projects/task-actions.js`、`src/ui/attention-ruler/{attention-ruler,ruler-header-controls,ruler-time-axis-view}.js`、`src/ui/modals/{project-create-modal,project-rules-modal,project-todo-modal,vault-pickers}.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-layout,project-board-ruler-bridge,project-board-search-bar,project-board-stages,project-task-board}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
+> 管辖模块：`src/core/{board-search-matcher,task-timestamp-policy,attention-time-axis}.js`、`src/host/project-timeline-collector.js`、`src/projects/attention-model.js`、`src/projects/rules.js`、`src/projects/task-model.js`、`src/projects/task-index.js`、`src/projects/task-actions.js`、`src/ui/attention-ruler/{attention-ruler,ruler-header-controls,ruler-time-axis-view}.js`、`src/ui/modals/{project-create-modal,project-rules-modal,project-todo-modal,vault-pickers}.js`、`src/ui/project-board/{board-controller,board-jump-bridge,board-layout-persistence,board-snapshot-renderer,project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-layout,project-board-ruler-bridge,project-board-search-bar,project-board-stages,project-task-board}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
 > 范围：定义 Agent Deck 项目任务看板与侧栏项目文件夹视图的交互与数据契约，守住 **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。
 
 ---
@@ -43,8 +43,12 @@ L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
   ├── src/ui/project-board/project-board-search-bar.js   # 看板实时搜索框（IME 保护、120ms 防抖、/ 聚焦、Esc 清空、Enter/Shift+Enter 步进）
   ├── src/ui/project-board/project-board-cards.js    # 看板/大纲卡片、面包屑、三选一审批、证据关口、内联 ❓ 回复、6 点展开、技术详情
   ├── src/ui/project-board/project-board-focus.js    # 黑白可拖拽海拔浮窗（含嵌入降级）、专注批阅双栏、4 秒撤回 Toast
-  ├── src/ui/project-board/project-task-board.js     # 吸顶 3 层、6 视图状态机、__all__ 聚合、顺序冻结、键盘流、单卡海拔作用域
-  ├── src/ui/project-board/project-board-{actions,chrome,layout,stages}.js · project-{create,meta,todo}-modal.js
+  ├── src/ui/project-board/project-task-board.js     # 看板视图生命周期壳、嵌入式挂载与对外 API 门面
+  ├── src/ui/project-board/board-controller.js       # 状态初始化、导航历史、快添/日志/状态写入、搜索与时间轴加载
+  ├── src/ui/project-board/board-snapshot-renderer.js # 过滤、注意力画像、阶段/专注分发与快照 DOM 协调
+  ├── src/ui/project-board/board-layout-persistence.js # 单项目布局持久化、恢复/清除与列序同步
+  ├── src/ui/project-board/board-jump-bridge.js      # 来源跳转返回条与侧栏项目高亮双向联动
+  ├── src/ui/project-board/project-board-{actions,chrome,layout,stages}.js · src/ui/modals/{project-create-modal,project-rules-modal,project-todo-modal,vault-pickers}.js
   └── src/ui/sidebar/{view,view-projects,view-cards}.js # 侧栏项目页刻度尺、Pin Dock、1 击循环优先级、阻塞直达、字阶分级
 样式与动效（100% 过 lint-design.mjs & checkCssViewOwnership）
   └── src/styles/{base/tokens.css, base/attention-ruler.css, views/project-task-board.css, views/project-board-cards.css, views/project-board-focus.css, views/sidebar-cards.css, base/motion.css}

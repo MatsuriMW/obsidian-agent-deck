@@ -447,7 +447,7 @@ export function renderBoardQuickAddBar(doc, wrap, { widget }) {
   return addAgents;
 }
 
-export function renderBoardBulkBar(doc, wrap, { widget, cardId, selection }) {
+export function renderFractalBulkBar(doc, wrap, { widget, cardId, selection }) {
   const allCards = widget.model.columns.flatMap((col) => col.cards);
   const liveIds = new Set(allCards.map(cardId).filter(Boolean));
   for (const id of [...selection]) if (!liveIds.has(id)) selection.delete(id);

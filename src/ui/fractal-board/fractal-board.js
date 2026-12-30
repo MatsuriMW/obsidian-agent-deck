@@ -35,7 +35,7 @@ import {
   renderBoardHeader,
   renderBoardWaveBanner,
   renderBoardQuickAddBar,
-  renderBoardBulkBar,
+  renderFractalBulkBar,
   renderBoardColumnsAndCards,
   setupBoardColumnLayout,
 } from "./fractal-board-dom.js";
@@ -544,7 +544,7 @@ class TaskBoardWidget extends WidgetType {
     const addAgents = renderBoardQuickAddBar(doc, wrap, { widget: this });
     const cardId = (card) => boardSelectionId(card);
     const selection = this.selectionSet();
-    const { checkInputs, colChecks, disarmDelete, syncBulk } = renderBoardBulkBar(doc, wrap, {
+    const { checkInputs, colChecks, disarmDelete, syncBulk } = renderFractalBulkBar(doc, wrap, {
       widget: this,
       cardId,
       selection,

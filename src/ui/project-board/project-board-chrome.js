@@ -1,6 +1,5 @@
-// Workbench chrome: sticky header, tabs, overflow menu, keyboard nav, toast, ruler section, jump-back & project sync.
+// Workbench chrome: sticky header, tabs, overflow menu, keyboard nav, toast, project options, and status refresh.
 import { Menu } from "obsidian";
-import { truncate } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { setLucide } from "../icons.js";
 import { createSelectFieldShell } from "../form-shells.js";
@@ -10,83 +9,14 @@ import {
   ALL_PROJECTS_ID,
   BOARD_COLUMN_IDS,
   MAX_PINNED_ITEMS,
-  PROJECT_TASK_BOARD_TYPE,
-  boardLayoutEquals,
   normalizeBoardColumnOrder,
-  normalizeProjectBoardLayout,
-  reorderBoardColumns,
 } from "../../projects/attention-model.js";
-import { hasVisibleProjectTaskBoard } from "../attention-ruler/attention-ruler.js";
+import { findSavedProjectLayout } from "./board-layout-persistence.js";
 import { batchDispatchBoardTasks, renderBoardBulkBar } from "./project-board-actions.js";
-import { sidebarProjectKey } from "../../projects/folders.js";
 import { normalizeProjectRoot } from "../../host/session-paths.js";
 import { openKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
-import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-
-/**
- * Record source jump context and show a compact floating return bar on the opened note leaf.
- */
-export function recordBoardJumpBack(plugin, { boardLeaf = null, targetLeaf = null, projectId = "", viewMode = "", cardKey = "", cardTitle = "" } = {}) {
-  const ui = resolveKernelContext(plugin).ui;
-  if (!ui) return;
-  if (ui._jumpBackEl?.remove) {
-    try { ui._jumpBackEl.remove(); } catch { /* ignore */ }
-    ui._jumpBackEl = null;
-  }
-  ui._boardJumpBack = { boardLeaf, projectId, viewMode, cardKey, cardTitle };
-  const container = targetLeaf?.view?.containerEl;
-  if (!container || typeof container.createDiv !== "function") return;
-  const bar = container.createDiv({ cls: "ad-ptb-jumpback" });
-  const backBtn = bar.createEl("button", {
-    cls: "ad-ptb-jumpback__btn",
-    text: cardTitle ? t("← 返回看板：{title}", { title: truncate(cardTitle, 22) }) : t("← 返回项目看板"),
-    attr: { type: "button" },
-  });
-  backBtn.addEventListener("click", (e) => {
-    e?.stopPropagation?.();
-    void jumpBackToBoard(plugin);
-  });
-  const closeBtn = bar.createEl("button", {
-    cls: "ad-ptb-jumpback__close",
-    text: "×",
-    attr: { type: "button", title: t("关闭"), "aria-label": t("关闭") },
-  });
-  closeBtn.addEventListener("click", (e) => {
-    e?.stopPropagation?.();
-    bar.remove?.();
-    if (ui._jumpBackEl === bar) ui._jumpBackEl = null;
-  });
-  ui._jumpBackEl = bar;
-}
-
-export async function jumpBackToBoard(plugin) {
-  const ctx = resolveKernelContext(plugin);
-  const info = ctx.ui?._boardJumpBack;
-  const app = ctx.host?.app;
-  if (!info || !app?.workspace) return false;
-  if (ctx.ui?._jumpBackEl?.remove) {
-    try { ctx.ui._jumpBackEl.remove(); } catch { /* ignore */ }
-    ctx.ui._jumpBackEl = null;
-  }
-  const leaves = app.workspace.getLeavesOfType?.(PROJECT_TASK_BOARD_TYPE) || [];
-  const leaf = (info.boardLeaf && leaves.includes(info.boardLeaf)) ? info.boardLeaf : leaves[0];
-  if (leaf) {
-    await app.workspace.revealLeaf?.(leaf);
-    if (leaf.view && typeof leaf.view._jumpToCard === "function" && info.cardKey) {
-      if (info.viewMode && leaf.view._viewMode !== info.viewMode && typeof leaf.view._setViewMode === "function") {
-        leaf.view._setViewMode(info.viewMode);
-      }
-      leaf.view._jumpToCard(info.cardKey);
-    }
-    return true;
-  }
-  if (typeof ctx.ui?.openProjectTaskBoard === "function") {
-    await ctx.ui.openProjectTaskBoard({ project: info.projectId || "", viewMode: info.viewMode || "board" });
-    return true;
-  }
-  return false;
-}
+import { patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 
 /**
  * Show a 4-second undo toast via ManagedTimers.
@@ -219,81 +149,6 @@ function openBoardOverflowMenu(event, {
   menu.showAtMouseEvent(event);
 }
 
-/** Resolve canonical persistence key for a project's saved board layout. */
-function resolveProjectLayoutKey(project) {
-  if (!project) return "";
-  if (project.isAll || project.id === ALL_PROJECTS_ID) return ALL_PROJECTS_ID;
-  if (project.cwd) return sidebarProjectKey({ cwd: project.cwd, id: project.id, name: project.name });
-  if (project.notePath) return `note:${project.notePath}`;
-  return project.id ? `id:${project.id}` : "";
-}
-
-/** Look up a project's saved board layout with legacy id fallback. */
-function findSavedProjectLayout(pb, project) {
-  const layouts = pb?.projectLayouts;
-  if (!layouts || !project) return null;
-  const key = resolveProjectLayoutKey(project);
-  if (key && layouts[key]) return normalizeProjectBoardLayout(layouts[key], pb);
-  if (project.id && layouts[`id:${project.id}`]) return normalizeProjectBoardLayout(layouts[`id:${project.id}`], pb);
-  if (project.id && layouts[project.id]) return normalizeProjectBoardLayout(layouts[project.id], pb);
-  return null;
-}
-
-/** Capture current active board layout state for saving on the current project. */
-function captureBoardLayout(board, pb) {
-  const eff = typeof board._effectiveLayout === "function" ? board._effectiveLayout(pb) : pb;
-  return normalizeProjectBoardLayout({
-    viewMode: board._viewMode,
-    columnOrder: eff.columnOrder,
-    tabOrder: eff.tabOrder,
-    altitude: eff.altitude,
-    timelineOrder: board._timelineOrder || eff.timelineOrder || pb.timelineOrder,
-    focusSplitRatio: board._focusSplitRatio,
-    includeExternal: board._includeExternal,
-    sourceFilter: board._sourceFilter,
-    agentFilter: board._agentFilter,
-    rulerMode: eff.rulerMode,
-    rulerWindow: eff.rulerWindow,
-    rulerLayers: eff.rulerLayers,
-    savedAt: Date.now(),
-  }, pb);
-}
-
-/** Apply a layout snapshot to live board controls & state without persisting global defaults. */
-function applyBoardLayoutState(board, layout, { preserveViewMode = false } = {}) {
-  const norm = normalizeProjectBoardLayout(layout);
-  if (!preserveViewMode) board._viewMode = norm.viewMode;
-  board._timelineOrder = norm.timelineOrder;
-  board._focusSplitRatio = norm.focusSplitRatio;
-  board._includeExternal = norm.includeExternal;
-  if (board._extToggleEl) board._extToggleEl.checked = norm.includeExternal;
-  board._sourceFilter = norm.sourceFilter;
-  if (board._sourceFilterEl) board._sourceFilterEl.value = norm.sourceFilter;
-  board._agentFilter = norm.agentFilter;
-  applyBoardColumnOrder(board, norm.columnOrder);
-  board._rebuildTabBar?.();
-  board._boardModeBtn = board._tabBtns?.get?.("board");
-  board._listModeBtn = board._tabBtns?.get?.("list");
-}
-
-/** Sync header layout save button visibility & saved/dirty indicator. */
-export function syncProjectLayoutButton(board, project, pb) {
-  const btn = board._saveLayoutBtn;
-  if (!btn) return;
-  btn.hidden = !project;
-  if (!project) return;
-  const saved = findSavedProjectLayout(pb, project);
-  const current = captureBoardLayout(board, pb);
-  const isDirty = Boolean(saved && !boardLayoutEquals(saved, current));
-  patchClass(btn, "is-saved", Boolean(saved));
-  patchClass(btn, "is-dirty", isDirty);
-  const tip = saved
-    ? (isDirty ? t("保存当前项目布局（有未保存调整）") : t("已保存当前项目布局（点击覆盖）"))
-    : t("保存当前项目布局");
-  patchAttr(btn, "title", tip);
-  patchAttr(btn, "aria-label", tip);
-}
-
 /** Sync busy state on both header and focus refresh buttons. */
 function syncBoardRefreshBusyUI(board, busy) {
   for (const [btn, icon] of [
@@ -340,106 +195,6 @@ export function computeBoardRenderSig(board, snapshot, pb) {
     Boolean(pb?.altitudeDock?.collapsed), pb?.pinnedTasks || [], pb?.manualOrder || {}, pb?.cardMeta || {},
     Boolean(findSavedProjectLayout(pb, snapshot?.project)),
   ]);
-}
-
-/** Sync active project's saved layout when switching projects. Returns true if `includeExternal` changed. */
-export function syncBoardProjectLayout(board, project, pb) {
-  const nextKey = resolveProjectLayoutKey(project);
-  if (nextKey === board._activeLayoutProjectKey) {
-    board._explicitViewMode = false;
-    return false;
-  }
-  const prevExt = board._includeExternal;
-  const hadOverride = Boolean(board._projectLayoutOverride);
-  board._activeLayoutProjectKey = nextKey;
-  const saved = findSavedProjectLayout(pb, project);
-  if (saved) {
-    board._projectLayoutOverride = { ...saved };
-    applyBoardLayoutState(board, saved, { preserveViewMode: board._explicitViewMode });
-  } else {
-    board._projectLayoutOverride = null;
-    if (hadOverride) {
-      board._sourceFilter = "all";
-      if (board._sourceFilterEl) board._sourceFilterEl.value = "all";
-      board._agentFilter = "all";
-      board._includeExternal = true;
-      if (board._extToggleEl) board._extToggleEl.checked = true;
-      board._focusSplitRatio = 50;
-      if (!board._explicitViewMode) board._viewMode = pb.lastViewMode || "board";
-    }
-    applyBoardColumnOrder(board, pb.columnOrder);
-    board._timelineOrder = "";
-    board._rebuildTabBar?.();
-    board._boardModeBtn = board._tabBtns?.get?.("board");
-    board._listModeBtn = board._tabBtns?.get?.("list");
-  }
-  board._explicitViewMode = false;
-  board._lastRenderSig = "";
-  return board._includeExternal !== prevExt;
-}
-
-/** Save current board layout under the active project key. */
-export function saveBoardProjectLayout(board) {
-  const project = board._lastSnapshot?.project;
-  const key = resolveProjectLayoutKey(project);
-  if (!key) return;
-  const pb = board._boardSettings();
-  const captured = captureBoardLayout(board, pb);
-  board._projectLayoutOverride = { ...captured };
-  board._lastRenderSig = "";
-  board._mutateBoardSettings((s) => {
-    s.projectLayouts = { ...(s.projectLayouts || {}), [key]: captured };
-  }, { rerender: true });
-  board._showUndoToast?.(t("已保存项目「{name}」的布局", { name: project.name || key }));
-}
-
-/** Restore the active project's saved layout snapshot. */
-export function restoreBoardProjectLayout(board) {
-  const project = board._lastSnapshot?.project;
-  const pb = board._boardSettings();
-  const saved = findSavedProjectLayout(pb, project);
-  if (!saved) return;
-  board._projectLayoutOverride = { ...saved };
-  board._lastRenderSig = "";
-  applyBoardLayoutState(board, saved, { preserveViewMode: false });
-  syncProjectLayoutButton(board, project, pb);
-  void board.refresh();
-  board._showUndoToast?.(t("已恢复项目布局"));
-}
-
-/** Clear the active project's saved layout and revert to global defaults. */
-export function clearBoardProjectLayout(board) {
-  const project = board._lastSnapshot?.project;
-  const key = resolveProjectLayoutKey(project);
-  if (!key) return;
-  const prevExt = board._includeExternal;
-  board._projectLayoutOverride = null;
-  board._lastRenderSig = "";
-  board._mutateBoardSettings((s) => {
-    const next = { ...(s.projectLayouts || {}) };
-    delete next[key];
-    if (project?.id) {
-      delete next[`id:${project.id}`];
-      delete next[project.id];
-    }
-    s.projectLayouts = next;
-  });
-  const pb = board._boardSettings();
-  board._sourceFilter = "all";
-  if (board._sourceFilterEl) board._sourceFilterEl.value = "all";
-  board._agentFilter = "all";
-  board._includeExternal = true;
-  if (board._extToggleEl) board._extToggleEl.checked = true;
-  board._focusSplitRatio = 50;
-  applyBoardColumnOrder(board, pb.columnOrder);
-  board._timelineOrder = "";
-  board._rebuildTabBar?.();
-  board._boardModeBtn = board._tabBtns?.get?.("board");
-  board._listModeBtn = board._tabBtns?.get?.("list");
-  syncProjectLayoutButton(board, project, pb);
-  if (board._includeExternal !== prevExt) void board.refresh();
-  else if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot, { force: true });
-  board._showUndoToast?.(t("已清除项目已保存布局"));
 }
 
 /** Rebuild the draggable primary view tab bar from effective layout order. */
@@ -502,19 +257,6 @@ export function openBoardOverflowForBoard(board, event) {
       board._mutateBoardSettings((pb) => { pb.manualOrder = {}; }, { rerender: true });
     },
   });
-}
-
-/** Reorder board columns in either active project layout override or global settings. */
-export function reorderBoardColumnsForBoard(board, sourceId, targetId, after = false) {
-  const next = reorderBoardColumns(board._effectiveLayout().columnOrder, sourceId, targetId, after);
-  board._frozenOrder = null;
-  board._lastRenderSig = "";
-  if (board._projectLayoutOverride) {
-    board._projectLayoutOverride.columnOrder = next;
-    if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot, { force: true });
-  } else {
-    board._mutateBoardSettings((pb) => { pb.columnOrder = next; }, { rerender: true });
-  }
 }
 
 /** Reconcile the header project switcher `<select>` options and active selection. */
@@ -622,45 +364,6 @@ function renderBoardLogsStrip(logsEl, app, logNotes = [], show = false) {
   }
 }
 
-function boardProjectSig(p) {
-  if (!p) return "";
-  return `${p.key || ""}|${p.id || ""}|${p.name || ""}|${p.cwd || ""}|${p.notePath || ""}`;
-}
-
-export function syncSidebarProjectHighlight(plugin, project, { boardVisible } = {}) {
-  const ctx = resolveKernelContext(plugin);
-  const ui = ctx.ui;
-  if (!ui) return;
-  const activeKey = project && !project.isAll
-    ? sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name })
-    : "";
-  const next = project && !project.isAll
-    ? {
-      id: project.id,
-      name: project.name,
-      cwd: project.cwd || "",
-      notePath: project.notePath || "",
-      key: activeKey,
-    }
-    : null;
-  const nextVisible = typeof boardVisible === "boolean"
-    ? boardVisible
-    : Boolean(project || hasVisibleProjectTaskBoard(plugin?.app));
-  const changed = boardProjectSig(ui.activeBoardProject) !== boardProjectSig(next)
-    || Boolean(ui.boardVisible) !== nextVisible;
-  ui.activeBoardProject = next;
-  ui.boardVisible = nextVisible;
-  for (const view of ui.views || []) {
-    const els = view?._shell?.projectsSlots?.cardEls || view?.projectsSlots?.cardEls;
-    if (els) {
-      for (const [key, cardEl] of els.entries()) {
-        cardEl?.classList?.toggle?.("is-board-linked", Boolean(activeKey && key === activeKey));
-      }
-    }
-    if (changed) view.render?.();
-  }
-}
-
 function rootPathKey(dir = "") {
   const norm = normalizeProjectFolder(dir);
   return norm ? pathKey(normalizeProjectRoot(norm) || norm) : "";
@@ -689,21 +392,6 @@ export function getBoardColumns(order = BOARD_COLUMN_IDS) {
     paused: t("暂停 / 异常"),
   };
   return normalizeBoardColumnOrder(order).map((id) => ({ id, label: labels[id] || id }));
-}
-
-export function applyBoardColumnOrder(board, order = BOARD_COLUMN_IDS) {
-  const norm = normalizeBoardColumnOrder(order);
-  const sig = norm.join(",");
-  if (board._appliedColumnOrder === sig) return;
-  board._appliedColumnOrder = sig;
-  for (const [host, map] of [[board._columnsEl, board._columns], [board._listEl, board._listGroups]]) {
-    const entries = norm.map((id) => [id, map?.get(id)]).filter(([, g]) => Boolean(g));
-    map?.clear();
-    for (const [id, g] of entries) {
-      map.set(id, g);
-      if (g.el) host?.appendChild?.(g.el);
-    }
-  }
 }
 
 function getBoardViewTabMeta(id) {
