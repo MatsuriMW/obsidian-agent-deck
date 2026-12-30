@@ -505,6 +505,14 @@ export class ProjectTaskBoardView extends ItemView {
     return list[0] || null;
   }
 
+  _canQuickAddTodo() {
+    if (typeof this._index?.addTodo !== "function") return false;
+    const snap = this._lastSnapshot;
+    if (!snap?.project) return false;
+    if (snap.project.isAll && (snap.projects || []).length > 1) return true;
+    return Boolean(this._resolveWritableProject());
+  }
+
   async _submitQuickTodo() {
     const input = this._addTodoEl;
     if (!input || input.disabled || typeof this._index?.addTodo !== "function") return false;
@@ -523,10 +531,7 @@ export class ProjectTaskBoardView extends ItemView {
           patchText(this._errorEl, error?.message || String(error));
           this._errorEl.hidden = false;
         }).finally(() => {
-          if (this._addTodoEl) {
-            this._addTodoEl.disabled = typeof this._index?.addTodo !== "function"
-              || !(this._lastSnapshot?.project && ((this._lastSnapshot?.projects || []).length > 0 || this._resolveWritableProject()));
-          }
+          if (this._addTodoEl) this._addTodoEl.disabled = !this._canQuickAddTodo();
         });
       }).open();
       return false;
@@ -543,10 +548,7 @@ export class ProjectTaskBoardView extends ItemView {
       this._errorEl.hidden = false;
       return false;
     } finally {
-      if (this._addTodoEl) {
-        this._addTodoEl.disabled = typeof this._index?.addTodo !== "function"
-          || !(this._lastSnapshot?.project && this._resolveWritableProject());
-      }
+      if (this._addTodoEl) this._addTodoEl.disabled = !this._canQuickAddTodo();
     }
   }
 

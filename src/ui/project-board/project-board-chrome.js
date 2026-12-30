@@ -740,7 +740,9 @@ export function syncBoardSnapshotMetaAndBulk(board, { project, logNotes, itemsAl
             : t("添加 TODO 到项目笔记（未绑定，回车选择）…")))
         : t("添加 TODO 到项目笔记（回车）…"));
     board._addTodoEl.hidden = !canAdd;
-    board._addTodoEl.disabled = !canAdd || (needsProjectPick ? !allProjects.length : !writableProj);
+    board._addTodoEl.disabled = typeof board._canQuickAddTodo === "function"
+      ? !board._canQuickAddTodo()
+      : (!canAdd || (needsProjectPick ? !allProjects.length : !writableProj));
     board._addTodoEl.placeholder = addPlaceholder;
     if (board._addTodoEl.getAttribute?.("aria-label") !== addPlaceholder) {
       board._addTodoEl.setAttribute?.("aria-label", addPlaceholder);

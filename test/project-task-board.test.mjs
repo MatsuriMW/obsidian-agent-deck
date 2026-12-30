@@ -1843,6 +1843,27 @@ test("multi-project all-projects quick-add picks target project, agent bar conse
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(added, [["beta", "Pick Beta task"]]);
     assert.equal(view._addTodoEl.value, "");
+
+    // Regression: switching to a single non-writable project while async addTodo is in-flight must not re-enable quick-add
+    let releasePendingAdd;
+    indexDriver.addTodo = () => new Promise((resolve) => {
+      releasePendingAdd = () => resolve(false);
+    });
+    const origResolveWritable = view._resolveWritableProject.bind(view);
+    view._addTodoEl.value = "In-flight task";
+    await view._addTodoEl.events.keydown({ key: "Enter", preventDefault() {} });
+    assert.equal(openedModals.length, 2);
+    openedModals[1].onChooseItem(projB);
+    assert.equal(view._addTodoEl.disabled, true);
+    view._lastSnapshot = { ...view._lastSnapshot, project: projA, projects: [projA, projB] };
+    view._resolveWritableProject = () => null;
+    try {
+      releasePendingAdd();
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(view._addTodoEl.disabled, true, "quick-add stays disabled for non-writable single project despite non-empty projects list");
+    } finally {
+      view._resolveWritableProject = origResolveWritable;
+    }
   } finally {
     FuzzySuggestModal.prototype.open = prevFuzzyOpen;
   }
