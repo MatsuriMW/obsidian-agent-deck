@@ -77,9 +77,9 @@
         min-width: 0;
         height: 28px;
 
-        &:focus-within {
-          border-color: var(--ad-accent);
-          box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-accent) 16%, transparent);
+        & input.ad-search__input {
+          height: 100%;
+          padding: 0;
         }
       }
 

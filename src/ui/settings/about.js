@@ -16,6 +16,55 @@ const GROUP_DOUYIN_URL = "https://v.douyin.com/group/730667959339";
 const GROUP_XHS_URL = "https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#community";
 const GROUP_DISCORD_URL = "https://discord.gg/hVPpAnChv7";
 const SVG_NS = "http://www.w3.org/2000/svg";
+const OTHER_WORKS = Object.freeze([
+  {
+    id: "nautilus-spiral",
+    name: "Nautilus Spiral",
+    descKey: "把今天画成一条螺旋：固定事件钉时刻、待办按序填缝，与 Agent Deck 同源联动",
+    source: "obsidian",
+    url: "https://community.obsidian.md/plugins/nautilus-spiral",
+  },
+  {
+    id: "whiteboard-sidebar",
+    nameKey: "白板侧边栏",
+    descKey: "为长 AI 对话提供三级认知目录、思维链白板与全局泳道",
+    source: "github",
+    url: "https://github.com/MatsuriMW/whiteboard-sidebar",
+  },
+  {
+    id: "notchpad",
+    nameKey: "刘海记",
+    descKey: "贴合 MacBook 刘海的原生 Swift 速记、待办与日程浮卡",
+    source: "github",
+    url: "https://github.com/MatsuriMW/notchpad",
+  },
+  {
+    id: "roam-backlinks",
+    name: "Roam Backlinks",
+    descKey: "按块就地编辑反链、面包屑展开上下文与带反链导出 PDF",
+    source: "obsidian",
+    url: "https://community.obsidian.md/plugins/roam-backlinks",
+  },
+  {
+    id: "logseq-style-tasks",
+    name: "Logseq Style Tasks",
+    descKey: "Logseq 风格关键词任务（TODO / DOING / DONE）、优先级简写与循环快捷键",
+    source: "obsidian",
+    url: "https://community.obsidian.md/plugins/logseq-style-tasks",
+  },
+  {
+    id: "blog",
+    nameKey: "我的博客",
+    descKey: "记录工具设计、AI 协作工作流与长期思考的个人主页",
+    source: "blog",
+    url: "https://matsuri.site/",
+  },
+]);
+const WORK_SOURCE_LABELS = Object.freeze({
+  obsidian: "Obsidian",
+  github: "GitHub",
+  blog: "matsuri.site",
+});
 
 function renderAuthorSocialIcon(host, kind) {
   const doc = host?.ownerDocument;
@@ -202,7 +251,91 @@ export function renderAboutDiagram(tab, el) {
 export function renderAboutTab(tab, body) {
   const p = tab.plugin;
   const localeDir = `${String(p.manifestDir || `${vaultConfigDir(p.app)}/plugins/${p.manifest?.id || "agent-deck"}`).replace(/\\/g, "/").replace(/\/+$/, "")}/locales/`;
+
+  const intro = body.createDiv({ cls: "ad-card ad-about-intro" });
+  tab.registerToc?.(intro, "Agent Deck");
+  const introHead = intro.createDiv({ cls: "ad-card__head" });
+  const brand = introHead.createDiv({ cls: "ad-about-brand" });
+  brand.createDiv({ cls: "ad-card__title", text: "Agent Deck" });
+  brand.createSpan({ cls: "ad-about-version-pill", text: `v${p.manifest.version}` });
+  introHead.createDiv({ cls: "ad-card__sub", text: t("在 Obsidian 里追踪会话、委派任务、保存 AI 工作记录。") });
+
+  const metaRows = intro.createDiv({ cls: "ad-about-meta-rows" });
+  const authorRow = metaRows.createDiv({ cls: "ad-about-meta-row ad-about-author" });
+  authorRow.createSpan({ cls: "ad-about-meta-label", text: t("开发者") });
+  const authorVal = authorRow.createDiv({ cls: "ad-about-meta-value" });
+  authorVal.createSpan({ cls: "ad-about-dev-name", text: t("马自立") });
+  const socialLinks = authorVal.createSpan({ cls: "ad-about-author__links" });
+  for (const [kind, label, url] of [
+    ["douyin", t("抖音"), AUTHOR_DOUYIN_URL],
+    ["xiaohongshu", t("小红书"), AUTHOR_XHS_URL],
+  ]) {
+    const socialBtn = socialLinks.createEl("button", {
+      cls: "ad-about-social-btn",
+      attr: { type: "button", title: label, "aria-label": label, "data-social": kind },
+    });
+    renderAuthorSocialIcon(socialBtn, kind);
+    socialBtn.createSpan({ cls: "ad-about-social-text", text: label });
+    socialBtn.onclick = () => p.openExternal?.(url);
+  }
+  const groupRow = metaRows.createDiv({ cls: "ad-about-meta-row ad-about-author ad-about-community" });
+  groupRow.createSpan({ cls: "ad-about-meta-label", text: t("用户群") });
+  const groupVal = groupRow.createDiv({ cls: "ad-about-meta-value" });
+  const groupLinks = groupVal.createSpan({ cls: "ad-about-author__links" });
+  for (const [kind, shortLabel, label, url] of [
+    ["douyin", t("抖音群"), t("抖音用户群"), GROUP_DOUYIN_URL],
+    ["xiaohongshu", t("小红书群"), t("小红书用户群（悬停扫码，点击查看最新口令）"), GROUP_XHS_URL],
+    ["discord", "Discord", t("Discord 用户群"), GROUP_DISCORD_URL],
+  ]) {
+    const host = kind === "xiaohongshu" ? groupLinks.createSpan({ cls: "ad-about-qr-wrap" }) : groupLinks;
+    const communityBtn = host.createEl("button", {
+      cls: "ad-about-social-btn",
+      attr: { type: "button", title: label, "aria-label": label, "data-community": kind },
+    });
+    renderAuthorSocialIcon(communityBtn, kind);
+    communityBtn.createSpan({ cls: "ad-about-social-text", text: shortLabel });
+    communityBtn.onclick = () => p.openExternal?.(url);
+    if (kind === "xiaohongshu") {
+      const pop = host.createDiv({ cls: "ad-about-qr-pop", attr: { role: "tooltip" } });
+      pop.createEl("img", {
+        cls: "ad-about-qr-pop__img",
+        attr: { src: xhsGroupQr, alt: t("小红书用户群二维码") },
+      });
+      pop.createDiv({ cls: "ad-about-qr-pop__cap", text: t("扫码加入小红书群") });
+    }
+  }
+  const agentsBody = tab.subDetails(intro, "about-agents", t("支持的内置 Agent"), false, "", {
+    count: AGENT_ORDER.length,
+  });
+  const agents = agentsBody.createDiv({ cls: "ad-about-agents" });
+  for (const id of AGENT_ORDER) {
+    const agent = agents.createDiv({ cls: "ad-about-agent" });
+    agentIcon(agent.createSpan({ cls: "ad-glyph" }), id);
+    agent.createSpan({ text: AGENTS[id].name });
+  }
+
+  const worksCard = tab.card(body, t("其他作品"), t("同样以本地文件与清晰记号为核心的插件、工具与文字"));
+  worksCard.addClass("ad-about-works");
+  const worksList = worksCard.createDiv({ cls: "ad-about-works-list" });
+  for (const work of OTHER_WORKS) {
+    const srcLabel = WORK_SOURCE_LABELS[work.source] || "GitHub";
+    const itemBtn = worksList.createEl("button", {
+      cls: "ad-about-work-item",
+      attr: { type: "button", "data-work": work.id, title: work.url },
+    });
+    const main = itemBtn.createDiv({ cls: "ad-about-work-main" });
+    main.createDiv({ cls: "ad-about-work-name", text: work.nameKey ? t(work.nameKey) : work.name });
+    main.createDiv({ cls: "ad-about-work-desc", text: t(work.descKey) });
+    itemBtn.createSpan({
+      cls: "ad-about-work-src",
+      text: `${srcLabel} ↗`,
+      attr: { "data-source": work.source },
+    });
+    itemBtn.onclick = () => p.openExternal?.(work.url);
+  }
+
   const c = tab.card(body, t("版本与支持"));
+  c.addClass("ad-about-support");
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("版本 {version} · AGPL-3.0 License", { version: p.manifest.version }) });
   meta.createDiv({ text: t("欢迎在 GitHub Issues 反馈 bug，或在 Roadmap 提交建议并为你期待的方向投票。") });
@@ -241,6 +374,7 @@ export function renderAboutTab(tab, body) {
     tab.rowToggle(c, t("自动检查新版本"), t("启动时与持续运行期间每天最多检查一次 GitHub Releases，有新版时提醒并在面板与关于页保留入口"), p.settings.updateCheck !== false, (v) => { p.settings.updateCheck = v; p.saveSettings(); });
   }
   const btns = c.createDiv({ cls: "ad-btnrow" });
+  tab.bigButton(btns, t("查看 Wiki 文档"), () => p.openExternal?.(t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki")), "ad-btn--cta");
   if (standaloneUpdates) {
     const checkBtn = tab.bigButton(btns, t("检查更新"), async () => {
       if (checkBtn.disabled) return;
@@ -252,66 +386,28 @@ export function renderAboutTab(tab, body) {
       }
     });
   }
-  tab.bigButton(btns, t("查看 Wiki 文档"), () => p.openExternal?.(t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki")));
-  tab.bigButton(btns, t("打开 GitHub 仓库"), () => p.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck"));
-  tab.bigButton(btns, t("反馈 Issue"), () => p.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
-  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#wishlist"));
-  tab.bigButton(btns, t("我们的愿景"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#vision"));
   tab.bigButton(btns, t("复制调试信息"), async () => {
     const text = JSON.stringify({ version: p.manifest.version, settings: p.settings, files: p.usage.files.size, sessions: p.usage.meta.size, errors: p.usage.errors }, null, 2);
     writeClipboard(text, { app: p.app });
     new Notice(t("调试信息已复制"));
   });
 
-  const intro = tab.card(body, "Agent Deck", t("在 Obsidian 里追踪会话、委派任务、保存 AI 工作记录。"));
-  intro.addClass("ad-about-intro");
-  const authorRow = intro.createDiv({ cls: "ad-about-author" });
-  authorRow.createSpan({ cls: "ad-about-author__label", text: t("开发者：马自立") });
-  const socialLinks = authorRow.createSpan({ cls: "ad-about-author__links" });
-  for (const [kind, label, url] of [
-    ["douyin", t("抖音"), AUTHOR_DOUYIN_URL],
-    ["xiaohongshu", t("小红书"), AUTHOR_XHS_URL],
-  ]) {
-    const socialBtn = socialLinks.createEl("button", {
-      cls: "ad-about-social-btn",
-      attr: { type: "button", title: label, "aria-label": label, "data-social": kind },
+  const linksRow = c.createDiv({ cls: "ad-about-links" });
+  const supportLinks = [
+    ["打开 GitHub 仓库", "https://github.com/MatsuriMW/obsidian-agent-deck"],
+    ["反馈 Issue", "https://github.com/MatsuriMW/obsidian-agent-deck/issues"],
+    ["查看 Roadmap", "https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#wishlist"],
+    ["我们的愿景", "https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#vision"],
+  ];
+  supportLinks.forEach(([key, url], idx) => {
+    if (idx > 0) linksRow.createSpan({ cls: "ad-about-link-sep", text: "·", attr: { "aria-hidden": "true" } });
+    const linkBtn = linksRow.createEl("button", {
+      cls: "ad-about-link-btn",
+      text: t(key),
+      attr: { type: "button" },
     });
-    renderAuthorSocialIcon(socialBtn, kind);
-    socialBtn.onclick = () => p.openExternal?.(url);
-  }
-  const groupRow = intro.createDiv({ cls: "ad-about-author ad-about-community" });
-  groupRow.createSpan({ cls: "ad-about-author__label", text: t("用户群：") });
-  const groupLinks = groupRow.createSpan({ cls: "ad-about-author__links" });
-  for (const [kind, label, url] of [
-    ["douyin", t("抖音用户群"), GROUP_DOUYIN_URL],
-    ["xiaohongshu", t("小红书用户群（悬停扫码，点击查看最新口令）"), GROUP_XHS_URL],
-    ["discord", t("Discord 用户群"), GROUP_DISCORD_URL],
-  ]) {
-    const host = kind === "xiaohongshu" ? groupLinks.createSpan({ cls: "ad-about-qr-wrap" }) : groupLinks;
-    const communityBtn = host.createEl("button", {
-      cls: "ad-about-social-btn",
-      attr: { type: "button", title: label, "aria-label": label, "data-community": kind },
-    });
-    renderAuthorSocialIcon(communityBtn, kind);
-    communityBtn.onclick = () => p.openExternal?.(url);
-    if (kind === "xiaohongshu") {
-      const pop = host.createDiv({ cls: "ad-about-qr-pop", attr: { role: "tooltip" } });
-      pop.createEl("img", {
-        cls: "ad-about-qr-pop__img",
-        attr: { src: xhsGroupQr, alt: t("小红书用户群二维码") },
-      });
-      pop.createDiv({ cls: "ad-about-qr-pop__cap", text: t("扫码加入小红书群") });
-    }
-  }
-  const agentsBody = tab.subDetails(intro, "about-agents", t("支持的内置 Agent"), false, "", {
-    count: AGENT_ORDER.length,
+    linkBtn.onclick = () => p.openExternal?.(url);
   });
-  const agents = agentsBody.createDiv({ cls: "ad-about-agents" });
-  for (const id of AGENT_ORDER) {
-    const agent = agents.createDiv({ cls: "ad-about-agent" });
-    agentIcon(agent.createSpan({ cls: "ad-glyph" }), id);
-    agent.createSpan({ text: AGENTS[id].name });
-  }
   const langCard = tab.card(
     body,
     t("界面语言"),

@@ -581,6 +581,8 @@ export function collectAgentSummaries(items = [], profilesByKey = new Map()) {
   const map = new Map();
   let attention = 0;
   let running = 0;
+  let failed = 0;
+  const unassigned = { total: 0, attention: 0, running: 0, failed: 0 };
   for (const item of items || []) {
     const agent = item?.agent || "";
     const prof = profilesByKey.get(item.key) || taskAttentionProfile(item);
@@ -589,7 +591,14 @@ export function collectAgentSummaries(items = [], profilesByKey = new Map()) {
     const isFail = prof.tone === "failed";
     if (isAtt) attention += 1;
     if (isRun) running += 1;
-    if (!agent) continue;
+    if (isFail) failed += 1;
+    if (!agent) {
+      unassigned.total += 1;
+      if (isAtt) unassigned.attention += 1;
+      if (isRun) unassigned.running += 1;
+      if (isFail) unassigned.failed += 1;
+      continue;
+    }
     let entry = map.get(agent);
     if (!entry) {
       entry = { id: agent, total: 0, attention: 0, running: 0, failed: 0 };
@@ -603,7 +612,7 @@ export function collectAgentSummaries(items = [], profilesByKey = new Map()) {
   const agents = [...map.values()].sort(
     (a, b) => (b.failed - a.failed) || (b.attention - a.attention) || (b.running - a.running) || (b.total - a.total) || a.id.localeCompare(b.id),
   );
-  return { total: (items || []).length, attention, running, agents };
+  return { total: (items || []).length, attention, running, failed, unassigned, agents };
 }
 
 /** Partition `doing` items into unread/read and optional WIP executing vs queued slots. */

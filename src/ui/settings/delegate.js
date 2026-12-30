@@ -5,6 +5,7 @@ import {
   AGENTS, EFFORTS, CLAUDE_PERMISSIONS, CODEX_SANDBOXES, DEFAULTS, syncDelegationSettings,
 } from "../../constants.js";
 import { agentIcon } from "../icons.js";
+import { createSearchFieldShell } from "../form-shells.js";
 import { t } from "../../i18n.js";
 import { syncModelGroups } from "../../plugin/model-groups.js";
 import { settingsAgentOrder } from "./agents.js";
@@ -289,9 +290,13 @@ export function renderDelegateTab(tab, body) {
   );
 
   const tools = agentConfigCard.createDiv({ cls: "ad-picker-tools" });
-  const searchWrap = tools.createDiv({ cls: "ad-search" });
-  searchWrap.createSpan({ cls: "ad-search__icon", text: "⌕" });
-  const search = searchWrap.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜索模型"), value: tab.search } });
+  const { input: search } = createSearchFieldShell(tools, {
+    icon: "search",
+    type: "text",
+    placeholder: t("搜索模型"),
+    ariaLabel: t("搜索模型"),
+    value: tab.search,
+  });
   let composing = false;
   search.addEventListener?.("compositionstart", () => { composing = true; });
   search.addEventListener?.("compositionend", () => {

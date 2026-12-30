@@ -1646,8 +1646,14 @@ test("board live search bar enforces IME guard, 120ms debounce, / focus, Esc cle
 test("time-axis search stepping into /btw (without taskKey) and Dream memory immediately re-renders hit counter and tick highlight", async () => {
   const now = Date.now();
   const DAY = 86_400_000;
+  const fmtLocalDay = (ms) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const taskDay = fmtLocalDay(now - 3 * DAY);
+  const memDay = fmtLocalDay(now - 1 * DAY);
   const tasksList = [
-    task("t-sync", "doing", { kw: "DOING", title: "Sync needle pipeline", sourcePath: "Daily/2026-12-28.md", eventTs: now - 3 * DAY, sortTs: now - 3 * DAY, tsPrecision: "exact" }),
+    task("t-sync", "doing", { kw: "DOING", title: "Sync needle pipeline", sourcePath: `Daily/${taskDay}.md`, eventTs: now - 3 * DAY, sortTs: now - 3 * DAY, tsPrecision: "exact" }),
   ];
   const { view, plugin, flush } = setup({ snapshotFor: (id) => snapshot(id, tasksList) });
   plugin.settings = { ui: { projectBoard: { version: 4, rulerMode: "time", rulerWindow: "30d" } } };
@@ -1675,8 +1681,8 @@ test("time-axis search stepping into /btw (without taskKey) and Dream memory imm
       "type: 项目经验",
       "state: 有效",
       "status: active",
-      "date: 2026-12-27",
-      "event_date: 2026-12-27",
+      `date: ${memDay}`,
+      `event_date: ${memDay}`,
       "project: Alpha",
       "verified: true",
       "---",
@@ -1780,6 +1786,101 @@ test("switching to or opening an uncached empty project clears loading text even
   assert.notEqual(view._summaryEl.textContent, "Loading project tasks…");
   assert.equal(view._errorEl.hidden, false);
   assert.match(view._errorEl.textContent, /Vault offline/);
+
+  await view.onClose();
+});
+
+test("multi-project all-projects quick-add picks target project, agent bar conserves counts/failure state, and compound field shells strip inner focus rings", async () => {
+  const projA = { id: "alpha", name: "Alpha", cwd: `${projectRoot}/alpha`, notePath: "Notes/Alpha.md" };
+  const projB = { id: "beta", name: "Beta", cwd: `${projectRoot}/beta`, notePath: "Notes/Beta.md" };
+  const added = [];
+  const items = [
+    task("t-fail", "paused", { kw: "ERRORED", projectId: "alpha", projectName: "Alpha", agent: "codex" }),
+    task("t-ok", "doing", { kw: "DOING", projectId: "beta", projectName: "Beta", agent: "claude" }),
+    task("t-unassigned-att", "review", { kw: "NEEDOK", projectId: "beta", projectName: "Beta", agent: "" }),
+    task("t-unassigned-todo", "todo", { kw: "TODO", projectId: "alpha", projectName: "Alpha", agent: "" }),
+  ];
+  const { view, indexDriver } = setup({
+    snapshotFor: () => ({
+      project: { id: "__all__", name: "All projects", isAll: true },
+      projects: [projA, projB],
+      tasks: items,
+      externalSessions: [],
+      unreadable: 0,
+    }),
+  });
+  indexDriver.addTodo = async (proj, title) => { added.push([proj.id, title]); return true; };
+
+  await view.onOpen();
+  await view.setState({ project: "__all__" });
+  assert.equal(view._addTodoEl.placeholder, "Add TODO (Enter to choose project)…");
+  assert.equal(view._addTodoEl.disabled, false);
+
+  // Agent bar conserves counts with "No Agent" chip and surfaces failure state on "All agents"
+  const chips = view._agentBarEl.children;
+  const allChip = chips[0];
+  const noAgentChip = chips.find((c) => c.children.some((s) => s.textContent === "No Agent"));
+  assert.ok(allChip && noAgentChip, "All agents and No Agent chips render");
+  const allCnt = allChip.children.find((s) => s.classList.contains("ad-ptb-agentchip__cnt"));
+  assert.equal(allCnt.classList.contains("is-bad"), true, "All agents count inherits red failed tone");
+  await noAgentChip.events.click();
+  assert.equal(view._agentFilter, "__unassigned__");
+  assert.equal(view._cardEls.has("t-unassigned-att"), true);
+  assert.equal(view._cardEls.has("t-unassigned-todo"), true);
+  assert.equal(view._cardEls.has("t-fail"), false);
+  assert.equal(view._cardEls.has("t-ok"), false);
+
+  // Multi-project __all__ quick-add opens TodoProjectPickerModal and commits to chosen project
+  const openedModals = [];
+  const prevFuzzyOpen = FuzzySuggestModal.prototype.open;
+  FuzzySuggestModal.prototype.open = function () { openedModals.push(this); };
+  try {
+    view._addTodoEl.value = "Pick Beta task";
+    await view._addTodoEl.events.keydown({ key: "Enter", preventDefault() {} });
+    assert.equal(openedModals.length, 1);
+    assert.equal(view._addTodoEl.value, "Pick Beta task", "input kept until user chooses a project");
+    openedModals[0].onChooseItem(projB);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(added, [["beta", "Pick Beta task"]]);
+    assert.equal(view._addTodoEl.value, "");
+
+    // Regression: switching to a single non-writable project while async addTodo is in-flight must not re-enable quick-add
+    let releasePendingAdd;
+    indexDriver.addTodo = () => new Promise((resolve) => {
+      releasePendingAdd = () => resolve(false);
+    });
+    const origResolveWritable = view._resolveWritableProject.bind(view);
+    view._addTodoEl.value = "In-flight task";
+    await view._addTodoEl.events.keydown({ key: "Enter", preventDefault() {} });
+    assert.equal(openedModals.length, 2);
+    openedModals[1].onChooseItem(projB);
+    assert.equal(view._addTodoEl.disabled, true);
+    view._lastSnapshot = { ...view._lastSnapshot, project: projA, projects: [projA, projB] };
+    view._resolveWritableProject = () => null;
+    try {
+      releasePendingAdd();
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(view._addTodoEl.disabled, true, "quick-add stays disabled for non-writable single project despite non-empty projects list");
+    } finally {
+      view._resolveWritableProject = origResolveWritable;
+    }
+  } finally {
+    FuzzySuggestModal.prototype.open = prevFuzzyOpen;
+  }
+
+  // CSS contract: compound field shells own focus-within ring, strip inner focus/focus-visible, keep select chevron, and unify Row 3 height to 28px
+  const rootDir = path.join(import.meta.dirname, "..");
+  const formsCss = fs.readFileSync(path.join(rootDir, "src", "styles", "base", "forms.css"), "utf8");
+  const boardCss = fs.readFileSync(path.join(rootDir, "src", "styles", "views", "project-task-board.css"), "utf8");
+  assert.ok(formsCss.includes("select.ad-select.ad-select-shell__input"), "shared shell reset covers inner select specificity");
+  assert.ok(formsCss.includes("&:focus-visible"), "shared shell reset strips :focus-visible");
+  assert.ok(formsCss.includes("background-color: transparent"), "shared shell reset preserves select chevron background-image");
+  const shellResetBlock = formsCss.match(/\.ad-field-shell__control[\s\S]*?&::-webkit-search-decoration/)?.[0] || "";
+  assert.ok(shellResetBlock.length > 0, "shared shell reset block exists");
+  assert.ok(!/background:\s*transparent/.test(shellResetBlock), "does not use shorthand background: transparent on shared shell controls");
+  assert.match(boardCss, /ad-project-task-board__quickadd[\s\S]*?height:\s*28px/);
+  assert.match(boardCss, /ad-ptb-search\s*\{[\s\S]*?height:\s*28px/);
+  assert.match(boardCss, /select\.ad-select\.ad-select--xs[\s\S]*?height:\s*28px/);
 
   await view.onClose();
 });

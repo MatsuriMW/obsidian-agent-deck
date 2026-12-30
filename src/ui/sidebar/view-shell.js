@@ -11,6 +11,7 @@ import { ALL_PROJECTS_ID } from "../../projects/attention-model.js";
 import { collectHostChoices, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { RECENT_DAY_OPTIONS } from "../../projects/session-groups.js";
 import { setBroomIcon, setLucide } from "../icons.js";
+import { createSearchFieldShell } from "../form-shells.js";
 import { renderHistorySeedBanner, renderSegControl } from "./staged-queue-ui.js";
 import { AgentCardsModal } from "./view-modals.js";
 import { renderProjectFolderActions } from "./view-projects.js";
@@ -28,9 +29,14 @@ export function ensureSidebarShell(view, root) {
   root.addClass("ad-view");
   const dash = root.createDiv({ cls: "ad-dash" });
   const head = dash.createDiv({ cls: "ad-head" });
-  const search = head.createDiv({ cls: "ad-search" });
-  setLucide(search.createSpan({ cls: "ad-search__icon" }), "search");
-  const input = search.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜会话…"), title: t("搜会话：标题、项目、第一步…"), "aria-label": t("搜会话：标题、项目、第一步…"), value: view.search } });
+  const { input } = createSearchFieldShell(head, {
+    icon: "search",
+    type: "search",
+    placeholder: t("搜会话…"),
+    title: t("搜会话：标题、项目、第一步…"),
+    ariaLabel: t("搜会话：标题、项目、第一步…"),
+    value: view.search,
+  });
   const actions = head.createDiv({ cls: "ad-head__actions" });
   const workbenchBtn = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("打开项目工作台（小队编排与拆解派发）") } });
   setLucide(workbenchBtn.createSpan({ cls: "ad-iconbtn__icon" }), "folder-kanban");

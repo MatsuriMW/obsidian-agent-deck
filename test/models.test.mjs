@@ -527,7 +527,7 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
     record: ['来源与扫描', '日记与归档', '任务结论与总结模型', '工作日志', '展示与维护'],
     dream: ['记忆库工作区', 'Dreaming · 长期记忆', '与其他 Agent 共享记忆'],
     experimental: ['工具与隔离', '本地全文索引', '外部 Agent 提示词', '本机客户端接入', '手动复制配置'],
-    about: ['版本与支持', 'Agent Deck', '界面语言', '核心结构与信息流转', '常用操作'],
+    about: ['Agent Deck', '其他作品', '版本与支持', '界面语言', '核心结构与信息流转', '常用操作'],
   };
   const tocTab = new AgentDeckSettingsTab({}, {
     ...plugin,
@@ -619,30 +619,63 @@ console.log('PASS about architecture mermaid reflects current capabilities clean
   aboutTab.containerEl.ownerDocument = { activeElement: null };
   aboutTab.display();
 
+  const setBody = aboutTab.containerEl.all().find(el => el.classList.contains('ad-set-body'));
+  assert.ok(setBody && setBody.children.length >= 3, 'About tab renders top 3 cards');
+  assert.ok(setBody.children[0].classList.contains('ad-about-intro'), 'Agent Deck intro is card 1');
+  assert.ok(setBody.children[0].all().some(el => el.classList.contains('ad-about-version-pill') && el.options.text === 'v1.13.43'), 'intro shows version pill');
+  assert.ok(setBody.children[1].classList.contains('ad-about-works'), 'More Works is card 2');
+  assert.ok(setBody.children[1].all().some(el => el.options.text === '其他作品'), 'card 2 is titled 其他作品');
+  assert.ok(setBody.children[2].classList.contains('ad-about-support'), 'Version and Support is card 3');
+
   const banner = aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update'));
   assert.ok(banner, 'About tab displays persistent update banner when newer version is recorded');
   assert.ok(banner.all().some(el => String(el.options.text || '').includes('1.13.44')));
   const wikiBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Wiki 文档');
   assert.ok(wikiBtn, 'About tab exposes View Wiki button in Version and Support card');
+  assert.ok(wikiBtn.classList.contains('ad-btn--cta'), 'View Wiki button is primary CTA');
   wikiBtn.onclick();
   assert.equal(openedUrls[0], 'https://github.com/MatsuriMW/obsidian-agent-deck/wiki');
 
   const repoBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '打开 GitHub 仓库');
+  assert.ok(repoBtn.classList.contains('ad-about-link-btn'), 'repo button uses quiet link style');
   repoBtn.onclick();
   assert.equal(openedUrls[1], 'https://github.com/MatsuriMW/obsidian-agent-deck');
 
   const issueBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '反馈 Issue');
+  assert.ok(issueBtn.classList.contains('ad-about-link-btn'), 'issue button uses quiet link style');
   issueBtn.onclick();
   assert.equal(openedUrls[2], 'https://github.com/MatsuriMW/obsidian-agent-deck/issues');
 
   const roadmapBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap');
+  assert.ok(roadmapBtn.classList.contains('ad-about-link-btn'), 'roadmap button uses quiet link style');
   roadmapBtn.onclick();
   assert.equal(openedUrls[3], 'https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#wishlist');
 
   const visionBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '我们的愿景');
   assert.ok(visionBtn, 'About tab exposes Our Vision button in Version and Support card');
+  assert.ok(visionBtn.classList.contains('ad-about-link-btn'), 'vision button uses quiet link style');
   visionBtn.onclick();
   assert.equal(openedUrls[4], 'https://matsuri.site/portfolio/journal-workflow/?utm_source=agent-deck&utm_medium=settings#vision');
+
+  const expectedWorks = [
+    ['nautilus-spiral', 'obsidian', 'https://community.obsidian.md/plugins/nautilus-spiral'],
+    ['whiteboard-sidebar', 'github', 'https://github.com/MatsuriMW/whiteboard-sidebar'],
+    ['notchpad', 'github', 'https://github.com/MatsuriMW/notchpad'],
+    ['roam-backlinks', 'obsidian', 'https://community.obsidian.md/plugins/roam-backlinks'],
+    ['logseq-style-tasks', 'obsidian', 'https://community.obsidian.md/plugins/logseq-style-tasks'],
+    ['blog', 'blog', 'https://matsuri.site/'],
+  ];
+  const workBtns = setBody.children[1].all().filter(el => el.classList.contains('ad-about-work-item'));
+  assert.equal(workBtns.length, expectedWorks.length, 'More Works renders all 6 works');
+  expectedWorks.forEach(([id, src, url], idx) => {
+    assert.equal(workBtns[idx].attrs['data-work'], id);
+    const srcEl = workBtns[idx].all().find(el => el.classList.contains('ad-about-work-src'));
+    assert.equal(srcEl?.attrs['data-source'], src);
+    const before = openedUrls.length;
+    workBtns[idx].onclick();
+    assert.equal(openedUrls[before], url);
+  });
+  openedUrls.length = 5;
 
   const aboutAuthor = aboutTab.containerEl.all().find((el) => el.classList.contains('ad-about-author') && !el.classList.contains('ad-about-community'));
   assert.ok(aboutAuthor, 'about tab renders author attribution line');

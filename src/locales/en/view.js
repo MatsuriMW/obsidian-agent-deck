@@ -644,4 +644,7 @@ export default {
   "清空搜索": "Clear search",
   "命中 {m} / 共 {n} 个任务": "{m} of {n} task(s) matched",
   "没有匹配「{q}」的任务": "No tasks matching \"{q}\"",
+  "添加 TODO（回车选择项目）…": "Add TODO (Enter to choose project)…",
+  "搜索目标项目…": "Search target project…",
+  "未指定 Agent": "No Agent",
 };

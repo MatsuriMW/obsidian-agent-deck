@@ -60,7 +60,7 @@ import {
 } from "./project-board-stages.js";
 import { openCreateProjectModal } from "./project-create-modal.js";
 import { openProjectMetaForProject } from "./project-meta-modal.js";
-import { addBoardTodoForProject } from "./project-todo-modal.js";
+import { TodoProjectPickerModal, addBoardTodoForProject } from "./project-todo-modal.js";
 import { ProjectTaskIndex } from "../../projects/task-index.js";
 import { ManagedTimers } from "../../core/runtime-guard.js";
 import { resolveWipLimit } from "../../delegation/staged-queue.js";
@@ -505,12 +505,38 @@ export class ProjectTaskBoardView extends ItemView {
     return list[0] || null;
   }
 
+  _canQuickAddTodo() {
+    if (typeof this._index?.addTodo !== "function") return false;
+    const snap = this._lastSnapshot;
+    if (!snap?.project) return false;
+    if (snap.project.isAll && (snap.projects || []).length > 1) return true;
+    return Boolean(this._resolveWritableProject());
+  }
+
   async _submitQuickTodo() {
     const input = this._addTodoEl;
     if (!input || input.disabled || typeof this._index?.addTodo !== "function") return false;
     const val = input.value.trim();
     if (!val) return false;
-    const curProj = this._lastSnapshot?.project ? this._resolveWritableProject() : null;
+    const curSnapshot = this._lastSnapshot;
+    const allProjects = curSnapshot?.projects || [];
+    if (curSnapshot?.project?.isAll && allProjects.length > 1) {
+      new TodoProjectPickerModal(this.app, allProjects, (pickedProj) => {
+        if (!pickedProj || !this._addTodoEl) return;
+        const latestVal = this._addTodoEl.value.trim() || val;
+        this._addTodoEl.disabled = true;
+        void addBoardTodoForProject(this, pickedProj, latestVal, {
+          onCommitted: () => { if (this._addTodoEl) this._addTodoEl.value = ""; },
+        }).catch((error) => {
+          patchText(this._errorEl, error?.message || String(error));
+          this._errorEl.hidden = false;
+        }).finally(() => {
+          if (this._addTodoEl) this._addTodoEl.disabled = !this._canQuickAddTodo();
+        });
+      }).open();
+      return false;
+    }
+    const curProj = curSnapshot?.project ? this._resolveWritableProject() : null;
     if (!curProj) return false;
     input.disabled = true;
     try {
@@ -522,10 +548,7 @@ export class ProjectTaskBoardView extends ItemView {
       this._errorEl.hidden = false;
       return false;
     } finally {
-      if (this._addTodoEl) {
-        this._addTodoEl.disabled = typeof this._index?.addTodo !== "function"
-          || !(this._lastSnapshot?.project && this._resolveWritableProject());
-      }
+      if (this._addTodoEl) this._addTodoEl.disabled = !this._canQuickAddTodo();
     }
   }
 
@@ -553,7 +576,13 @@ export class ProjectTaskBoardView extends ItemView {
     const ext = this._includeExternal ? (snapshot.externalSessions || []) : [];
     const all = [...tasks, ...ext];
     return all.filter((item) => {
-      if (!ignoreAgent && this._agentFilter !== "all" && item.agent !== this._agentFilter) return false;
+      if (!ignoreAgent && this._agentFilter !== "all") {
+        if (this._agentFilter === "__unassigned__") {
+          if (item.agent) return false;
+        } else if (item.agent !== this._agentFilter) {
+          return false;
+        }
+      }
       if (this._sourceFilter !== "all") {
         const src = item.kind === "session" ? "session" : (item.sourceType || "journal");
         if (src !== this._sourceFilter) return false;

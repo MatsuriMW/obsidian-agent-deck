@@ -1,11 +1,36 @@
 // Dedicated TODO destination modal (bind existing / create project note / add to today's journal)
 // and board TODO creation flow for single-project & cross-project workbenches.
-import { Modal } from "obsidian";
+import * as obsidian from "obsidian";
 import { t } from "../../i18n.js";
 import { VaultNotePickerModal } from "./project-meta-modal.js";
 import { defaultProjectNotePath } from "../../projects/task-model.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 import { patchText } from "../../core/ui-reactive.js";
+
+const { Modal } = obsidian;
+const FuzzyPicker = obsidian.FuzzySuggestModal || Modal;
+
+/**
+ * Pick a target project when submitting quick-add TODO from multi-project `全部项目` mode.
+ */
+export class TodoProjectPickerModal extends FuzzyPicker {
+  constructor(app, projects = [], onChoose = null) {
+    super(app);
+    this.projects = Array.isArray(projects) ? projects : [];
+    this.onChoose = onChoose;
+    this.setPlaceholder?.(t("搜索目标项目…"));
+  }
+  getItems() {
+    return this.projects;
+  }
+  getItemText(proj) {
+    if (!proj) return "";
+    return proj.notePath ? `${proj.name} · ${proj.notePath}` : String(proj.name || proj.id || "");
+  }
+  onChooseItem(proj) {
+    if (proj) this.onChoose?.(proj);
+  }
+}
 
 /**
  * Prompt the user when adding a TODO to a project without a bound project note:
