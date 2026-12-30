@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.29.2 — 2026-12-31
+
+- **项目看板与 UI 模块化重构，清零历史行数告警与根目录 JS 棘轮（#96–#107、#109–#113）**。
+  - 将 `src/ui/project-board/project-task-board.js`（1214 → 493 行）拆分为 `board-controller.js` 与 `board-snapshot-renderer.js`，将 `project-board-chrome.js`（881 → 569 行，导出数 21 → 11）拆分为 `board-jump-bridge.js` 与 `board-layout-persistence.js`，移出 `LEGACY_HIGH_EXPORT_FILES`；将分形板 `renderBoardBulkBar` 重命名为 `renderFractalBulkBar`（#113）。
+  - 归位注意力刻度尺至 `src/ui/attention-ruler/`，新建共享 `src/ui/modals/vault-pickers.js` 合并 3 处重复笔记选择器，将 `project-create-modal.js` / `project-rules-modal.js` / `project-todo-modal.js` 迁入 `src/ui/modals/` 并解除 `sidebar` 对 `project-board` 的依赖（#112）。
+  - 剥离任务归属解析至 `src/projects/task-attribution.js` 与工作台波次编排至 `src/delegation/workbench-waves.js`，下沉 `locateStatusTask` 至 `src/journal/tree.js`，收紧 `LEGACY_DOMAIN_TO_UI_IMPORTS`（18 → 15）（#111）。
+  - 统一 `.ad-view` / `.ad-modal` / `.ad-board-wrap` `:focus-visible` 聚焦环，抽离复合输入壳 `src/ui/form-shells.js`（`createSearchFieldShell` / `createSelectFieldShell`）抹平内部原生聚焦框，对齐关于页前三卡布局（#109、#110）。
+  - 将 `remote-ssh` / `dream` / `menubar` / `projects` / `memory` / `notes` / `journal` / `delegation` / `tracking` / `plugin` 全部迁入语义子目录，清空 `LEGACY_ROOT_JS_FILES`（116 → 0）；按职责拆分 `lint-arch.mjs`、`verify-loop.mjs`、`lint-design.mjs`、`eval-context.mjs`、`bench-jsonl-search.mjs`（#95–#107）。
+- **看板交互修复与静态护栏加固（#91–#94、#108–#110）**。
+  - 新增 `TodoProjectPickerModal` 支持「全部项目」模式下快添 TODO 选目标项目，并统一 `_canQuickAddTodo()` 避免异步切换后误启用；补齐 `collectAgentSummaries` 全局 `failed` / `unassigned` 聚合与「未指定 Agent」筛选（#109）。
+  - 集中管理 `PROJECT_TASK_BOARD_TYPE` 与 `PROJECT_TASK_STATUS_CHOICES` 单源常量，新增 `checkViewTypeSingleSource`、`[no-duplicate-field-shell-reset]`、`checkFormShellRatchet`、裸泛名棘轮与导出上限（20）静态门禁（#94、#110）。
+  - 补齐 UI 表面 Feature Map 与子进程 `windowsHide`，落地 7 项 P0 考古与 `review-loop` 静态护栏，修复 `context-core` 跨日日期测试，清理过期文档并补充 `matsuri.site` UTM 参数（#91–#93、#108）。
+
 ## 1.29.1
 
 - **双语 README 同步 v1.28–v1.29 核心能力与三桶目录结构**。
