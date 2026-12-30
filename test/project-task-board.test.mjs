@@ -1881,6 +1881,14 @@ test("multi-project all-projects quick-add picks target project, agent bar conse
   assert.match(boardCss, /ad-project-task-board__quickadd[\s\S]*?height:\s*28px/);
   assert.match(boardCss, /ad-ptb-search\s*\{[\s\S]*?height:\s*28px/);
   assert.match(boardCss, /select\.ad-select\.ad-select--xs[\s\S]*?height:\s*28px/);
+  // Unified focus-visible contract in base/tokens.css; no duplicate inner reset or local focus-visible block in project-task-board.css
+  const tokensCss = fs.readFileSync(path.join(rootDir, "src", "styles", "base", "tokens.css"), "utf8");
+  const focusRule = tokensCss.match(/:is\([^)]+\)\s*:is\(button, input, select, textarea, summary\):focus-visible/)?.[0] || "";
+  for (const sel of [".ad-view", ".ad-modal", ".ad-board-wrap"]) {
+    assert.ok(focusRule.includes(sel), `tokens.css unified :focus-visible covers ${sel}`);
+  }
+  assert.ok(!/\.ad-ptb-search__input\s*\{[^}]*outline:\s*none/s.test(boardCss), "project-task-board.css does not duplicate .ad-ptb-search__input outline reset");
+  assert.ok(!/:is\(button, select, input\):focus-visible/.test(boardCss), "project-task-board.css does not duplicate :focus-visible ring");
 
   await view.onClose();
 });

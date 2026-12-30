@@ -16,7 +16,7 @@ import {
 } from "../../projects/folders.js";
 import { matchesHostFilter } from "../../remote-ssh/host-labels.js";
 import { buildVisibleProjectRows, SIDEBAR_PRIORITIES } from "../../projects/session-groups.js";
-import { ALL_PROJECTS_ID, diffEscalations, groupRulerBars, projectAttentionProfile } from "../../projects/attention-model.js";
+import { ALL_PROJECTS_ID, PROJECT_TASK_BOARD_TYPE, diffEscalations, groupRulerBars, projectAttentionProfile } from "../../projects/attention-model.js";
 import {
   flashRulerTarget,
   hasVisibleProjectTaskBoard,
@@ -37,7 +37,7 @@ import { mutateSidebarProjects, openAddProjectFolder } from "../modals/project-f
 export { openAddProjectFolder };
 
 function syncOpenBoard(p, opts) {
-  const leaf = p?.app?.workspace?.getLeavesOfType?.("agent-deck-project-task-board")?.[0];
+  const leaf = p?.app?.workspace?.getLeavesOfType?.(PROJECT_TASK_BOARD_TYPE)?.[0];
   if (leaf?.view?.setState) void leaf.view.setState(opts);
 }
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { AGENT_DECK_DESIGN_CONFIG } from "./lint-design/config.mjs";
 import { checkCssDesignRules } from "./lint-design/css-rules.mjs";
-import { checkJsInlineDesignSlop } from "./lint-design/js-inline-rules.mjs";
+import { checkFormShellRatchet, checkJsInlineDesignSlop } from "./lint-design/js-inline-rules.mjs";
 
 export { AGENT_DECK_DESIGN_CONFIG } from "./lint-design/config.mjs";
 export {
@@ -18,7 +18,12 @@ export {
   checkNoGlobalRootSelectors,
   checkScopedRootSelectors,
 } from "./lint-design/css-rules.mjs";
-export { checkJsInlineDesignSlop } from "./lint-design/js-inline-rules.mjs";
+export {
+  LEGACY_RAW_SEARCH_INPUT_FILES,
+  LEGACY_SELECT_AD_INPUT_FILES,
+  checkFormShellRatchet,
+  checkJsInlineDesignSlop,
+} from "./lint-design/js-inline-rules.mjs";
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -43,7 +48,11 @@ export function runDesignLint(root = DEFAULT_ROOT, config = AGENT_DECK_DESIGN_CO
 
   const jsDir = path.join(root, config.jsDir || "src");
   const jsFiles = walkFiles(jsDir, ".js");
-  const jsErrors = checkJsInlineDesignSlop(jsFiles, config);
+  const isDefaultRoot = normEntry(root) === normEntry(DEFAULT_ROOT);
+  const jsErrors = [
+    ...checkJsInlineDesignSlop(jsFiles, config),
+    ...checkFormShellRatchet(jsFiles, { checkStale: isDefaultRoot }),
+  ];
 
   const errors = [...cssErrors, ...jsErrors];
   return {

@@ -99,6 +99,7 @@ export function extractCssDeclarations(source) {
       inPrintMedia: blockStack.some((b) => b.isPrint),
       inReducedMotion: blockStack.some((b) => b.isReducedMotion),
       duplicateInBlock,
+      selectorChain: blockStack.filter((b) => !b.isAtRule).map((b) => b.header),
     });
   };
 
@@ -144,6 +145,7 @@ export function extractCssDeclarations(source) {
         const header = buf.trim();
         buf = "";
         blockStack.push({
+          header,
           isAtRule: header.startsWith("@"),
           isPrint: /^@media\b/i.test(header) && /\bprint\b/i.test(header),
           isReducedMotion: /^@media\b/i.test(header) && /prefers-reduced-motion\s*:\s*reduce/i.test(header),

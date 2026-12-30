@@ -10,6 +10,7 @@ import {
   ALL_PROJECTS_ID,
   BOARD_COLUMN_IDS,
   MAX_PINNED_ITEMS,
+  PROJECT_TASK_BOARD_TYPE,
   boardLayoutEquals,
   normalizeBoardColumnOrder,
   normalizeProjectBoardLayout,
@@ -22,8 +23,6 @@ import { normalizeProjectRoot } from "../../host/session-paths.js";
 import { openKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
 import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-
-export { hasVisibleProjectTaskBoard };
 
 /**
  * Record source jump context and show a compact floating return bar on the opened note leaf.
@@ -70,7 +69,7 @@ export async function jumpBackToBoard(plugin) {
     try { ctx.ui._jumpBackEl.remove(); } catch { /* ignore */ }
     ctx.ui._jumpBackEl = null;
   }
-  const leaves = app.workspace.getLeavesOfType?.("agent-deck-project-task-board") || [];
+  const leaves = app.workspace.getLeavesOfType?.(PROJECT_TASK_BOARD_TYPE) || [];
   const leaf = (info.boardLeaf && leaves.includes(info.boardLeaf)) ? info.boardLeaf : leaves[0];
   if (leaf) {
     await app.workspace.revealLeaf?.(leaf);

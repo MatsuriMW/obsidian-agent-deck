@@ -1325,4 +1325,52 @@ test("P0 static guardrails (B1-B4, RL1-RL3) catch violations, bypasses, and hono
   }
 });
 
+test("PR 1 Shift-Left guards catch viewType duplication, duplicate field-shell resets, and form-shell ratchet drift", async () => {
+  const arch = await import("../scripts/lint-arch.mjs");
+  const design = await import("../scripts/lint-design.mjs");
+
+  // 1. checkViewTypeSingleSource: literal + template bypass caught; canonical owner allowed
+  const vtBad = arch.checkViewTypeSingleSource({
+    "projects/attention-model.js": 'export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";\n',
+    "ui/a.js": 'export const x = "agent-deck-project-task-board";\n',
+    "ui/b.js": "export const y = `agent-deck-project-task-board`;\n",
+    "ui/ok.js": 'import { PROJECT_TASK_BOARD_TYPE } from "../projects/attention-model.js"; export const z = PROJECT_TASK_BOARD_TYPE;\n',
+  });
+  assert.equal(vtBad.length, 2);
+  assert.ok(vtBad.some((e) => e.includes("src/ui/a.js")));
+  assert.ok(vtBad.some((e) => e.includes("src/ui/b.js")));
+
+  // 2. [no-duplicate-field-shell-reset]: views/* redundant outline/border resets caught; base/forms.css & layout-only rules allowed
+  const cssBad = design.checkCssDesignRules({
+    "base/forms.css": ".ad-search__input { border: 0; outline: none; }\n",
+    "views/sample.css": ".ad-ptb-search__input { height: 100%; outline: none; border: 0; }\n",
+    "views/nested.css": ".ad-view { & .ad-search__input { &:focus-visible { outline: 0; } } }\n",
+    "views/ok.css": ".ad-ptb-search__input { height: 100%; padding: 0; }\n",
+  });
+  const dupHits = cssBad.filter((e) => e.includes("no-duplicate-field-shell-reset"));
+  assert.equal(dupHits.length, 3);
+  assert.ok(dupHits.some((e) => e.includes("views/sample.css") && e.includes("outline: none")));
+  assert.ok(dupHits.some((e) => e.includes("views/sample.css") && e.includes("border: 0")));
+  assert.ok(dupHits.some((e) => e.includes("views/nested.css") && e.includes("outline: 0")));
+
+  // 3. checkFormShellRatchet: new violations, attr.type variant, allowed legacy, form-shells owner, and stale ratchet
+  const fsErrs = design.checkFormShellRatchet({
+    "ui/form-shells.js": 'p.createEl("input", { attr: { type: "search" } });\n',
+    "ui/legacy-sel.js": 'p.createEl("select", { cls: "ad-input" });\n',
+    "ui/new-sel.js": 'p.createEl("select", { cls: "ad-input ad-wide" });\n',
+    "ui/new-search.js": 'p.createEl("input", { type: "search" });\n',
+    "ui/new-search-attr.js": 'p.createEl("input", { attr: { type: "search" } });\n',
+    "ui/good.js": 'p.createEl("select", { cls: "ad-select" });\n',
+  }, {
+    legacySelectAdInput: ["ui/legacy-sel.js", "ui/stale-sel.js"],
+    legacyRawSearchInput: ["ui/stale-search.js"],
+  });
+  assert.equal(fsErrs.length, 5);
+  assert.ok(fsErrs.some((e) => e.includes("ui/new-sel.js")));
+  assert.ok(fsErrs.some((e) => e.includes("ui/new-search.js")));
+  assert.ok(fsErrs.some((e) => e.includes("ui/new-search-attr.js")));
+  assert.ok(fsErrs.some((e) => e.includes("stale entry") && e.includes("ui/stale-sel.js")));
+  assert.ok(fsErrs.some((e) => e.includes("stale entry") && e.includes("ui/stale-search.js")));
+});
+
 }
