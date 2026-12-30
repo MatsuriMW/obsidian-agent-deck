@@ -1,6 +1,6 @@
 // Dreaming vault archival, restoration, legacy migration, and bulk entry import.
 import { memoryPaths } from "../data-paths.js";
-import { ensureVaultFolder } from "../note-updates.js";
+import { ensureVaultFolder } from "../notes/updates.js";
 import { ensureMemoryBase, memoryEntries, memoryId } from "./entries.js";
 import { renderOverview } from "../memory/store.js";
 import { parseLocalDateMs } from "../core/memory-query-core.js";

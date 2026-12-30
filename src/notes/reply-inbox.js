@@ -1,8 +1,8 @@
 // 回复信箱的纯逻辑：谁还没答、怎么去重、怎么排序、怎么核对。
 // 存的是"注册表"（settings.replyInbox），渲染前回笔记核对一遍，旧条目不会永久赖着。
-import { truncate } from "./constants.js";
-import { blockIdOf } from "./journal.js";
-import { cleanUserPrompt } from "./core/prompt-text.js";
+import { truncate } from "../constants.js";
+import { blockIdOf } from "../journal.js";
+import { cleanUserPrompt } from "../core/prompt-text.js";
 import { parseThread, pendingQuestion } from "./thread-replies.js";
 
 const ROUND_PREFIX_RE = /^(?:第\s*\d+\s*轮|Round\s+\d+)[：:]\s*/i;

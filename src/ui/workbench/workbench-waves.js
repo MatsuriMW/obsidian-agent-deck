@@ -9,7 +9,7 @@ import { pickBackgroundDelegateTarget } from "../../harness-detect.js";
 import { folderExists, resolveProjectForTask } from "../../projects/folders.js";
 import { dispatchRefresh } from "../editor/editor-refresh.js";
 import { mentionTrigger } from "../../task-mentions.js";
-import { updateNote } from "../../note-updates.js";
+import { updateNote } from "../../notes/updates.js";
 import { defaultDestination, destinations } from "../../workflow.js";
 import { safeRun } from "../../core/runtime-guard.js";
 import { judgeWave, newFindings, syncSeen, STEWARD_WATCH_MS } from "../../steward-watch.js";

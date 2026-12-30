@@ -1,20 +1,20 @@
-import { AGENTS, truncate } from "./constants.js";
-import { blockAt, owningSessionTask, resolveThreadBlockLine } from "./delegation-payload.js";
-import { ignoredMarkdownLines, frontmatterEnd } from "./core/outline.js";
-import { sameFolder } from "./infra/platform.js";
-import { FollowUpModal } from "./ui/modals/dialog.js";
-import { updateNote } from "./note-updates.js";
-import * as J from "./journal.js";
+import { AGENTS, truncate } from "../constants.js";
+import { blockAt, owningSessionTask, resolveThreadBlockLine } from "../delegation-payload.js";
+import { ignoredMarkdownLines, frontmatterEnd } from "../core/outline.js";
+import { sameFolder } from "../infra/platform.js";
+import { FollowUpModal } from "../ui/modals/dialog.js";
+import { updateNote } from "./updates.js";
+import * as J from "../journal.js";
 import {
   QUESTION_RE, parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
   anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer, locateQuestion,
 } from "./thread-replies.js";
-import { ReplyModal, chooseReplySession } from "./ui/reply-inbox/reply-modal.js";
-import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
+import { ReplyModal, chooseReplySession } from "../ui/reply-inbox/reply-modal.js";
+import { ReplyInboxView, REPLY_INBOX_TYPE } from "../ui/reply-inbox/reply-inbox-view.js";
 import { inboxRemove } from "./reply-inbox.js";
-import { writeClipboard } from "./host/host-bridge.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { writeClipboard } from "../host/host-bridge.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 // ----- 回复协议：❓ → ✍️ 答 → 下一轮 -----
 // 光标那一块里的问答。没有 ❓ 就返回 null，不改笔记。

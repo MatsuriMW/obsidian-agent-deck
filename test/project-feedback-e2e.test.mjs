@@ -445,8 +445,8 @@ test("Flow 3: closed project note syncs external Codex rounds & skips unchanged 
 test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mirrors & DONE keepIds", async () => {
   const { AutoLog } = await loadPluginBundle("export * from './src/autolog.js';");
   const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
-  const { markBound } = await loadPluginBundle("export * from './src/note-delegation.js';");
-  const { resolveMirrorLine, updateMirrorBlock } = await loadPluginBundle("export * from './src/note-sessions.js';");
+  const { markBound } = await loadPluginBundle("export * from './src/notes/delegation.js';");
+  const { resolveMirrorLine, updateMirrorBlock } = await loadPluginBundle("export * from './src/notes/sessions.js';");
   const { planJournal, renderJournal } = await loadPluginBundle("export * from './src/organize-journal.js';");
 
   // 4A. Default noteDispatchMirror=true mirrors non-journal job into existing today's journal, resolves & survives organizeJournal + DONE

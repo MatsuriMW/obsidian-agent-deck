@@ -66,7 +66,7 @@ test('delegation writes the prepared semantic ID against fresh note contents and
 });
 test('manual binding waits for naming, relocates the task after edits and preserves the new text',async()=>{
  const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
- const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/note-delegation.js'; export { MarkdownView } from 'obsidian';");
+ const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/notes/delegation.js'; export { MarkdownView } from 'obsidian';");
  let note='- TODO 整理日志';const cm={state:{doc:{toString:()=>note}}};
  const view=new MarkdownView();view.file={path:'test.md'};view.editor={cm,transaction({changes:[change]}){
   const lines=note.split('\n');const offset=p=>lines.slice(0,p.line).reduce((n,line)=>n+line.length+1,0)+p.ch;

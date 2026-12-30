@@ -382,7 +382,7 @@ const rec = { key: '🤖 原始标题', label: '🤖 原始标题', blockId: 'ad
 assert.ok(al.autoLine('- DOING 10:00 🤖 用户改写的标题 ^ad-title', rec, { sid, segs: [[60, 120]] }, 'paused').text.includes('用户改写的标题'));
 
 // Exercise the actual UI entry point without starting an agent or opening Obsidian.
-const { delegateTarget } = await loadPluginBundle("export { delegateTarget } from './src/note-delegation.js';");
+const { delegateTarget } = await loadPluginBundle("export { delegateTarget } from './src/notes/delegation.js';");
 const target = {
   app: { vault: { getAbstractFileByPath: () => ({ path: 'note.md' }), read: async () => '' } },
   viewForPath: () => null,

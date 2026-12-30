@@ -7,7 +7,7 @@ import path from "node:path";
 import { agentDeckHomeDir, writeAtomicSync } from "./infra/platform.js";
 import { vaultConfigDir, vaultBasePath } from "./host/host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { buildRecentQuestions } from "./recent-questions.js";
+import { buildRecentQuestions } from "./notes/recent-questions.js";
 import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
 

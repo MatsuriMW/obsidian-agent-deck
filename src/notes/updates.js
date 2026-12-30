@@ -1,7 +1,7 @@
-import * as J from "./journal.js";
-import { isMarkdownView, vaultEntry } from "./host/host-bridge.js";
-import { normalizeEol, restoreEol, transformPreservingEol } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import * as J from "../journal.js";
+import { isMarkdownView, vaultEntry } from "../host/host-bridge.js";
+import { normalizeEol, restoreEol, transformPreservingEol } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const queues = new WeakMap();
 

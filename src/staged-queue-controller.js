@@ -9,7 +9,7 @@ import { projectNameForSelection, resolveTaskProjectState } from "./ui/project-f
 import { mentionTrigger } from "./task-mentions.js";
 import { canDelegateDrop } from "./agent-registry.js";
 import { pickBackgroundDelegateTarget } from "./harness-detect.js";
-import { updateNote } from "./note-updates.js";
+import { updateNote } from "./notes/updates.js";
 import { setTaskLineStatus } from "./ui/keyword/task-status.js";
 import { appendCaptureToJournal, extractStagedTasks, setAmbientSession, stagedQueueSignature } from "./staged-queue.js";
 import { BatchStagedModal, QuickCaptureModal } from "./ui/sidebar/staged-queue-ui.js";

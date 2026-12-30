@@ -480,7 +480,7 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
   const grammarErrs = arch.checkGrammarMarkerBoundary({
     "external-state.js": 'export const f = (s) => s.includes("<!-- ad-cont:");',
     "ui/editor/editor.js": 'export const RE = /<!-- ad-cont:[a-z0-9]+:[a-f0-9]+ -->/;',
-    "note-sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
+    "notes/sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
     "ui/sidebar/view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const PROJECT_DRAG = "application/x-agent-deck-project-folder";',
     "ui/sidebar/view-cards.js": 'export const x = "<!-- agent-deck-project:v1 abc -->";',
     "projects/route.js": 'export const MARKER = "<!-- agent-deck-project:v1 ";',
@@ -540,7 +540,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
   const errs = arch.checkSessionTitleBoundary({
     "ui/sidebar/view-cards.js": 'import { resolveSessionDisplayTitle } from "../../core/session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
     "menubar/state.js": 'import { resolveSessionDisplayTitle } from "../core/session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
-    "recent-questions.js": 'import { resolveSessionDisplayTitle } from "./core/session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
+    "notes/recent-questions.js": 'import { resolveSessionDisplayTitle } from "../core/session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
     "client-bridge.js": "export const build = (x) => x.title;",
     "host/session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
     "session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
@@ -552,7 +552,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
   });
   assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/menubar/state.js") && e.includes("menuBarAutoTitles")));
-  assert.ok(errs.some((e) => e.includes("src/recent-questions.js") && e.includes("menuBarAutoTitles")));
+  assert.ok(errs.some((e) => e.includes("src/notes/recent-questions.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));

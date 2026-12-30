@@ -578,7 +578,7 @@ test("installListDragBridge handles Bullet plugin and vanilla Obsidian unordered
 
 test("explicitAgent card drop overrides conflicting @other_agent while keeping matching @agent/model", async () => {
   const { delegateDrop, delegationText } = await loadPluginBundle(
-    "export { delegateDrop } from './src/note-delegation.js'; export { delegationText } from './src/delegation.js';",
+    "export { delegateDrop } from './src/notes/delegation.js'; export { delegationText } from './src/delegation.js';",
   );
   const sent = [];
   const fakePlugin = {
@@ -821,7 +821,7 @@ test("installListDragBridge guards bullet fast-flick, trusted buttons:0, dragsta
 });
 
 test("noteDragItem clears _dragItem on non-card drop, restores data-drop-hint, and flushes deferred renders", async () => {
-  const { noteDragItem } = await loadPluginBundle("export { noteDragItem } from './src/note-delegation.js';");
+  const { noteDragItem } = await loadPluginBundle("export { noteDragItem } from './src/notes/delegation.js';");
 
   const root = makeDomElement("div");
   const body = root.createDiv({ cls: "" });

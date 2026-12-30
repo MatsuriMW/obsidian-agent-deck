@@ -2,7 +2,7 @@
 import { compactStringDigest } from "../infra/platform.js";
 import { memoryPaths } from "../data-paths.js";
 import { vaultEntry } from "../host/host-bridge.js";
-import { ensureVaultFolder } from "../note-updates.js";
+import { ensureVaultFolder } from "../notes/updates.js";
 import { frontmatterEnd } from "../core/outline.js";
 import { MEMORY_LABELS as LABELS, applyGlossaryProposal, updateReviewedEntry, validateLearningSource } from "./entries.js";
 import { STATE_TO_STATUS, appendFrontmatterLinks, appendMemoryLogContent, deriveProvenance, isMemoryEntryFile, memoryFileName, memoryIdOf, memoryRevision, parseMemoryFile, projectMemoryRevisions, reconcileMemoryFile, removeFrontmatterLinks, renderMemoryIndex, renderMemoryProfileNote, renderOverview, serializeMemoryFile, yamlStr } from "../memory/store.js";

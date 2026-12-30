@@ -4,7 +4,7 @@
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { inboxAdd, inboxRemove, inboxKey, inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } = await import('../src/reply-inbox.js');
+const { inboxAdd, inboxRemove, inboxKey, inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } = await import('../src/notes/reply-inbox.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 const item = (path, question, extra = {}) => ({ path, question, blockId: "ad-x", questionId: "ad-q-11111111", ...extra });
@@ -46,7 +46,7 @@ test("核对：问答还在就留，答过 / 删了就清", () => {
 });
 
 test("提交信箱回答：任务行块号被剥掉时可按 questionId 回退定位，Cmd/Ctrl+Enter 触发主发送按钮", async () => {
-  const { submitInboxReply } = await loadPluginBundle("export * from './src/reply-actions.js';");
+  const { submitInboxReply } = await loadPluginBundle("export * from './src/notes/reply-actions.js';");
   const notePath = "Projects/QFallback.md";
   const files = new Map([
     [notePath, {
@@ -121,7 +121,7 @@ test("信箱领域助手：标题清洗、inboxAdd 自动净化、按 blockId �
   );
   assert.equal(removed.length, 0);
 
-  const { openReplySource } = await loadPluginBundle("export * from './src/reply-actions.js';");
+  const { openReplySource } = await loadPluginBundle("export * from './src/notes/reply-actions.js';");
   let cursorLine = -1;
   const notePath = "Projects/NoBlock.md";
   const noteText = [
@@ -150,8 +150,8 @@ test("信箱领域助手：标题清洗、inboxAdd 自动净化、按 blockId �
 
 test("信箱只向原会话或明确选择的会话发送，失败保留待答和草稿", async () => {
   const api = await loadPluginBundle(`
-    export { submitInboxReply, applyReply, continueAfterReply } from "./src/reply-actions.js";
-    export { sessionsAtTask } from "./src/note-sessions.js";
+    export { submitInboxReply, applyReply, continueAfterReply } from "./src/notes/reply-actions.js";
+    export { sessionsAtTask } from "./src/notes/sessions.js";
   `);
   const a = "11111111-2222-4333-8444-555555555509", b = "22222222-2222-4333-8444-555555555509";
   for (const mode of ["multi", "missing", "ambiguous", "choose", "readError", "deleted", "duplicate", "race", "double", "changed", "sample", "fencedLink", "writeError", "sendError"]) {
@@ -197,7 +197,7 @@ test("信箱只向原会话或明确选择的会话发送，失败保留待答�
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId, anchorThreadText, appendQuestionText, lastQuestionLine, makeQuestionId, answerIdOf, locateQuestion, replyPromptText, suggestOptions, latestWrittenAnswer, openQuestionAtLine } = await import('../src/thread-replies.js');
+const { parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId, anchorThreadText, appendQuestionText, lastQuestionLine, makeQuestionId, answerIdOf, locateQuestion, replyPromptText, suggestOptions, latestWrittenAnswer, openQuestionAtLine } = await import('../src/notes/thread-replies.js');
 
 // 一块典型的"问了、没答"的任务
 const openLines = [

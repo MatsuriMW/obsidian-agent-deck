@@ -1,6 +1,6 @@
 import { resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
-import { ensureVaultFolder, serializeNote, updateNote } from "./note-updates.js";
+import { ensureVaultFolder, serializeNote, updateNote } from "./notes/updates.js";
 import { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import { t } from "./i18n.js";
 import * as J from "./journal.js";

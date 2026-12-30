@@ -349,7 +349,7 @@ test("confirmBeforeSend defaults to true and skips modal only when explicitly di
   assert.equal(DEFAULTS.delegate.confirmBeforeSend, true);
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { delegateDrop, delegateTarget } = await loadPluginBundle(
-    "export { delegateDrop, delegateTarget } from './src/note-delegation.js';",
+    "export { delegateDrop, delegateTarget } from './src/notes/delegation.js';",
     {
       extraStubs: {
         "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",

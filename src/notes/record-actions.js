@@ -1,13 +1,13 @@
 // AI record pin, copy, delete, link-open, 4-view switcher, export menu, and row context menu helpers.
 import { Menu } from "obsidian";
-import { AGENT_ORDER } from "./constants.js";
-import { openExternal, openLocalPath, writeClipboard } from "./host/host-bridge.js";
-import { detectEol, normalizeEol } from "./infra/platform.js";
-import { setLucide } from "./ui/icons.js";
-import { blockSessionMap } from "./ai-records.js";
-import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "./ui/record-views/record-menu.js";
-import * as J from "./journal.js";
-import { t } from "./i18n.js";
+import { AGENT_ORDER } from "../constants.js";
+import { openExternal, openLocalPath, writeClipboard } from "../host/host-bridge.js";
+import { detectEol, normalizeEol } from "../infra/platform.js";
+import { setLucide } from "../ui/icons.js";
+import { blockSessionMap } from "../ai-records.js";
+import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "../ui/record-views/record-menu.js";
+import * as J from "../journal.js";
+import { t } from "../i18n.js";
 import {
   copyTaskJson,
   copyTaskMarkdown,
@@ -19,10 +19,10 @@ import {
   exportTaskToMarkdown,
   exportTaskToPdf,
   saveTaskAsFile,
-} from "./ui/record-views/task-export.js";
-import { canDelegateDrop } from "./agent-registry.js";
-import { updateNote } from "./note-updates.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+} from "../ui/record-views/task-export.js";
+import { canDelegateDrop } from "../agent-registry.js";
+import { updateNote } from "./updates.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export async function toggleRecordPin(plugin, path, lineIndex, { editor = null } = {}) {
   if (!path || !Number.isInteger(lineIndex) || lineIndex < 0) return false;

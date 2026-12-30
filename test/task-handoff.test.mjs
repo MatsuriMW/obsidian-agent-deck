@@ -42,7 +42,7 @@ const { buildBoardSiblingContext, canRedispatchBoardCard } = await import("../sr
 const { buildDelegationPayload, renderContextBundle } = await import("../src/harness.js");
 const { Delegator } = await import("../src/delegation.js");
 const { DEFAULTS, deepMerge } = await import("../src/constants.js");
-const { insertTaskHandoffTemplate, applyTaskHandoffProposals, copyTaskHandoffPack } = await import("../src/note-delegation.js");
+const { insertTaskHandoffTemplate, applyTaskHandoffProposals, copyTaskHandoffPack } = await import("../src/notes/delegation.js");
 
 function makeVault() {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-handoff-"));

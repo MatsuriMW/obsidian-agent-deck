@@ -18,7 +18,7 @@ const { DEFAULT_WIP_LIMIT,
   shouldNudgeSlotPull,
   formatCaptureBlock,
   appendCaptureToJournal } = await import('../src/staged-queue.js');
-const { inboxSorted } = await import('../src/reply-inbox.js');
+const { inboxSorted } = await import('../src/notes/reply-inbox.js');
 
 test("extractStagedTasks detects todo4AI/TODO4AI/todo4ai and unbound drafts while skipping bound/fenced/child lines", () => {
   const md = [

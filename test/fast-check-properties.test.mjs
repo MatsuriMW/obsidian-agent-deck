@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import * as P from "../src/infra/platform.js";
 import { cleanUserNoteLine } from "../src/context-core/note-hygiene.js";
 import { pickMemoriesFromEntries } from "../src/core/memory-query-core.js";
-import { commitNoteIfUnchanged } from "../src/note-updates.js";
+import { commitNoteIfUnchanged } from "../src/notes/updates.js";
 import { mergeUsageDayRecords } from "../src/usage-store.js";
 import { formatCrossDayAlias } from "../src/journal-core.js";
 

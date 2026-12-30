@@ -417,7 +417,7 @@ test("JSONL fuzz, fast-check properties, and bench-jsonl routing plus parseBench
     assert.ok(plan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/jsonl-ingestor-fuzz.test.mjs"), `missing fuzz suite for ${file}`);
   }
 
-  for (const file of ["src/infra/platform.js", "src/context-core/fts-index.js", "src/core/memory-query-core.js", "src/note-updates.js"]) {
+  for (const file of ["src/infra/platform.js", "src/context-core/fts-index.js", "src/core/memory-query-core.js", "src/notes/updates.js"]) {
     const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
     assert.ok(plan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/fast-check-properties.test.mjs"), `missing fast-check suite for ${file}`);
   }

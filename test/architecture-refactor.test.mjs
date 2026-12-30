@@ -369,8 +369,8 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
   } = await loadPluginBundle(`
     export { idlePillMetaText } from "./src/ui/editor/editor.js";
     export { Delegator } from "./src/delegation.js";
-    export { sessionProgressText, jobProgress } from "./src/note-sessions.js";
-    export { toggleRecordPin } from "./src/note-delegation.js";
+    export { sessionProgressText, jobProgress } from "./src/notes/sessions.js";
+    export { toggleRecordPin } from "./src/notes/delegation.js";
   `);
   assert.equal(idlePillMetaText("codex", ""), "Codex");
   assert.equal(idlePillMetaText("antigravity", ""), "Antigravity");
@@ -514,9 +514,9 @@ test("Batch 3 regressions: split modules stay pure/cycle-free and journal-sessio
   );
 
   const facade = await loadPluginBundle(`
-    export { insertTaskHandoffTemplate, toggleRecordPin } from "./src/note-delegation.js";
-    export { insertTaskHandoffTemplate as directHandoff } from "./src/note-handoff.js";
-    export { toggleRecordPin as directPin } from "./src/note-record-actions.js";
+    export { insertTaskHandoffTemplate, toggleRecordPin } from "./src/notes/delegation.js";
+    export { insertTaskHandoffTemplate as directHandoff } from "./src/notes/handoff.js";
+    export { toggleRecordPin as directPin } from "./src/notes/record-actions.js";
     export { refreshUI } from "./src/plugin-diagnostics.js";
     export { refreshUI as directRefreshUI } from "./src/ui-lifecycle.js";
   `);

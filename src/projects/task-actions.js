@@ -13,7 +13,7 @@ import {
 } from "./folders.js";
 import { normalizeProjectRoot } from "../host/session-paths.js";
 import { isPrivateFrontmatter } from "../core/memory-query-core.js";
-import { applyNoteUpdate, serializeNote, updateNote } from "../note-updates.js";
+import { applyNoteUpdate, serializeNote, updateNote } from "../notes/updates.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "../infra/platform.js";
 import { vaultEntry } from "../host/host-bridge.js";
 import {

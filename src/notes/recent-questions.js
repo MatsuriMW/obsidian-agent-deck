@@ -3,13 +3,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { resolveDataPaths } from "./data-paths.js";
-import { normalizeMultiline, parseBtwPrompt } from "./core/prompt-text.js";
-import { redactSecrets } from "./security.js";
-import { sessionProjectName } from "./host/session-paths.js";
-import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
-import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { resolveDataPaths } from "../data-paths.js";
+import { normalizeMultiline, parseBtwPrompt } from "../core/prompt-text.js";
+import { redactSecrets } from "../security.js";
+import { sessionProjectName } from "../host/session-paths.js";
+import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
+import { resolveEffectiveDayCutoff } from "../spiral-compat.js";
 
 const GENERIC_SECRET_RE = /((?:password|passwd|secret|token|api_?key)\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{16,}/gi;
 const BTW_FEED_THROTTLE_MS = 60_000;

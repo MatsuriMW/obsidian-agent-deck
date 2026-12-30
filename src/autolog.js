@@ -1,4 +1,4 @@
-import { serializeNote, commitNoteIfUnchanged } from "./note-updates.js";
+import { serializeNote, commitNoteIfUnchanged } from "./notes/updates.js";
 // Agent Deck — 自动记日记（人机共写）.
 //
 // 你在日记里写任务，是预计；Agent 的会话日志是自己会写的实际记录。这一块把
@@ -40,7 +40,7 @@ import { buildJournalOrdering, isCustomOrdering } from "./journal-ordering.js";
 import { blockSessionMap, taskBindingMap } from "./ai-records.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
-import { buildSessionBtwList } from "./recent-questions.js";
+import { buildSessionBtwList } from "./notes/recent-questions.js";
 import { fallbackConclusion } from "./conclusion.js";
 import { classifyAutoLogSessions } from "./autolog-classifier.js";
 

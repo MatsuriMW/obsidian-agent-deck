@@ -43,7 +43,7 @@ Executable offline checker: [`scripts/verify-models.mjs`](../../scripts/verify-m
 
 | Model | Target Module | Safety Invariants | Negative Mutation Witness |
 | --- | --- | --- | --- |
-| **`NoteUpdateProtocol`** | `src/note-updates.js` | `NoWriteDuringIme`, `NoStaleOverwrite`, `NoWriteToDeletedNote`, `NoNestedLockDeadlock` | `-CAS` caught (`NoStaleOverwrite`) |
+| **`NoteUpdateProtocol`** | `src/notes/updates.js` | `NoWriteDuringIme`, `NoStaleOverwrite`, `NoWriteToDeletedNote`, `NoNestedLockDeadlock` | `-CAS` caught (`NoStaleOverwrite`) |
 | **`DataDirectoryMigration`** | `src/data-directory.js` | `NoFileLost`, `CheckpointPreservedOnPartialState`, `DreamSuppressedDuringMigration` | `-checkpoint` caught (`CheckpointPreservedOnPartialState`) |
 | **`TaskCheckpointProtocol`** | `src/context-core/task-handoff.js` | `NoSilentOverwrite`, `NoCrossTaskContamination`, `IdempotentReplayPreservesRevision` | `-CAS` / `-exactTaskId` / `-idempotency` caught |
 

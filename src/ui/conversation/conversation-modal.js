@@ -3,7 +3,7 @@ import { canContinueSession } from "../../agent-registry.js";
 import { isAllowPermissionOption, pickPermissionOption } from "../../delegation-runners.js";
 import { Modal, Notice, MarkdownRenderer, Component } from "obsidian";
 import { readConversation, archiveConversation, conversationTitle } from "../../conversation.js";
-import { buildSessionBtwList } from "../../recent-questions.js";
+import { buildSessionBtwList } from "../../notes/recent-questions.js";
 import { AGENTS } from "../../constants.js";
 import { remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { agentIcon, setLucide } from "../icons.js";
