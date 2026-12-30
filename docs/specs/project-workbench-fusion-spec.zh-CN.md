@@ -2,7 +2,7 @@
 
 > 基线：**v1.28.1**（2026-12-29）｜ 状态：已落地
 > 适用仓库：`obsidian-agent-deck`（不改动 `nautilus-spiral`）
-> 管辖模块：`src/core/{board-search-matcher,task-timestamp-policy,attention-time-axis}.js`、`src/host/project-timeline-collector.js`、`src/projects/attention-model.js`、`src/projects/rules.js`、`src/projects/task-model.js`、`src/projects/task-index.js`、`src/projects/task-actions.js`、`src/ui/{project-attention-ruler,ruler-header-controls,ruler-time-axis-view}.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-layout,project-board-ruler-bridge,project-board-search-bar,project-board-stages,project-create-modal,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
+> 管辖模块：`src/core/{board-search-matcher,task-timestamp-policy,attention-time-axis}.js`、`src/host/project-timeline-collector.js`、`src/projects/attention-model.js`、`src/projects/rules.js`、`src/projects/task-model.js`、`src/projects/task-index.js`、`src/projects/task-actions.js`、`src/ui/attention-ruler/{attention-ruler,ruler-header-controls,ruler-time-axis-view}.js`、`src/ui/modals/{project-create-modal,project-rules-modal,project-todo-modal,vault-pickers}.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-layout,project-board-ruler-bridge,project-board-search-bar,project-board-stages,project-task-board}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
 > 范围：定义 Agent Deck 项目任务看板与侧栏项目文件夹视图的交互与数据契约，守住 **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。
 
 ---
@@ -11,7 +11,7 @@
 
 | 来源能力 | 决策 | 融合方案 |
 | --- | --- | --- |
-| **非对称注意力刻度尺** | **完整引入 + 双端复用** | 复用 L4 共享组件 `src/ui/project-attention-ruler.js`（渲染、全高命中热区与统一 `flashRulerTarget`/`runRulerJump`/`hideAttentionRuler` 跳转收口），同时服务**项目任务看板顶部**与**侧栏项目文件夹顶部**（看板打开时侧栏自动隐藏刻度尺避免双尺干扰）；悬停浮层支持换行完整展示任务标题与抓取的上下文摘要，不显示 Agent 信息，且仅在「全部项目」看板显示所属项目名；单击优先定位当前或「全部」列表卡片，其次降级到侧栏项目会话或打开来源对话/笔记。 |
+| **非对称注意力刻度尺** | **完整引入 + 双端复用** | 复用 L4 共享组件 `src/ui/attention-ruler/attention-ruler.js`（渲染、全高命中热区与统一 `flashRulerTarget`/`runRulerJump`/`hideAttentionRuler` 跳转收口），同时服务**项目任务看板顶部**与**侧栏项目文件夹顶部**（看板打开时侧栏自动隐藏刻度尺避免双尺干扰）；悬停浮层支持换行完整展示任务标题与抓取的上下文摘要，不显示 Agent 信息，且仅在「全部项目」看板显示所属项目名；单击优先定位当前或「全部」列表卡片，其次降级到侧栏项目会话或打开来源对话/笔记。 |
 | **一键审批与决策闭环** | **改造引入（真写 Markdown）** | 针对 `NEEDOK`/`TOREVIEW`/`❓`/`ERRORED`/`TODO` 提供**三选一描边操作栏**（需要改动 / 正向确认或恢复 / 关闭 + 右侧 `[↪]` 暂退）、**证据关口**防盲批、卡内 `❓` 快捷选项直写 `✍️ 答：`（走 `applyReply`）与 **4 秒可撤回 Toast**。 |
 | **多视图字重与字号调焦** | **完整引入** | 按视图目标自动切换排版焦距：待决策把待拍板/`❓` 放到最大最重；进行中凸显实时动态；看板/列表对已完成与已读折叠主动降噪；侧栏项目页按阻塞/置顶、常规活跃、静默拉开字重与颜色层级。 |
 | **跨 Agent 与跨项目视角** | **重点增强** | 索引新增 `ALL_PROJECTS_ID = "__all__"` 跨全部项目聚合快照；看板新增「全部项目」选项、跨 Agent 筛选胶囊、6 主视图 Tab（`待决策 \| 进行中 \| 待派发 \| 智能体 \| 看板 \| 全部`，`预估时间` 收归 `…` 菜单）、侧栏 ↔ 看板双向联动锁定（单项目看板打开时侧栏吸顶并仅展示该项目的会话集）、右键多选批量派发、来源跳转返回条与最新优先对话回放。 |
@@ -36,9 +36,9 @@ L3 纯领域模型（零 DOM / 零 Obsidian API）
   ├── src/projects/task-index.js        # __all__ 跨项目快照与索引查询（传 dayCutoffHours 与 frontmatter date）
   └── src/projects/task-actions.js      # 状态、优先级、耗时、标题、子任务、回复与项目笔记/日志写回（applyNoteUpdate 防嵌套锁）
 L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
-  ├── src/ui/project-attention-ruler.js              # 共享刻度尺公开 API 门面、Pin Dock（上限 5）、Focus 步骤时间轴尺
-  ├── src/ui/ruler-header-controls.js                # 共享标尺顶栏（列序|时间轴、时间窗、图层开关、未标日期(N)、命中步进器）
-  ├── src/ui/ruler-time-axis-view.js                 # 共享等距时间轴视图（.ad-ruler-time 日带、reconcileKeyed 刻线、复用悬停浮卡）
+  ├── src/ui/attention-ruler/attention-ruler.js        # 共享刻度尺公开 API 门面、Pin Dock（上限 5）、Focus 步骤时间轴尺
+  ├── src/ui/attention-ruler/ruler-header-controls.js  # 共享标尺顶栏（列序|时间轴、时间窗、图层开关、未标日期(N)、命中步进器）
+  ├── src/ui/attention-ruler/ruler-time-axis-view.js   # 共享等距时间轴视图（.ad-ruler-time 日带、reconcileKeyed 刻线、复用悬停浮卡）
   ├── src/ui/project-board/project-board-ruler-bridge.js # 看板标尺桥接、jumpBoardToKey/TimelineEvent 与双模式搜索投影
   ├── src/ui/project-board/project-board-search-bar.js   # 看板实时搜索框（IME 保护、120ms 防抖、/ 聚焦、Esc 清空、Enter/Shift+Enter 步进）
   ├── src/ui/project-board/project-board-cards.js    # 看板/大纲卡片、面包屑、三选一审批、证据关口、内联 ❓ 回复、6 点展开、技术详情

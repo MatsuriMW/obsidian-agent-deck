@@ -20,6 +20,10 @@ export const CSS_HOST_ROOT_CLASSES = new Set(["ad-view", "ad-modal", "ad-setting
 export const CSS_DOCUMENT_STATE_CLASSES = new Set(["ad-dragging-item", "ad-dragging-session"]);
 
 export const CSS_VIEW_SURFACES = {
+  "attention-ruler": {
+    cssFiles: [],
+    jsOwners: ["ui/attention-ruler/"],
+  },
   sidebar: {
     cssFiles: ["views/sidebar.css", "views/sidebar-cards.css"],
     jsOwners: ["ui/sidebar/"],

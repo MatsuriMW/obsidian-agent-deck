@@ -1,6 +1,5 @@
-import * as obsidianNs from "obsidian";
-const { Modal } = obsidianNs;
-const FuzzySuggestModalBase = obsidianNs.FuzzySuggestModal || Modal;
+import { Modal } from "obsidian";
+import { VaultNotePickerModal } from "./vault-pickers.js";
 import { t } from "../../i18n.js";
 import {
   normalizeJournalPolicy,
@@ -13,24 +12,6 @@ import {
 } from "../../journal/policy.js";
 import { isSpiralInstalled } from "../../journal/spiral-compat.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-
-export class VaultMarkdownPickerModal extends FuzzySuggestModalBase {
-  constructor(app, onChoose) {
-    super(app);
-    this.onChoose = onChoose;
-    this.setPlaceholder(t("输入模板笔记路径或文件名…"));
-  }
-  getItems() {
-    const files = this.app?.vault?.getMarkdownFiles?.() || [];
-    return [...files].sort((a, b) => a.path.localeCompare(b.path));
-  }
-  getItemText(file) {
-    return file.path;
-  }
-  onChooseItem(file) {
-    this.onChoose?.(file);
-  }
-}
 
 export class JournalSetupModal extends Modal {
   constructor(app, plugin, { day = "", targetPath = "", caller = "agent-deck", initialPolicy = null, onResolve = null } = {}) {
@@ -209,11 +190,11 @@ export class JournalSetupModal extends Modal {
         };
         const pickBtn = row.createEl("button", { cls: "ad-btn", text: t("选择文件"), attr: { type: "button" } });
         pickBtn.onclick = () => {
-          new VaultMarkdownPickerModal(this.app, (file) => {
+          new VaultNotePickerModal(this.app, "", (file) => {
             this.state.templatePath = file.path;
             this.render();
             this.refreshTemplateHints();
-          }).open();
+          }, { placeholder: t("输入模板笔记路径或文件名…"), returnFile: true }).open();
         };
       } else if (this.state.templateSource === "custom") {
         const placeholderText = t("例如：用 YAML 属性头、## 今日计划 与 {{ai}} 占位标记自定义模板");

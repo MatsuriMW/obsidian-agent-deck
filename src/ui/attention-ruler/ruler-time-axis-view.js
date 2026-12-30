@@ -2,8 +2,8 @@
 // renders calendar bands (<= 40 DOM nodes), keyed vertical ticks, axis landmarks,
 // and populates the shared ruler hover tooltip without fabricating clock times for day-only items.
 
-import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../core/ui-reactive.js";
-import { t } from "../i18n.js";
+import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
+import { t } from "../../i18n.js";
 
 function pad2(n) {
   return String(n).padStart(2, "0");

@@ -24,9 +24,10 @@ import {
   renderAttentionRuler,
   renderPinDock,
   runRulerJump,
-} from "../project-attention-ruler.js";
-import { ProjectMetaModal } from "../project-board/project-meta-modal.js";
-import { openCreateProjectModal } from "../project-board/project-create-modal.js";
+} from "../attention-ruler/attention-ruler.js";
+import { ProjectMetaModal } from "../modals/project-rules-modal.js";
+import { openCreateProjectModal } from "../modals/project-create-modal.js";
+import { VaultNotePickerModal } from "../modals/vault-pickers.js";
 import { countProjectRefs, resolveEffectiveProjectMeta } from "../../projects/rules.js";
 import { fillProjectFolderCard } from "./view-cards.js";
 import { patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
@@ -34,15 +35,11 @@ import { vaultEntry } from "../../host/host-bridge.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { mutateSidebarProjects, openAddProjectFolder } from "../modals/project-folder-modal.js";
 
-export { openAddProjectFolder };
-
 function syncOpenBoard(p, opts) {
   const leaf = p?.app?.workspace?.getLeavesOfType?.(PROJECT_TASK_BOARD_TYPE)?.[0];
   if (leaf?.view?.setState) void leaf.view.setState(opts);
 }
 
-const { Modal: _Modal } = obsidian;
-const FuzzyPicker = obsidian.FuzzySuggestModal || _Modal;
 const PRIORITIES = SIDEBAR_PRIORITIES;
 const PROJECT_DRAG = "application/x-agent-deck-project-folder";
 
@@ -55,29 +52,6 @@ function updateProjects(view, change) {
     const views = resolveKernelContext(view.plugin).ui?.views;
     if (!views?.has?.(view)) view.render?.();
   });
-}
-
-class ProjectNotePicker extends FuzzyPicker {
-  constructor(app, name, onChoose) {
-    super(app);
-    this.projectName = projectKey(name);
-    this.onChoose = onChoose;
-    this.setPlaceholder(t("搜索库内笔记…"));
-  }
-
-  getItems() {
-    const name = this.projectName;
-    const rank = (file) => {
-      const key = projectKey(file.basename);
-      if (key && key === name) return 0;
-      return key && name && (key.includes(name) || name.includes(key)) ? 1 : 2;
-    };
-    const files = this.app.vault.getMarkdownFiles();
-    return [...files].sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path));
-  }
-
-  getItemText(file) { return file.path; }
-  onChooseItem(file) { this.onChoose(file); }
 }
 
 export function renderProjectFolderActions(view, parent) {
@@ -406,14 +380,14 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
   const boundPath = bound ? (boundFile.path || detail.notePath) : "";
   const openNote = (path) => p.app.workspace.openLinkText(path, "", false);
   const edit = (patch) => updateProjects(view, (state) => { patchSidebarProjectDetail(state.details, key, folder, patch); });
-  const bind = () => new ProjectNotePicker(p.app, lookupName, (file) => {
+  const bind = () => new VaultNotePickerModal(p.app, lookupName, (file) => {
     const save = () => {
       edit({ notePath: file.path });
       openNote(file.path);
     };
     if (folder.cwd && !folder.remoteHost) manageProjectRoute(p, folder.cwd, file.path, save);
     else save();
-  }).open();
+  }, { returnFile: true }).open();
   const sibs = Array.isArray(siblings) && siblings.length ? siblings : [row];
   const ids = sibs.map((item) => item.key);
 

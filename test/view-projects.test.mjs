@@ -19,7 +19,7 @@ const {
   setLanguage,
   sidebarProjectKey,
 } = await loadPluginBundle(`
-  export { ProjectInputModal } from "./src/ui/modals/project-folder-modal.js";
+  export { ProjectInputModal, openAddProjectFolder } from "./src/ui/modals/project-folder-modal.js";
   export { Menu } from "obsidian";
   export * from "./src/ui/sidebar/view-projects.js";
   export { AGENTS } from "./src/constants.js";

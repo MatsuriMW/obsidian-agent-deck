@@ -1,8 +1,8 @@
 // Reusable Asymmetric Attention Ruler (status & time-axis facade), Pin Dock (max 5), and Focus Step Ruler.
-import { setLucide } from "./icons.js";
-import { MAX_PINNED_ITEMS, PROJECT_TASK_BOARD_TYPE } from "../projects/attention-model.js";
-import { t } from "../i18n.js";
-import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../core/ui-reactive.js";
+import { setLucide } from "../icons.js";
+import { MAX_PINNED_ITEMS, PROJECT_TASK_BOARD_TYPE } from "../../projects/attention-model.js";
+import { t } from "../../i18n.js";
+import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 import { hideRulerHeader, renderRulerHeader } from "./ruler-header-controls.js";
 import { fillTimeBucketTip, hideRulerTimeAxis, renderRulerTimeAxis } from "./ruler-time-axis-view.js";
 

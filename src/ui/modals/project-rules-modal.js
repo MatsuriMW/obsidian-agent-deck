@@ -1,5 +1,6 @@
 // Project rules modal (AGENTS.md / CLAUDE.md, remark, goals, non-goals, reference notes, local files & folders).
-import * as obsidian from "obsidian";
+import { Modal } from "obsidian";
+import { VaultFolderPickerModal, VaultNotePickerModal } from "./vault-pickers.js";
 import { t } from "../../i18n.js";
 import { setLucide } from "../icons.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
@@ -13,7 +14,6 @@ import {
   patchSidebarProjectDetail,
   pickNativeFile,
   pickNativeFolder,
-  projectKey,
   readSidebarProjectDetail,
   sidebarProjectKey,
 } from "../../projects/folders.js";
@@ -27,47 +27,6 @@ import {
   writeProjectRuleFile,
 } from "../../projects/rules.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
-
-const { Modal } = obsidian;
-const FuzzyPicker = obsidian.FuzzySuggestModal || Modal;
-
-export class VaultNotePickerModal extends FuzzyPicker {
-  constructor(app, projectName, onChoose, { placeholder = "" } = {}) {
-    super(app);
-    this.projectKey = projectKey(projectName || "");
-    this.onChoose = onChoose;
-    this.setPlaceholder?.(placeholder || t("搜索库内笔记…"));
-  }
-  getItems() {
-    const files = this.app?.vault?.getMarkdownFiles?.() || [];
-    const k = this.projectKey;
-    const rank = (f) => {
-      const fKey = projectKey(f.basename);
-      if (k && fKey === k) return 0;
-      return k && fKey && (fKey.includes(k) || k.includes(fKey)) ? 1 : 2;
-    };
-    return [...files].sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path));
-  }
-  getItemText(file) { return file.path; }
-  onChooseItem(file) { this.onChoose?.(file.path); }
-}
-
-class RefVaultFolderPickerModal extends FuzzyPicker {
-  constructor(app, onChoose) {
-    super(app);
-    this.onChoose = onChoose;
-    this.setPlaceholder?.(t("搜索库内参考文件夹…"));
-  }
-  getItems() {
-    const files = this.app?.vault?.getAllLoadedFiles?.() || [];
-    return files
-      .filter((f) => Array.isArray(f?.children) && f.path && f.path !== "/")
-      .map((f) => f.path)
-      .sort((a, b) => a.localeCompare(b));
-  }
-  getItemText(p) { return p; }
-  onChooseItem(p) { this.onChoose?.(p); }
-}
 
 /**
  * Edit project rules (synced two-way with AGENTS.md / CLAUDE.md), local remark, and reference notes/folders.
@@ -388,7 +347,7 @@ export class ProjectMetaModal extends Modal {
       }
 
       const addVaultDirBtn = addRow.createEl("button", { cls: "ad-btn ad-btn--xs", text: `+ ${t("库内文件夹")}`, attr: { type: "button" } });
-      addVaultDirBtn.onclick = () => new RefVaultFolderPickerModal(this.app, (dir) => {
+      addVaultDirBtn.onclick = () => new VaultFolderPickerModal(this.app, (dir) => {
         if (dir && !this.detail.refFolders.includes(dir)) this.detail.refFolders.push(dir);
         this.render();
       }).open();

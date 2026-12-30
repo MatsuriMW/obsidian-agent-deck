@@ -6,7 +6,7 @@ import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mountProjectTaskBoard, CreateProjectModal, createBoardCard, updateBoardCard, Menu, Modal, FuzzySuggestModal, setLanguage } = await loadPluginBundle(`
   export * from "./src/ui/project-board/project-task-board.js";
-  export { CreateProjectModal } from "./src/ui/project-board/project-create-modal.js";
+  export { CreateProjectModal } from "./src/ui/modals/project-create-modal.js";
   export { createBoardCard, updateBoardCard } from "./src/ui/project-board/project-board-cards.js";
   export { Menu, Modal, FuzzySuggestModal } from "obsidian";
   export { setLanguage } from "./src/i18n.js";

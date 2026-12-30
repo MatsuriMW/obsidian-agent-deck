@@ -2,7 +2,7 @@
 // and board TODO creation flow for single-project & cross-project workbenches.
 import * as obsidian from "obsidian";
 import { t } from "../../i18n.js";
-import { VaultNotePickerModal } from "./project-meta-modal.js";
+import { VaultNotePickerModal } from "./vault-pickers.js";
 import { defaultProjectNotePath } from "../../projects/task-model.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
 import { patchText } from "../../core/ui-reactive.js";
