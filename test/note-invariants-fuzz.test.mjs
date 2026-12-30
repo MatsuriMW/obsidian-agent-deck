@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { sliceFrontmatter, parseFrontmatterBlock, parseYamlListValue, fencedLines } from "../src/core/outline.js";
 import { cleanUserNoteLines, aiGeneratedLineIndices, isInternalTaskBlockId } from "../src/context-core/note-hygiene.js";
-import { planJournal, renderJournal } from "../src/organize-journal.js";
-import * as J from "../src/journal.js";
+import { planJournal, renderJournal } from "../src/journal/organize.js";
+import * as J from "../src/journal/index.js";
 import { updateNote, commitNoteIfUnchanged } from "../src/notes/updates.js";
 
 function mulberry32(seed) {

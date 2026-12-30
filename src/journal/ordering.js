@@ -2,11 +2,11 @@
 // planJournal / renderJournal stay in organize-journal.js; this module owns how
 // an entry's time and project are derived and the project heading anchor, so the
 // sidebar, the note controls and the organizer agree on one definition.
-import * as J from "./journal.js";
-import { dayKey, journalPath } from "./constants.js";
-import { sessionProjectResolver } from "./projects/folders.js";
-import { disambiguateProjectLabels } from "./host/session-paths.js";
-import { JOURNAL_PROJECT_HEADING_RE, JOURNAL_PROJECT_MARKER } from "./core/outline.js";
+import * as J from "./index.js";
+import { dayKey, journalPath } from "../constants.js";
+import { sessionProjectResolver } from "../projects/folders.js";
+import { disambiguateProjectLabels } from "../host/session-paths.js";
+import { JOURNAL_PROJECT_HEADING_RE, JOURNAL_PROJECT_MARKER } from "../core/outline.js";
 
 const JOURNAL_ORDERS = ["status", "newest", "oldest"];
 export const PROJECT_HEADING_RE = JOURNAL_PROJECT_HEADING_RE;

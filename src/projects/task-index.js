@@ -1,7 +1,7 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
 import { DEFAULT_PATHS, legacyDataPaths, managedDataPaths, resolveDataPaths } from "../data-paths.js";
 import { isDelegatedSession } from "../constants.js";
-import { listJournalDays } from "../daily-worklog.js";
+import { listJournalDays } from "../journal/daily-worklog.js";
 import { sessionProjectResolver, projectKey, sidebarProjectKey } from "./folders.js";
 import { ALL_PROJECTS_ID } from "./attention-model.js";
 import { createPathExclusion, isPrivateFrontmatter } from "../core/memory-query-core.js";
@@ -41,7 +41,7 @@ import {
 import { locateStatusTask } from "../ui/keyword/task-status.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 import { KERNEL_EVENTS } from "../kernel/event-bus.js";
-import { resolveEffectiveDayCutoff } from "../spiral-compat.js";
+import { resolveEffectiveDayCutoff } from "../journal/spiral-compat.js";
 import { t } from "../i18n.js";
 
 // Generated copies are not task owners. Planned tasks and done archives remain eligible.

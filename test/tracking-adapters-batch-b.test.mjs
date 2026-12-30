@@ -17,13 +17,13 @@ process.env.HOME = tmpRoot;
 const GB = await import("../src/adapters/grok-bot-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { conversationMessages, conversationTitle, conversationMarkdown, readConversation, archiveConversation } = await import("../src/conversation.js");
-const J = await import("../src/journal.js");
+const J = await import("../src/journal/index.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday, startOfDay } = await import("../src/constants.js");
 const { getAgentCapability, usesDeckSessionLink } = await import("../src/agent-registry.js");
 const { AGENT_APPS } = await import("../src/delegation.js");
 const { AgentDeckSettingsTab } = await import("../src/ui/settings/settings.js");
 const { AGENT_IMAGES } = await import("../src/agent-assets.js");
-const { AutoLog } = await import("../src/autolog.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
 
 function writeSandBlob(dir, key, value, schemaVersion = 1) {
   fs.mkdirSync(dir, { recursive: true });
@@ -803,7 +803,7 @@ const { readConversation } = await import('../src/conversation.js');
 const { detectInstalledHarnesses } = await import('../src/harness-detect.js');
 const { destinations, defaultDestination, canOpenClient } = await import('../src/workflow.js');
 const { isCliSession, AGENT_APPS } = await import('../src/delegation.js');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 
 function createMinimaxFixtureDb(dbPath, nowMs) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -1145,7 +1145,7 @@ const TS = await import("../src/adapters/trae-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { conversationMessages, conversationMarkdown, readConversation } = await import("../src/conversation.js");
 const { extractToolCallsFromJsonl } = await import("../src/security-audit.js");
-const J = await import("../src/journal.js");
+const J = await import("../src/journal/index.js");
 const { AGENTS, DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { canDelegateDrop, canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
 const { Delegator } = await import("../src/delegation.js");

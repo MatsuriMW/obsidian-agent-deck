@@ -10,7 +10,7 @@
 import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
-import { AUTO_MARK, DONE_KWS, TASK_KWS_RE_SRC } from "../../journal.js";
+import { AUTO_MARK, DONE_KWS, TASK_KWS_RE_SRC } from "../../journal/index.js";
 import { KIND, createKeywordIconEl } from "./keyword-icons.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 

@@ -1,6 +1,6 @@
 // Project task board writeback actions (status, inline fields, subtasks, replies, project notes/logs).
 import { dayKeyToday, journalPath } from "../constants.js";
-import { readJournalLayout } from "../journal-layout.js";
+import { readJournalLayout } from "../journal/layout.js";
 import {
   ensureProjectFolderOnDisk,
   ensureSidebarProjects,

@@ -1,4 +1,4 @@
-import { serializeNote, commitNoteIfUnchanged } from "./notes/updates.js";
+import { serializeNote, commitNoteIfUnchanged } from "../notes/updates.js";
 // Agent Deck — 自动记日记（人机共写）.
 //
 // 你在日记里写任务，是预计；Agent 的会话日志是自己会写的实际记录。这一块把
@@ -10,15 +10,15 @@ import { serializeNote, commitNoteIfUnchanged } from "./notes/updates.js";
 // 状态记在 settings.autoLogState：{ 日记日: { 会话号: { key, label, status, … } } }。
 
 import { Notice } from "obsidian";
-import { isMarkdownView } from "./host/host-bridge.js";
-import { getAgentCapability, hasAgentCapability } from "./agent-registry.js";
-import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "./constants.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import * as J from "./journal.js";
-import { reconcileChildExecutions } from "./journal-child-executions.js";
-import { resolveJournalInitialContent, normalizeJournalPolicy, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
-import { recordOnboardingAction } from "./core/onboarding-model.js";
-import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./projects/folders.js";
+import { isMarkdownView } from "../host/host-bridge.js";
+import { getAgentCapability, hasAgentCapability } from "../agent-registry.js";
+import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "../constants.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import * as J from "./index.js";
+import { reconcileChildExecutions } from "./child-executions.js";
+import { resolveJournalInitialContent, normalizeJournalPolicy, shouldAskBeforeCreatingJournal } from "./policy.js";
+import { recordOnboardingAction } from "../core/onboarding-model.js";
+import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "../projects/folders.js";
 import {
   canWriteSession,
   canArchiveSessions,
@@ -32,15 +32,15 @@ import {
   archivePastDays,
   resolveJournalSyncTitle,
   syncAutoTaskTitleLine,
-} from "./journal-session-state.js";
-import { seedAutoTitleIfAbsent } from "./session-titles.js";
-import { t } from "./i18n.js";
-import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
-import { buildJournalOrdering, isCustomOrdering } from "./journal-ordering.js";
+} from "./session-state.js";
+import { seedAutoTitleIfAbsent } from "../session-titles.js";
+import { t } from "../i18n.js";
+import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize.js";
+import { buildJournalOrdering, isCustomOrdering } from "./ordering.js";
 import { blockSessionMap, taskBindingMap } from "./ai-records.js";
-import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
-import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
-import { buildSessionBtwList } from "./notes/recent-questions.js";
+import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./layout.js";
+import { detectEol, normalizeEol, restoreEol } from "../infra/platform.js";
+import { buildSessionBtwList } from "../notes/recent-questions.js";
 import { fallbackConclusion } from "./conclusion.js";
 import { classifyAutoLogSessions } from "./autolog-classifier.js";
 

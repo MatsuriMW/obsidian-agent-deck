@@ -4,7 +4,7 @@
 import { Menu } from "obsidian";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { resolveEffectiveDayCutoff } from "../../spiral-compat.js";
+import { resolveEffectiveDayCutoff } from "../../journal/spiral-compat.js";
 import {
   bucketTimeAxisEvents,
   buildDayBands,

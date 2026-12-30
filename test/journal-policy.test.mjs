@@ -20,17 +20,17 @@ const {
   findAiInsertPosition,
   getSharedJournalPromptState,
   shouldAskBeforeCreatingJournal,
-} = await import("../src/journal-policy.js");
+} = await import("../src/journal/policy.js");
 const { JournalSetupModal, openSharedJournalSetupModal } = await import("../src/ui/modals/journal-setup-modal.js");
-const { planJournal, renderJournal, ensureTopRule } = await import("../src/organize-journal.js");
-const { AutoLog } = await import("../src/autolog.js");
+const { planJournal, renderJournal, ensureTopRule } = await import("../src/journal/organize.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
 const { DEFAULTS, normalizeLoadedSettings } = await import("../src/constants.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
-const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible, buildSpiralProjectSnapshot } = await import("../src/spiral-compat.js");
+const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible, buildSpiralProjectSnapshot } = await import("../src/journal/spiral-compat.js");
 const { recentSessions } = await import("../src/external-state.js");
 const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
 const { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy, blockSessionMap } = await loadPluginBundle(
-  "export { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy } from './src/journal-actions.js'; export { blockSessionMap } from './src/ai-records.js';",
+  "export { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy } from './src/journal/actions.js'; export { blockSessionMap } from './src/journal/ai-records.js';",
 );
 const fs = await import("node:fs");
 const os = await import("node:os");
@@ -535,7 +535,7 @@ test("autolog keeps managed journal sections tidy by default and respects journa
 });
 
 test("shouldAskBeforeCreatingJournal and promptJournalPolicyIfNeeded auto-configure plain vaults without overriding user choices", async () => {
-  const { promptJournalPolicyIfNeeded } = await loadPluginBundle("export { promptJournalPolicyIfNeeded } from './src/journal-actions.js';");
+  const { promptJournalPolicyIfNeeded } = await loadPluginBundle("export { promptJournalPolicyIfNeeded } from './src/journal/actions.js';");
   assert.equal(shouldAskBeforeCreatingJournal({ plugins: { plugins: {} }, internalPlugins: { getPluginById: () => null } }), false);
   assert.equal(shouldAskBeforeCreatingJournal({ plugins: { plugins: { "templater-obsidian": {} } }, internalPlugins: { getPluginById: () => null } }), true);
   assert.equal(shouldAskBeforeCreatingJournal({ plugins: { plugins: {} }, internalPlugins: { getPluginById: () => ({ enabled: true, instance: { options: { template: "Templates/Daily.md" } } }) } }), true);

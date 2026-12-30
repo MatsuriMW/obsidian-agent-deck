@@ -22,8 +22,8 @@ export async function resolve(spec, ctx, next) {
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, startOfDay } = await import("../src/constants.js");
 const { AgentUsage, UsageStore } = await import("../src/readers.js");
 const { loadNodeSqlite } = await import("../src/infra/sqlite.js");
-const { AutoLog } = await import("../src/autolog.js");
-const { JournalSync } = await import("../src/sync.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
+const { JournalSync } = await import("../src/journal/sync.js");
 const { spiralUsageSnapshot } = await import("../src/host/scan-coordinator.js");
 const { resolveSessionDisplayTitle } = await import("../src/core/session-title-core.js");
 const { sessionDisplayTitle } = await import("../src/ui/sidebar/view-cards.js");
@@ -37,7 +37,7 @@ const { buildRecentQuestions } = await import("../src/notes/recent-questions.js"
 const { SessionTitleManager } = await import("../src/session-titles.js");
 const { DashboardData } = await import("../src/ui/review/review-data.js");
 const { workspaceLabel } = await import("../src/workflow.js");
-const J = await import("../src/journal.js");
+const J = await import("../src/journal/index.js");
 
 function withTempHome(fn) {
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-title-align-"));

@@ -1,8 +1,8 @@
 import { Notice } from "obsidian";
-import { resolveDataPaths } from "./data-paths.js";
-import { archiveCompletedTo, archiveDate } from "./journal-archive.js";
-import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize-journal.js";
-import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
+import { resolveDataPaths } from "../data-paths.js";
+import { archiveCompletedTo, archiveDate } from "./archive.js";
+import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize.js";
+import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./layout.js";
 import {
   DEFAULT_JOURNAL_POLICY,
   canAutoAdoptObsidianTemplate,
@@ -11,26 +11,26 @@ import {
   normalizeJournalPolicy,
   resolveVaultTemplateFile,
   shouldAskBeforeCreatingJournal,
-} from "./journal-policy.js";
-import { openSharedJournalSetupModal } from "./ui/modals/journal-setup-modal.js";
-import { activeJob } from "./workflow.js";
-import { dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
-import { isDesktopHost, readObsidianTasksStatuses } from "./host/host-bridge.js";
+} from "./policy.js";
+import { openSharedJournalSetupModal } from "../ui/modals/journal-setup-modal.js";
+import { activeJob } from "../workflow.js";
+import { dayKeyToday, journalPath, resolveRecordRules } from "../constants.js";
+import { isDesktopHost, readObsidianTasksStatuses } from "../host/host-bridge.js";
 import { blockSessionMap } from "./ai-records.js";
 import { readSpiralJournalPolicy, pushSpiralJournalPolicy, setSpiralAgentBarVisible } from "./spiral-compat.js";
-import { normalizeProjectRoot } from "./readers.js";
-import { buildJournalOrdering } from "./journal-ordering.js";
-import { ArchiveTargetModal, askJournalMarkerRepair } from "./ui/modals/dialog.js";
-import * as J from "./journal.js";
-import { mentionTrigger } from "./task-mentions.js";
-import { t } from "./i18n.js";
+import { normalizeProjectRoot } from "../readers.js";
+import { buildJournalOrdering } from "./ordering.js";
+import { ArchiveTargetModal, askJournalMarkerRepair } from "../ui/modals/dialog.js";
+import * as J from "./index.js";
+import { mentionTrigger } from "../task-mentions.js";
+import { t } from "../i18n.js";
 import {
   openBatchStatusMenu, itemLineFor, parentItem, contentSpan, selectionLineRanges, groupRowsEdit,
-} from "./ui/keyword/task-status.js";
-import { ProjectWorkbenchModal } from "./ui/workbench/workbench-modal.js";
-import { extractTaskBoardGroups, resolveSessionProject, STANDALONE_PROJECT_ID } from "./projects/workbench.js";
-import { setTaskBoardEffect, taskBoardMode } from "./ui/fractal-board/fractal-board.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+} from "../ui/keyword/task-status.js";
+import { ProjectWorkbenchModal } from "../ui/workbench/workbench-modal.js";
+import { extractTaskBoardGroups, resolveSessionProject, STANDALONE_PROJECT_ID } from "../projects/workbench.js";
+import { setTaskBoardEffect, taskBoardMode } from "../ui/fractal-board/fractal-board.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 // Which journal the two commands act on: the note you are looking at when it
 // sits next to today's journal, otherwise today's journal.

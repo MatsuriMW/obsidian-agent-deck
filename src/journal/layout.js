@@ -1,6 +1,6 @@
-import { fencedLines } from './journal.js';
-import { LAYOUT_MARKER_EXACT_RE, LAYOUT_MARKER_TOKEN_RE } from './core/outline.js';
-import { t, currentLanguage } from './i18n.js';
+import { fencedLines } from './index.js';
+import { LAYOUT_MARKER_EXACT_RE, LAYOUT_MARKER_TOKEN_RE } from '../core/outline.js';
+import { t, currentLanguage } from '../i18n.js';
 
 export const JOURNAL_LAYOUT_DEFAULT = { order: ['active', 'todo', 'done'], titles: { active: '正在做', todo: '还要做', done: '已完成' } };
 export const JOURNAL_LAYOUT_INCOMPLETE = 'JOURNAL_LAYOUT_INCOMPLETE';

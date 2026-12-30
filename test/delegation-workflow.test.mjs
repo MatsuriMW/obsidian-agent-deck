@@ -334,13 +334,13 @@ console.log('PASS confirm send: one action pair, cancel and send behavior, keybo
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 const { blockAt, ancestorLines, delegationText, freshTaskText, hasLink, Delegator } = await import('../src/delegation.js');
-const { aiRecordGroups } = await import('../src/ai-records.js');
+const { aiRecordGroups } = await import('../src/journal/ai-records.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
-const { AutoLog } = await import('../src/autolog.js');
+const { AutoLog } = await import('../src/journal/autolog.js');
 const sid = '11111111-2222-3333-4444-555555555555';
 const lines = [
   '- DOING 原始任务 ^ad-parent',

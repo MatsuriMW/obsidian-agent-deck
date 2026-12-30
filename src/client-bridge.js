@@ -9,7 +9,7 @@ import { vaultConfigDir, vaultBasePath } from "./host/host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { buildRecentQuestions } from "./notes/recent-questions.js";
 import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
-import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
+import { resolveEffectiveDayCutoff } from "./journal/spiral-compat.js";
 
 export const CLIENT_BRIDGE_SCHEMA_VERSION = 1;
 export const PLUGIN_API_VERSION = 1;

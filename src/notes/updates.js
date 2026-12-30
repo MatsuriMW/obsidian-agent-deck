@@ -1,4 +1,4 @@
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import { isMarkdownView, vaultEntry } from "../host/host-bridge.js";
 import { normalizeEol, restoreEol, transformPreservingEol } from "../infra/platform.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";

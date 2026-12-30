@@ -1867,9 +1867,9 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
     buildStewardPrompt,
     buildBoardSiblingContext: siblingCtx,
   } = await import("../src/projects/workbench.js");
-  const { JournalSync } = await import("../src/sync.js");
+  const { JournalSync } = await import("../src/journal/sync.js");
   const { DEFAULTS } = await import("../src/constants.js");
-  const J = await import("../src/journal.js");
+  const J = await import("../src/journal/index.js");
 
   // 1. extractBlockResultText handles Obsidian wikilinks and isolates sessions via <!-- ad-turn:... -->
   const oldSid = "old-dead-sid-0001";

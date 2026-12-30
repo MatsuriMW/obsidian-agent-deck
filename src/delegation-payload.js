@@ -4,7 +4,7 @@ import { isDraftPath, resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { splitCard } from "./infra/skill-cards.js";
 import { renderSkillCards, replaceSkillCardSection, requestedSkillCards, skillLinkTargets } from "./skill-card-context.js";
 import { updateNote, ensureVaultFolder } from "./notes/updates.js";

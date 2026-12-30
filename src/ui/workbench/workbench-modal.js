@@ -16,7 +16,7 @@ import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFo
 import { mentionTrigger, stripTaskMention } from "../../task-mentions.js";
 import { destinations, defaultDestination } from "../../workflow.js";
 import { JOURNAL_PROVIDERS, detectJournalProviders, resolveJournalProvider, runJournalModel } from "../../llm.js";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { defaultProjectGlossaryPath } from "../../context-core/project-glossary.js";
 import {
   resolveSessionProject,

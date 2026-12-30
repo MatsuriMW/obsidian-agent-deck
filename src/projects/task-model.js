@@ -6,10 +6,10 @@ import {
   LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines,
   stripInlineCodeSpans, extractWikilinkRefs, parseMirrorRef,
 } from "../core/outline.js";
-import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "../journal-core.js";
-import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "../journal-text.js";
+import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "../journal/core.js";
+import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "../journal/text.js";
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
-import { CHILD_GROUP } from "../journal-child-executions.js";
+import { CHILD_GROUP } from "../journal/child-executions.js";
 import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "../infra/platform.js";
 import { projectKey, sessionProjectResolver } from "./folders.js";
 import { normalizeProjectRoot } from "../host/session-paths.js";

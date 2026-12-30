@@ -10,7 +10,7 @@ import path from "path";
 import http from "http";
 import https from "https";
 import { t } from "./i18n.js";
-import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
+import { summarizeAutoTitle, stripTaskKeyword } from "./journal/index.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv, scrubConflictingAuthEnv } from "./cli-env.js";
 import { applyAgyPromptBudget, captureCliProcess, fetchAgyCliModels, resolveInstalledAgentBinary } from "./agent-binaries.js";

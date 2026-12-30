@@ -1,7 +1,7 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
 > 基线：**v1.28.0**（2026-12-27）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
-> 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/ui/workbench/`、`src/reply-*.js`、`src/ui/reply-inbox/`。
+> 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/journal/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/ui/workbench/`、`src/reply-*.js`、`src/ui/reply-inbox/`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（前稳后动）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理。
 
@@ -212,7 +212,7 @@ flowchart TB
 | 纯 Node 库级 CLI / MCP v2 与一键接入 | `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,context-assembler,mcp-telemetry,task-handoff,mcp-formats,mcp-handshake,mcp-clients,recall-hook,project-glossary,cli,mcp,index}.js` | 四入口同步打包 `main.js` + `scripts/memory-query.mjs` + `scripts/memory-mcp.mjs`（资产与 `FTS_SCHEMA_VERSION` 版本见 `architecture-and-boundaries.md`）；MCP v2 暴露 8 工具（`all` 6 RO / 8 RW，`memory-only` 3 RO / 4 RW）、Annotations、`instructions`、Resource Templates 与 Prompts；`mcp-telemetry.js` 写脱敏 JSONL 与 `<vaultHash>.hits.jsonl`；设置页 `src/ui/settings/experimental.js` 支持 9 家客户端 MCP + DSH/Claude Code Hook 与近 7 天遥测 |
 | 载荷快照 | `src/delegation.js` `payloadSnapshot` / `writeTaskPayload` | 无草稿时先富化再落盘 `Agent Deck/派发/*.md`；有草稿时按草稿原文幂等富化且保留 `entryMap` / 隐私统计 |
 | 问答写回与信箱 | `src/notes/reply-actions.js` + `src/notes/thread-replies.js` + `src/notes/reply-inbox.js` + `src/ui/reply-inbox/reply-inbox-view.js` + `src/ui/reply-inbox/reply-modal.js` | `^ad-q-*` / `^ad-a-*` 锚点、`stillPending` 校对、焦点归还与剪贴板/外链走 `src/host/host-bridge.js` |
-| 续聊、回写与结论总结 | `src/delegation.js` `continueSession` / `src/journal.js` `syncSessionEntry` / `src/conclusion.js` / `src/host/scan-coordinator.js` | 续聊回传 `✍️` 回答；12 行入站问句检测；`conclusion.js` 分流编码（`90`）/问答（`200`）/合并（`180`）总结；Antigravity 统一走官方 `agy` CLI (`--resume`) |
+| 续聊、回写与结论总结 | `src/delegation.js` `continueSession` / `src/journal/index.js` `syncSessionEntry` / `src/journal/conclusion.js` / `src/host/scan-coordinator.js` | 续聊回传 `✍️` 回答；12 行入站问句检测；`conclusion.js` 分流编码（`90`）/问答（`200`）/合并（`180`）总结；Antigravity 统一走官方 `agy` CLI (`--resume`) |
 | 卡住看护与删除守卫 | `src/ui/workbench/workbench-waves.js` + `src/projects/workbench-wave-model.js` + `src/steward-watch.js` + `src/notes/updates.js` | 15 分钟无输出提醒一次；笔记不存在时不写入 |
 | Dashboard 指标与设置页 | `src/analytics.js` + `src/ui/review/review-view.js` + `src/ui/review/review-data.js` + `src/core/ui-reactive.js` + `src/ui/settings/*` | `cacheHitRate`、`tokensPerTurn`、`fresh / out / cached`、项目归属；回顾视图走 `ui-reactive.js` 键值 DOM 协调；5 页设置拆入 `src/ui/settings/*` |
 

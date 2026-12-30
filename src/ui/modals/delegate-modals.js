@@ -9,7 +9,7 @@ import { lattice } from "../../core/lattice.js";
 import { blockAt, blockTitle, BULLET_RE, delegationText } from "../../delegation-payload.js";
 import { mentionOptions, mentionTrigger } from "../../task-mentions.js";
 import { destinations, defaultDestination } from "../../workflow.js";
-import { kwLine, fencedLines } from "../../journal.js";
+import { kwLine, fencedLines } from "../../journal/index.js";
 import {
   renderProjectFolderPicker,
   resolveTaskProjectState,

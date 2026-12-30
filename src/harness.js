@@ -1,6 +1,6 @@
 // Extensible Harness pipeline: outline/link context resolvers, payload builder, and runner factory.
 import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { ancestorLines, extractWikilinkRefs, subtreeEnd } from "./core/outline.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { isMemoryCurrent, isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.js";

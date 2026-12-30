@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER, truncate } from "../constants.js";
 import { currentLanguage, t } from "../i18n.js";
 import { hasAgentCapability } from "../agent-registry.js";
 import { destinations } from "../workflow.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import { resolveRoleAgent } from "./session-groups.js";
 import { extractScopeTokens } from "./fractal-board-model.js";
 import { extractJsonObject } from "./workbench-wave-model.js";

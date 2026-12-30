@@ -17,10 +17,10 @@ const { DEFAULTS, deepMerge, dayKey, dayMinute, fmtClock, pad } = await import("
 const { AgentUsage } = await import("../src/readers.js");
 const { ingestAntigravityLine } = await import("../src/agent-ingestors.js");
 const { packFile, unpackFile } = await import("../src/usage-cache.js");
-const J = await import("../src/journal.js");
-const { AutoLog } = await import("../src/autolog.js");
-const { JournalSync } = await import("../src/sync.js");
-const { dayKeyDiff, shiftDayKey, mergeOriginDaySession } = await import("../src/journal-session-state.js");
+const J = await import("../src/journal/index.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
+const { JournalSync } = await import("../src/journal/sync.js");
+const { dayKeyDiff, shiftDayKey, mergeOriginDaySession } = await import("../src/journal/session-state.js");
 
 function mulberry32(seed) {
   let a = seed >>> 0;

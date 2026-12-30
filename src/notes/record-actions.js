@@ -4,9 +4,9 @@ import { AGENT_ORDER } from "../constants.js";
 import { openExternal, openLocalPath, writeClipboard } from "../host/host-bridge.js";
 import { detectEol, normalizeEol } from "../infra/platform.js";
 import { setLucide } from "../ui/icons.js";
-import { blockSessionMap } from "../ai-records.js";
+import { blockSessionMap } from "../journal/ai-records.js";
 import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "../ui/record-views/record-menu.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import { t } from "../i18n.js";
 import {
   copyTaskJson,

@@ -3,7 +3,7 @@
 import { AGENTS, AGENT_ORDER, fmtMin, dayMinute, startOfDay } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { withEffectiveDayCutoff } from "../../spiral-compat.js";
+import { withEffectiveDayCutoff } from "../../journal/spiral-compat.js";
 
 export function renderDayTimeline(plugin, parent, today) {
   const ctx = resolveKernelContext(plugin);

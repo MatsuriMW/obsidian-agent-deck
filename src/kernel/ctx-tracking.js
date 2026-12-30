@@ -4,7 +4,7 @@ import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } fr
 import * as watchers from "../agent-watchers.js";
 import * as scanCoord from "../host/scan-coordinator.js";
 import * as historyOnboarding from "../ui/modals/history-onboarding.js";
-import * as spiralCompat from "../spiral-compat.js";
+import * as spiralCompat from "../journal/spiral-compat.js";
 import { KERNEL_EVENTS } from "./event-bus.js";
 import { buildDomainSurface } from "./resolve-context.js";
 

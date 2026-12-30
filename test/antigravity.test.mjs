@@ -595,8 +595,8 @@ test("execution receipts are rescanned only when the parent transcript grows or 
 });
 
 test("journal reconciliation keeps the child block address and manual notes, and is idempotent", async () => {
-  const { reconcileChildExecutions } = await import("../src/journal-child-executions.js");
-  const { aiRecordGroups, recordStartsOpen, layoutMarkerRanges } = await import("../src/ai-records.js");
+  const { reconcileChildExecutions } = await import("../src/journal/child-executions.js");
+  const { aiRecordGroups, recordStartsOpen, layoutMarkerRanges } = await import("../src/journal/ai-records.js");
   const input = "- DOING 🤖 **Parent** ^agy-parent\n\t- TODO Human decision\n- DOING 🤖 **Child** ^agy-child\n\t- ⏱ details\n";
   const args = {
     rows: [{ sid: SID_SUB, agent: "antigravity", segs: [[100, 102]] }],

@@ -99,7 +99,7 @@ const {
   blockAt, blockTitle, markDelegated, STATUS_RE, isCliSession, Delegator,
 } = await import("../src/delegation.js");
 const { T3CodeRunner } = await import("../src/delegation-runners.js");
-const J = await import("../src/journal.js");
+const J = await import("../src/journal/index.js");
 const { agentDropMeta } = await import("../src/workflow.js");
 const { AgentDeckView } = await import("../src/ui/sidebar/view.js");
 const { installListDragBridge, resolveListItemFromElement } = await import("../src/ui/editor/editor.js");

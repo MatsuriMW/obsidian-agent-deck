@@ -8,7 +8,7 @@ import { DEFAULTS, deepMerge, normalizeLoadedSettings } from "../src/constants.j
 import { openLocalStateDb, RUNTIME_STATE_KEYS, vaultStateKey } from "../src/local-state-db.js";
 import { readPluginConfig } from "../src/context-core/config.js";
 import { UsageStore, mergeUsageDayRecords } from "../src/usage-store.js";
-import { cleanCompletedIdentifiers, collectOwnedCleanupIds, makeBlockId } from "../src/journal-core.js";
+import { cleanCompletedIdentifiers, collectOwnedCleanupIds, makeBlockId } from "../src/journal/core.js";
 import { sidebarProjectKey } from "../src/projects/folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
@@ -421,7 +421,7 @@ test("collectOwnedCleanupIds + cleanCompletedIdentifiers only strips locally own
 });
 
 test("AutoLog.processDay rolls back autoLogSeen when optimistic note write fails on sync conflict", async () => {
-  const { AutoLog } = await loadPluginBundle("export { AutoLog } from './src/autolog.js';");
+  const { AutoLog } = await loadPluginBundle("export { AutoLog } from './src/journal/autolog.js';");
   const { dayKeyToday } = await import("../src/constants.js");
   const cfg = deepMerge(DEFAULTS, { journalFormat: "YYYY_MM_DD", journalFolder: "日记", autoLogFallback: true });
   const day = dayKeyToday(cfg);

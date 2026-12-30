@@ -8,7 +8,7 @@ import { AGENTS } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { folderExists } from "../../projects/folders.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
-import { recordRuns, trackedBlockIds } from "../../ai-records.js";
+import { recordRuns, trackedBlockIds } from "../../journal/ai-records.js";
 import {
   extractTaskBoardGroups,
   buildTaskBoardModel,
@@ -42,7 +42,7 @@ import {
 import { uninstalledAgentsFor } from "../../agent-binaries.js";
 import { updateNote } from "../../notes/updates.js";
 import { mentionTrigger } from "../../task-mentions.js";
-import { findTaskByBlockId } from "../../journal.js";
+import { findTaskByBlockId } from "../../journal/index.js";
 import { applyBatchStatusChoice } from "../keyword/task-status.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 

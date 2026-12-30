@@ -20,8 +20,8 @@ import {
   saveUsageCacheSqlite,
 } from "../src/usage-cache.js";
 import { AgentUsage } from "../src/readers.js";
-import { JournalSync } from "../src/sync.js";
-import { canWriteSession } from "../src/journal-session-state.js";
+import { JournalSync } from "../src/journal/sync.js";
+import { canWriteSession } from "../src/journal/session-state.js";
 import { AGENT_ORDER, DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
 import { HISTORY_SCOPE_VERSION } from "../src/history-scope.js";
 import { sidebarProjectKey } from "../src/projects/folders.js";
@@ -987,8 +987,8 @@ test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归�
   const { scanNow, AgentUsage, JournalSync, canWriteSession, sessionProjectResolver } = await loadPluginBundle(`
     export { scanNow } from "./src/host/scan-coordinator.js";
     export { AgentUsage } from "./src/readers.js";
-    export { JournalSync } from "./src/sync.js";
-    export { canWriteSession } from "./src/journal-session-state.js";
+    export { JournalSync } from "./src/journal/sync.js";
+    export { canWriteSession } from "./src/journal/session-state.js";
     export { sessionProjectResolver } from "./src/projects/folders.js";
   `);
   await withTempDir(async home => {

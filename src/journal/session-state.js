@@ -3,17 +3,17 @@
 // 统一承载 AutoLog 与 JournalSync 共享的归档判定、镜像块 ID 保护集合，
 // 以及跨天续聊锚点补齐、跨天引用同步、项目笔记镜像同步与历史未完任务归档收口。
 
-import { serializeNote, updateNote } from "./notes/updates.js";
+import { serializeNote, updateNote } from "../notes/updates.js";
 import { taskBindingMap } from "./ai-records.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { AGENTS, journalPath, resolveRecordRules, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
-import * as J from "./journal.js";
-import { CONT_REF_MARKER_RE } from "./core/outline.js";
-import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./projects/folders.js";
-import { isPlaceholderClientTitle, resolveNativeClientTitle } from "./core/session-title-core.js";
-import { isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { t } from "./i18n.js";
-import { detectEol, normalizeEol } from "./infra/platform.js";
+import { getAgentCapability } from "../agent-registry.js";
+import { AGENTS, journalPath, resolveRecordRules, startOfDay, unionSegs, isDelegatedSession } from "../constants.js";
+import * as J from "./index.js";
+import { CONT_REF_MARKER_RE } from "../core/outline.js";
+import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "../projects/folders.js";
+import { isPlaceholderClientTitle, resolveNativeClientTitle } from "../core/session-title-core.js";
+import { isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { t } from "../i18n.js";
+import { detectEol, normalizeEol } from "../infra/platform.js";
 
 const agentName = (id) => AGENTS[id]?.short || id;
 

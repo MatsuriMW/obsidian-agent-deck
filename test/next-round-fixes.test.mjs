@@ -7,7 +7,7 @@ import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { writeMockNodeBin, rmDirSafe } from "./helpers/mock-cli.mjs";
 import { normalizeProjectFolder } from "../src/projects/folders.js";
 import { AGENT_ORDER, dayKey } from "../src/constants.js";
-import * as J from "../src/journal.js";
+import * as J from "../src/journal/index.js";
 
 class Element {
   constructor(tag = "div", options = {}) {
@@ -152,7 +152,7 @@ const M = await loadPluginBundle(`
   export { buildDecorations } from "./src/ui/editor/editor.js";
   export { registerPluginMenus } from "./src/plugin-commands.js";
   export { recordRowMenu } from "./src/notes/delegation.js";
-  export { readSpiralDayCutoff, readSpiralSchedule, resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "./src/spiral-compat.js";
+  export { readSpiralDayCutoff, readSpiralSchedule, resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "./src/journal/spiral-compat.js";
   export { UsageStore } from "./src/usage-store.js";
   export { handleDayCutoffChanged, spiralUsageSnapshot } from "./src/host/scan-coordinator.js";
   export { renderDayTimeline, renderSparkline, renderUsageBars } from "./src/ui/sidebar/view-charts.js";
@@ -160,7 +160,7 @@ const M = await loadPluginBundle(`
   export { buildRecentQuestions } from "./src/notes/recent-questions.js";
   export { buildMenuBarState } from "./src/menubar/state.js";
   export { DashboardView } from "./src/ui/review/review-view.js";
-  export { timelineSpanMeta } from "./src/ai-records.js";
+  export { timelineSpanMeta } from "./src/journal/ai-records.js";
 `, { obsidianStub, cmStub });
 
 function makeVaultEnv(initialNotes = {}) {

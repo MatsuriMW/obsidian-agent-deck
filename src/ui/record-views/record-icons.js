@@ -19,7 +19,7 @@ import {
   width,
   kwLine,
   workKey,
-} from "../../journal.js";
+} from "../../journal/index.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { AgentUsage } from '../src/readers.js';
 import { resolveSqliteBinary } from '../src/infra/sqlite.js';
 import { readConversation } from '../src/conversation.js';
-import * as J from '../src/journal.js';
+import * as J from '../src/journal/index.js';
 import { dayKey, dayKeyToday, fmtClock, AGENTS, DEFAULTS, deepMerge } from '../src/constants.js';
 const quote = x => "'" + String(typeof x === 'object' ? JSON.stringify(x) : x).replaceAll("'", "''") + "'";
 const now = Date.now() - 60000;

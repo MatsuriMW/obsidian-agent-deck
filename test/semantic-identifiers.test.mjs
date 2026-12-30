@@ -5,9 +5,9 @@ import "./helpers/register-obsidian-stub.mjs";
 {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const J = await import('../src/journal.js');
-const { adBlockIdRanges } = await import('../src/ai-records.js');
-const { planJournal, renderJournal } = await import('../src/organize-journal.js');
+const J = await import('../src/journal/index.js');
+const { adBlockIdRanges } = await import('../src/journal/ai-records.js');
+const { planJournal, renderJournal } = await import('../src/journal/organize.js');
 const sid='11111111-2222-4333-8444-555555555555';
 test('semantic IDs include agent, short task name and a collision-resistant suffix',()=>{
  const id=J.makeBlockId(sid,'antigravity','journal-cleanup');
@@ -82,7 +82,7 @@ test('scan writeback prepares a semantic ID before saving the first result',asyn
  const {register}=await import('node:module');
 
 
- const {JournalSync}=await import('../src/sync.js');
+ const {JournalSync}=await import('../src/journal/sync.js');
  const text='- DOING 🤖 整理日志\n'+J.linkLine('  ','qoder','整理日志',sid);
  const id=J.makeBlockId(sid,'qoder','journal-cleanup');let calls=0;
  const p={settings:{roundPolish:false},usage:{archived:new Set(),meta:new Map([[sid,{agent:'qoder',state:'wait',lastText:'完成整理',rounds:[{n:1,said:'完成整理'}]}]])},taskBlockId:async()=>{calls++;return id}};
@@ -115,12 +115,12 @@ test('生成的块号仍能被识别为内部块号（会被隐藏和剥除）�
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
 
-const J=await import('../src/journal.js');
-const {planJournal,renderJournal}=await import('../src/organize-journal.js');
-const {mergeArchive}=await import('../src/journal-archive.js');
-const {JournalSync}=await import('../src/sync.js');
+const J=await import('../src/journal/index.js');
+const {planJournal,renderJournal}=await import('../src/journal/organize.js');
+const {mergeArchive}=await import('../src/journal/archive.js');
+const {JournalSync}=await import('../src/journal/sync.js');
 const {applyStatusChoice}=await import('../src/ui/keyword/task-status.js');
-const {adBlockIdRanges}=await import('../src/ai-records.js');
+const {adBlockIdRanges}=await import('../src/journal/ai-records.js');
 const sid='11111111-2222-4333-8444-555555555555';
 const link=J.linkLine('  ','qoder','测试',sid);
 const done=`- DONE 🤖 测试 ^${sid}\n${link}\n  - 💬 结果 <!-- ad-turn:${sid}:1 -->\n  - ⏱ 09:00–09:01 <!-- ad-clock:abc -->\n  - 手写备注 ^my-note\n  - 示例 \`<!-- ad-turn:${sid}:1 -->\`\n  - DOING 🤖 后续任务 ^ad-active\n    - 💬 活跃记录 <!-- ad-turn:other:1 -->\n  - 代码\n    ~~~md\n    - DONE 🤖 示例 ^ad-example\n    - 💬 示例 <!-- ad-turn:example:1 -->\n    ~~~`;
@@ -222,8 +222,8 @@ test('syncSessionEntry on active sibling preserves deferred DONE identifiers dur
 {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const { syncSessionEntry, makeBlockId, findTask } = await import('../src/journal.js');
-const { aiRecordGroups, visibleRecords } = await import('../src/ai-records.js');
+const { syncSessionEntry, makeBlockId, findTask } = await import('../src/journal/index.js');
+const { aiRecordGroups, visibleRecords } = await import('../src/journal/ai-records.js');
 const sid='01a1da68-9fa5-7c61-809c-cb42b8a3a43a';
 const rounds=[1,2,3].map(n=>({n,at:n*100,ask:`问题${n}`,said:`结论${n}`}));
 const write=(text,detail='brief')=>syncSessionEntry(text,{sid,blockId:'ad-order',granularity:'round',detail,rounds}).text;

@@ -5,8 +5,8 @@
 const { default: test } = await import('node:test');
 const { default: path } = await import('node:path');
 const { default: assert } = await import('node:assert/strict');
-const { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } = await import('../src/organize-journal.js');
-const { taskLineAt } = await import('../src/journal.js');
+const { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } = await import('../src/journal/organize.js');
+const { taskLineAt } = await import('../src/journal/index.js');
 const { sameFolder } = await import('../src/infra/platform.js');
 
 test("organize journal", async () => {
@@ -345,7 +345,7 @@ test("daily journal controls are scoped to the configured folder and date format
 });
 
 test("journal ordering only reads tracked sessions when a custom order is on", async () => {
-  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const { buildJournalOrdering } = await import("../src/journal/ordering.js");
   const meta = { [Symbol.iterator]() { throw new Error("status order must not walk sessions"); } };
   const status = buildJournalOrdering({ app: null, settings: { journalTaskOrder: "bogus" }, meta, filePath: "x.md" });
   assert.equal(status.order, "status");
@@ -488,7 +488,7 @@ test("countDoneAiTasks matches planJournal done AI count on bounded and unframed
       },
     },
   );
-  const { builtinJournalLayout } = await import("../src/journal-layout.js");
+  const { builtinJournalLayout } = await import("../src/journal/layout.js");
   const layout = builtinJournalLayout("zh-CN");
   const framed = [
     "# 2026-12-24",
@@ -518,7 +518,7 @@ test("countDoneAiTasks matches planJournal done AI count on bounded and unframed
 test("archiveCompletedJournal direct mode respects custom doneArchivePath and supports undo", async () => {
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { archiveCompletedJournal, journalPlan } = await loadPluginBundle(
-    "export { archiveCompletedJournal, journalPlan } from './src/journal-actions.js';",
+    "export { archiveCompletedJournal, journalPlan } from './src/journal/actions.js';",
     {
       extraStubs: {
         "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
@@ -591,7 +591,7 @@ test("archiveCompletedJournal direct mode respects custom doneArchivePath and su
 test("archiveCompletedJournal undo aborts on write failure and preserves unrelated state", async () => {
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { archiveCompletedJournal, journalPlan } = await loadPluginBundle(
-    "export { archiveCompletedJournal, journalPlan } from './src/journal-actions.js';",
+    "export { archiveCompletedJournal, journalPlan } from './src/journal/actions.js';",
     {
       extraStubs: {
         "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
@@ -711,7 +711,7 @@ test("isGripEligibleLine filters code fences and spaced horizontal rules", async
 });
 
 test("entryOrderData ignores continuation aliases without -> and renderJournal honors keepIds", async () => {
-  const { entryOrderData } = await import("../src/journal-ordering.js");
+  const { entryOrderData } = await import("../src/journal/ordering.js");
   const contBlock = "- 📎 续聊 [[2026_12_14#^agy-1|同步文件并审计联调交易系统]] · 01:01–02:17 · Antigravity";
   const withoutPrefix = entryOrderData(contBlock, new Set(), { order: "newest", groupByProject: true, cutoffMin: 0 }, "sid1");
   assert.equal(withoutPrefix.project, "");
@@ -741,7 +741,7 @@ test("entryOrderData ignores continuation aliases without -> and renderJournal h
 });
 
 test("登记项目的主目录和关联目录只生成一个日记分组，手写项目链接优先", async () => {
-  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const { buildJournalOrdering } = await import("../src/journal/ordering.js");
   const { buildVisibleProjectRows } = await import("../src/projects/session-groups.js");
   const primary = path.resolve("/work/primary"), source = path.resolve("/work/secondary");
   const settings = { journalGroupByProject: true, projectFolders: { Alpha: primary, Beta: path.resolve("/work/beta") },
@@ -763,7 +763,7 @@ test("登记项目的主目录和关联目录只生成一个日记分组，手�
 });
 
 test("日记按根目录区分同名项目，保留远端主机身份", async () => {
-  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const { buildJournalOrdering } = await import("../src/journal/ordering.js");
   const settings = { journalGroupByProject: true };
   const meta = new Map([["one", { cwd: "/work/one/shared" }], ["two", { cwd: "/work/two/shared" }],
     ["remote", { cwd: "/work/one/shared", remoteHost: "server" }]]);
@@ -782,7 +782,7 @@ test("日记按根目录区分同名项目，保留远端主机身份", async ()
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { planJournal, renderJournal } = await import('../src/organize-journal.js');
+const { planJournal, renderJournal } = await import('../src/journal/organize.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 test("journal organizer", async () => {
@@ -796,7 +796,7 @@ const notices = [];
 class Notice { constructor(fragment) { this.fragment = fragment; notices.push(this); } hide() { this.hidden = true; } }
 let day = '2026-11-14';
 const { JournalOrganizer, unorganizedRecordKeys } = await loadPluginBundle(
-  "export { JournalOrganizer, unorganizedRecordKeys } from './src/journal-organizer.js';",
+  "export { JournalOrganizer, unorganizedRecordKeys } from './src/journal/organizer.js';",
 );
 const orgOpts = {
   today: () => day,
@@ -857,8 +857,8 @@ console.log('PASS organization nudges: 4 first / 4 new, global daily cap 2, cros
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { planJournal, renderJournal } = await import('../src/organize-journal.js');
-const { builtinJournalLayout, readJournalLayout } = await import('../src/journal-layout.js');
+const { planJournal, renderJournal } = await import('../src/journal/organize.js');
+const { builtinJournalLayout, readJournalLayout } = await import('../src/journal/layout.js');
 
 test("bounded journal", async () => {
 const options = { layout: builtinJournalLayout('zh') };
@@ -949,7 +949,7 @@ console.log('PASS bounded journal: active/todo/done, exact outside preservation,
 
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { planJournal, renderJournal, ensureTopRule } = await import('../src/organize-journal.js');
+const { planJournal, renderJournal, ensureTopRule } = await import('../src/journal/organize.js');
 
 test("region frame", async () => {
 const above = [
@@ -1066,9 +1066,9 @@ console.log('PASS region frame: notes above and below the two rules survive orga
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { planJournal, renderJournal, ensureTopRule, hasBoundedJournalFrame } = await import('../src/organize-journal.js');
-const { JOURNAL_LAYOUT_DEFAULT, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError, journalLayout, readJournalLayout, repairJournalLayout, stripJournalLayout, healJournalLayout } = await import('../src/journal-layout.js');
-const J = await import('../src/journal.js');
+const { planJournal, renderJournal, ensureTopRule, hasBoundedJournalFrame } = await import('../src/journal/organize.js');
+const { JOURNAL_LAYOUT_DEFAULT, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError, journalLayout, readJournalLayout, repairJournalLayout, stripJournalLayout, healJournalLayout } = await import('../src/journal/layout.js');
+const J = await import('../src/journal/index.js');
 
 test("journal layout", async () => {
 const source = '# 随笔\n\n保留上面的文字\n\n---\n## 已完成\n- DONE 完成任务 ^ad-done\n  - ❓ 第1轮：问题\n  - 💬 第1轮：结论\n\n---\n## 进行中\n### DOING\n- DOING 正在做 ^ad-active\n  - 手写子项\n\n---\n\n## 手写原题\n\n\n- DONE 手写完成\n```md\n## 已完成\n\n\n- DONE 示例 ^ad-code\n```\n';
@@ -1132,7 +1132,7 @@ const healedHeading=renderJournal(planJournal(lostHeading));
 assert.ok(healedHeading.includes('## 正在做')&&healedHeading.includes('- DOING 跑着 ^ad-run'),'deleted ## heading inside intact markers heals without losing items');
 console.log('PASS journal templates: six orders, custom headings, template switching, defaults, idempotence, archiving, fences, CRLF and malformed marker protection');
 
-const {configuredJournalLayout,builtinJournalLayout}=await import('../src/journal-layout.js');
+const {configuredJournalLayout,builtinJournalLayout}=await import('../src/journal/layout.js');
 const {resetLanguage}=await import('../src/i18n.js');
 const oldLanguage=process.env.AGENT_DECK_LANG;
 try {

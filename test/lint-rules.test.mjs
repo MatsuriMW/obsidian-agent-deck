@@ -40,10 +40,10 @@ test("ESLint AST guards catch direct violations, optional-chaining bypasses, and
   assert.ok(winOpenOpt.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("openExternal")));
 
   // 3. Cross-realm instanceof MarkdownView/TFile/TFolder blocked outside host-bridge.js
-  const instMv = await lintText(eslint, "export const f = (v) => v instanceof MarkdownView;\n", "src/autolog.js");
+  const instMv = await lintText(eslint, "export const f = (v) => v instanceof MarkdownView;\n", "src/journal/autolog.js");
   assert.ok(instMv.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("isMarkdownView")));
 
-  const instTf = await lintText(eslint, "export const f = (OB, x) => x instanceof OB.TFile;\n", "src/sync.js");
+  const instTf = await lintText(eslint, "export const f = (OB, x) => x instanceof OB.TFile;\n", "src/journal/sync.js");
   assert.ok(instTf.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("isVaultFile")));
 
   // 4. Raw innerHTML/outerHTML writes & insertAdjacentHTML blocked everywhere
@@ -485,7 +485,7 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
     "ui/sidebar/view-cards.js": 'export const x = "<!-- agent-deck-project:v1 abc -->";',
     "projects/route.js": 'export const MARKER = "<!-- agent-deck-project:v1 ";',
     "outline.js": 'export const CONT_REF_MARKER_RE = /<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/;',
-    "journal-core.js": 'export const x = "<!-- ad-cont:abc:1234 -->";',
+    "journal/core.js": 'export const x = "<!-- ad-cont:abc:1234 -->";',
   });
   assert.equal(grammarErrs.length, 4);
   assert.ok(grammarErrs.every((e) => e.includes("Grammar boundary violation")));
@@ -545,22 +545,22 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
     "host/session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
     "session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
     "core/session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
-    "journal-session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
-    "journal-text.js": 'import { isNoisePathBase } from "./core/session-title-core.js"; export { isNoisePathBase };',
-    "spiral-compat.js": "export const snap = (x) => x.title;",
+    "journal/session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
+    "journal/text.js": 'import { isNoisePathBase } from "../core/session-title-core.js"; export { isNoisePathBase };',
+    "journal/spiral-compat.js": "export const snap = (x) => x.title;",
     "host/scan-coordinator.js": 'export { spiralUsageSnapshot } from "../spiral-compat.js";',
   });
   assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/menubar/state.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/notes/recent-questions.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
-  assert.ok(errs.some((e) => e.includes("src/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
+  assert.ok(errs.some((e) => e.includes("src/journal/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-titles.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/core/session-title-core.js ")), false);
-  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-session-state.js ")), false);
-  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-text.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal/session-state.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal/text.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/host/scan-coordinator.js ")), false);
   assert.equal(errs.length, 7);
 });

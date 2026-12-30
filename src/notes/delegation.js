@@ -12,7 +12,7 @@ import { folderExists, resolveProjectForTask, sameFolder, sessionProjectLabel } 
 import { projectNameForSelection, resolveTaskProjectState } from "../ui/project-folder-picker.js";
 import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "../ui/modals/dialog.js";
 import { agentIcon } from "../ui/icons.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
 import { mentionOptions, mentionTrigger, taskMention } from "../task-mentions.js";
 import { t } from "../i18n.js";

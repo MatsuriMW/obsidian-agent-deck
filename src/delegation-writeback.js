@@ -1,8 +1,8 @@
 // Delegation note writeback: session binding, completion results, Answers extraction, and question capture.
-import * as J from "./journal.js";
+import * as J from "./journal/index.js";
 import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "./constants.js";
 import { ignoredMarkdownLines } from "./core/outline.js";
-import { readJournalLayout } from "./journal-layout.js";
+import { readJournalLayout } from "./journal/layout.js";
 import { isPrivateFrontmatter } from "./core/memory-query-core.js";
 import { resolveRegisteredProjectNote } from "./projects/folders.js";
 import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";

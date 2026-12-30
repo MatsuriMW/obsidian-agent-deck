@@ -8,7 +8,7 @@ import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
 import { sessionDeepLink, isCliSession, isCodexDesktop } from "../session-launcher.js";
 import { getAgentCapability, usesDeckSessionLink } from "../agent-registry.js";
 import { t } from "../i18n.js";
-import * as J from "../journal.js";
+import * as J from "../journal/index.js";
 import {
   resolveSessionProject, isWaitingSession, isActiveNowSession,
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
@@ -16,7 +16,7 @@ import {
 import { isAmbientSession } from "../staged-queue.js";
 import { remoteHostLabel } from "../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
-import { withEffectiveDayCutoff } from "../spiral-compat.js";
+import { withEffectiveDayCutoff } from "../journal/spiral-compat.js";
 
 function menuStateLabel(state) {
   return t(({ run: "在跑", wait: "等你", quiet: "安静", "needs-approval": "等你允许", queued: "排队续跑", error: "出错", limit: "限额", recent: "最近", done: "完成", idle: "空闲" })[state] || "空闲");

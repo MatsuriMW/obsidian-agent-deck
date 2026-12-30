@@ -108,7 +108,7 @@ export function checkGrammarMarkerBoundary(filesByRel) {
     });
     if (hit) {
       errors.push(
-        `Grammar boundary violation: src/${norm} matches raw internal marker (${JSON.stringify(hit.slice(0, 48))}); use helpers in src/core/outline.js or src/journal-child-executions.js`,
+        `Grammar boundary violation: src/${norm} matches raw internal marker (${JSON.stringify(hit.slice(0, 48))}); use helpers in src/core/outline.js or src/journal/child-executions.js`,
       );
     }
   }
@@ -118,7 +118,7 @@ export function checkGrammarMarkerBoundary(filesByRel) {
 const ALLOW_AUTO_TITLE_INDEX_FILES = new Set([
   "core/session-title-core.js",
   "session-titles.js",
-  "journal-session-state.js",
+  "journal/session-state.js",
 ]);
 const SESSION_TITLE_CONSUMER_FILES = new Set([
   "ui/sidebar/view-cards.js",
@@ -133,7 +133,7 @@ const SESSION_TITLE_CONSUMER_FILES = new Set([
   "external-state.js",
   "notes/delegation.js",
   "notes/recent-questions.js",
-  "spiral-compat.js",
+  "journal/spiral-compat.js",
 ]);
 const DUPLICATE_TITLE_SYMBOLS = new Set([
   "isPlaceholderClientTitle",

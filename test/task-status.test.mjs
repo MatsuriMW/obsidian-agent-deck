@@ -5,9 +5,9 @@ import {register} from 'node:module';
 test("task status", async () => {
 register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class Menu{constructor(){(globalThis.__statusMenus ||= []).push(this);this.items=[];this.entries=[];this.useNativeMenu=true;const classes=new Set();this.dom={classes,classList:{add(c){classes.add(c)}}}}setUseNativeMenu(v){this.useNativeMenu=v;return this}addItem(fn){const attrs={};const i={dom:{attrs,setAttribute(k,v){attrs[k]=v}},setTitle(v){this.title=v;return this},setChecked(){return this},setDisabled(){return this},onClick(fn){this.click=fn;return this}};fn(i);this.items.push(i);this.entries.push(i);return this}addSeparator(){this.entries.push({separator:true});return this}showAtPosition(){}};export class MarkdownView{};',shortCircuit:true};return n(s,c)}`));
 const {replaceTaskStatus,locateStatusTask,suggestedStatus,applyStatusChoice}=await import('../src/ui/keyword/task-status.js');
-const {JournalSync}=await import('../src/sync.js');
-const {AutoLog}=await import('../src/autolog.js');
-const J=await import('../src/journal.js');
+const {JournalSync}=await import('../src/journal/sync.js');
+const {AutoLog}=await import('../src/journal/autolog.js');
+const J=await import('../src/journal/index.js');
 const sid='11111111-2222-3333-4444-555555555555';
 let note=`- DOING task ^ad-status\n  - 🔗 [Codex](codex://threads/${sid})\n  - 💬 old result`;
 const settings={manualTaskStates:{}};
@@ -418,14 +418,14 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   delete globalThis.__statusMenus;
 
   // Same-class regressions: splitFrontMatterLines, wikifyAutoLogProjects, isPrivateFrontmatter, and Reading View duplicate line disambiguation
-  const { splitFrontMatterLines } = await import("../src/journal-policy.js");
+  const { splitFrontMatterLines } = await import("../src/journal/policy.js");
   assert.deepEqual(
     splitFrontMatterLines(["---", "## 正在做", "- DOING 14:09 https://example.com", "---", "## 还要做"]),
     { head: [], start: 0 },
     "splitFrontMatterLines must not treat frontmatter-less `---` section containing time/url colons as YAML frontmatter",
   );
 
-  const { wikifyAutoLogProjects } = await import("../src/journal-text.js");
+  const { wikifyAutoLogProjects } = await import("../src/journal/text.js");
   const wikified = wikifyAutoLogProjects(
     "---\n## 正在做\n- DOING 🤖 **2026-售前工厂 -> 任务**\n\t- 第1轮：\\<!-- unclosed\n- PAUSED 🤖 **2026-售前工厂 -> 第二条**\n---\n## 还要做\n",
   );

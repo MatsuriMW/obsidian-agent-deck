@@ -1,7 +1,7 @@
 // Agent Deck — CodeMirror inline widgets for task status pills, reply actions, and progress bars.
 
 import { WidgetType } from "@codemirror/view";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { lattice } from "../../core/lattice.js";
 import { executionStatus } from "../../workflow.js";

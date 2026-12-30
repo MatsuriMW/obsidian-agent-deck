@@ -10,8 +10,8 @@ import {
   hasAiPlaceholder,
   normalizePromptDay,
   getSharedJournalPromptState,
-} from "../../journal-policy.js";
-import { isSpiralInstalled } from "../../spiral-compat.js";
+} from "../../journal/policy.js";
+import { isSpiralInstalled } from "../../journal/spiral-compat.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 export class VaultMarkdownPickerModal extends FuzzySuggestModalBase {

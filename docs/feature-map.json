@@ -52,7 +52,7 @@
     {
       "id": "journal-autolog-sync",
       "title": "日记自动记录、写锁、乐观 CAS 与归档镜像",
-      "owners": ["src/autolog.js", "src/notes/updates.js", "src/sync.js", "src/organize-journal.js", "src/journal-core.js", "src/journal-ordering.js"],
+      "owners": ["src/journal/autolog.js", "src/notes/updates.js", "src/journal/sync.js", "src/journal/organize.js", "src/journal/core.js", "src/journal/ordering.js"],
       "cliEntry": null,
       "invariants": ["模型等待在写锁外执行", "IME 组字与内容漂移阻断写回", "保留手写正文与代码块"],
       "testSuites": ["test/autolog.test.mjs", "test/note-updates.test.mjs", "test/note-invariants-fuzz.test.mjs", "test/organize-journal.test.mjs", "test/journal-archive.test.mjs", "test/fast-check-properties.test.mjs"],
@@ -71,7 +71,7 @@
     {
       "id": "conclusion-and-mirrors",
       "title": "结论沉淀、语义标识符与项目↔日记双向镜像",
-      "owners": ["src/conclusion.js", "src/journal-session-state.js", "src/task-id.js"],
+      "owners": ["src/journal/conclusion.js", "src/journal/session-state.js", "src/task-id.js"],
       "cliEntry": null,
       "invariants": ["用户改过的标题原样保留", "跨日延续保留镜像目标"],
       "testSuites": ["test/conclusion-layer.test.mjs", "test/semantic-identifiers.test.mjs", "test/project-feedback-e2e.test.mjs"],
@@ -251,7 +251,7 @@
     {
       "id": "adaptive-onboarding",
       "title": "行为驱动自适应侧栏引导与纯 Obsidian 模板自动采用",
-      "owners": ["src/core/onboarding-model.js", "src/ui/sidebar/onboarding-card.js", "src/ui-lifecycle.js", "src/journal-policy.js"],
+      "owners": ["src/core/onboarding-model.js", "src/ui/sidebar/onboarding-card.js", "src/ui-lifecycle.js", "src/journal/policy.js"],
       "cliEntry": null,
       "invariants": ["零 Tab 劫持与零自动写库", "按有历史/可直接试/纯网页三轨自适应并保护老用户升级", "非 Templater 纯 Obsidian 模板自动采用，Templater 模板显式提示"],
       "testSuites": ["test/onboarding-flow.test.mjs", "test/showcase-flows.test.mjs"],

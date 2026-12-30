@@ -265,7 +265,7 @@ test("outline navigation, groupRowsEdit, and multi-block selection helpers", () 
 
 test("all 22 agents stay synced across constants, journal block IDs, and note-hygiene filters", async () => {
   const { AGENT_ORDER, DEFAULTS, agentBlockPrefix } = await import("../src/constants.js");
-  const { makeBlockId, isDeckBlockId, agentFromBlockId } = await import("../src/journal.js");
+  const { makeBlockId, isDeckBlockId, agentFromBlockId } = await import("../src/journal/index.js");
   const { INTERNAL_BLOCK_ID_RE, isInternalTaskBlockId, aiGeneratedLineIndices } = await import("../src/context-core/note-hygiene.js");
 
   for (const id of AGENT_ORDER) {
@@ -377,7 +377,7 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
   assert.equal(idlePillMetaText("dsh", ""), "DSH");
   assert.equal(idlePillMetaText("codex", "GPT-6.1 Sol"), "GPT-6.1 Sol");
 
-  const { adBlockIdRanges, redirectHiddenTailTransaction } = await import("../src/ai-records.js");
+  const { adBlockIdRanges, redirectHiddenTailTransaction } = await import("../src/journal/ai-records.js");
   const btwLine = "  - 💡 旁问：为什么慢 → 因为没走索引 <!-- ad-btw:sid12345:9a0b1c2d -->";
   const ranges = adBlockIdRanges(btwLine);
   assert.equal(ranges.length, 1, "ad-btw provenance comment must be hidden in editor");
@@ -433,7 +433,7 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
 
 test("Batch 2 regressions: L0 outline/platform unified primitives and disambiguated domain helpers", async () => {
   const O = await import("../src/core/outline.js");
-  const JText = await import("../src/journal-text.js");
+  const JText = await import("../src/journal/text.js");
   const SPaths = await import("../src/host/session-paths.js");
   const TitleCore = await import("../src/core/session-title-core.js");
   const P = await import("../src/infra/platform.js");
@@ -480,7 +480,7 @@ test("Batch 3 regressions: split modules stay pure/cycle-free and journal-sessio
     isSessionArchived,
     collectArchivedSids,
     collectMirroredKeepIds,
-  } = await import("../src/journal-session-state.js");
+  } = await import("../src/journal/session-state.js");
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
 
   const parsedMemories = parseMarkdownToMemories([

@@ -34,7 +34,7 @@ import { isDesktopHost } from "../../host/host-bridge.js";
 import { treePlan, treeOrder } from "../../core/session-tree.js";
 import { matchesHostFilter, remoteHostLabel } from "../../remote-ssh/host-labels.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { withEffectiveDayCutoff } from "../../spiral-compat.js";
+import { withEffectiveDayCutoff } from "../../journal/spiral-compat.js";
 import { renderSidebarProjects } from "./view-projects.js";
 import { RECENT_DAY_OPTIONS, dismissSidebarSession, resolveProjectsDays, resolveRecentDays } from "../../projects/session-groups.js";
 

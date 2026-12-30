@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/notes/updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar/ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.28.0**（2026-12-27）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/plugin-persistence.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/journal/spiral-compat.js`、`src/journal/conclusion.js`、`src/notes/updates.js`、`src/journal/autolog.js`、`src/journal/sync.js`、`src/menubar/ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 
 ## 1. 日记任务行与 AI 记录
@@ -27,8 +27,8 @@
 - **AI 结论行格式与图标渲染（`src/ui/record-views/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（无 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
 - **轮次文本不跨轮泄漏（`startRound`）**：`src/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
 - **记录粒度**：简略 / 标准 / 详细（上限 `1000` / `3000` 字），变更仅作用于新开始轮次。
-- **分区标记坏了分级无损自愈（`src/journal-layout.js` `healJournalLayout`）**：校验失败抛 `JOURNAL_LAYOUT_INCOMPLETE`，`organizeJournal`/`JournalOrganizer` 三层处理：① `repairJournalLayout`（非围栏拆行/去重框/补开闭/缺 1 分区按 `## 标题` 包回/`- ---` 还原 `---`）；② `stripJournalLayout` 后若 `hasBoundedJournalFrame` 识别到 `≥2` 个 `---`+`## 标题` 分区则无损重组；③ 仍失败才弹 `JournalMarkerModal`。`settings.journalMarkerIntroShown` 仅控首次说明，「现在整理一次」扫近 14 天可愈直修、余合并询问。
-- **💬 结论分类与句法抽取（`src/journal.js` / `src/conclusion.js`）**：`conclusionKind()` 区分 `code`（上限 `conclusionMaxCode` 默认 `90`）与 `qa`（上限 `conclusionMaxQA` 默认 `200`；多轮合并 `conclusionMaxMerge` 默认 `180`；润色超时 `roundPolishTimeout` 默认 `60s`；4 档 `conclusionStyle`）。`conclusionSentence()` 按四级取「最后落点」：① 显式结论段；② 不超预算的单自然段；③ 末 6 段逆序跳过客套与下一步问句的首句实质句；④ 退回末段。润色成功优先模型 `summary`；`❓` 走 `oneSentenceConclusion()` 取开头。
+- **分区标记坏了分级无损自愈（`src/journal/layout.js` `healJournalLayout`）**：校验失败抛 `JOURNAL_LAYOUT_INCOMPLETE`，`organizeJournal`/`JournalOrganizer` 三层处理：① `repairJournalLayout`（非围栏拆行/去重框/补开闭/缺 1 分区按 `## 标题` 包回/`- ---` 还原 `---`）；② `stripJournalLayout` 后若 `hasBoundedJournalFrame` 识别到 `≥2` 个 `---`+`## 标题` 分区则无损重组；③ 仍失败才弹 `JournalMarkerModal`。`settings.journalMarkerIntroShown` 仅控首次说明，「现在整理一次」扫近 14 天可愈直修、余合并询问。
+- **💬 结论分类与句法抽取（`src/journal/index.js` / `src/journal/conclusion.js`）**：`conclusionKind()` 区分 `code`（上限 `conclusionMaxCode` 默认 `90`）与 `qa`（上限 `conclusionMaxQA` 默认 `200`；多轮合并 `conclusionMaxMerge` 默认 `180`；润色超时 `roundPolishTimeout` 默认 `60s`；4 档 `conclusionStyle`）。`conclusionSentence()` 按四级取「最后落点」：① 显式结论段；② 不超预算的单自然段；③ 末 6 段逆序跳过客套与下一步问句的首句实质句；④ 退回末段。润色成功优先模型 `summary`；`❓` 走 `oneSentenceConclusion()` 取开头。
 - **API 消费确认与备用链**：`autoLogApiConfirm`（默认开）在自动调 `api` 时先弹 `setJournalApiConsent()`（macOS 用 `osascript`，其余走 `ApiConsentModal`，结果仅进程内 30m 有效；手动/关闭不问；无人可问回退本地，Dreaming 报错停）。`autoLogFailover`/`autoLogBackupProvider`/`autoLogCooldownMin` 默认关，仅限额/429/超时/启动失败/非零退出切备用并进 30m 进程冷却，`testJournalModel()` 只测主来源。
 - **轮次窗口（`autoLogFirstRounds` / `autoLogSeen`）**：首次接入仅补最近 `autoLogFirstRounds` 轮（默认 `10`），之后仅补当天（按 `dayCutoff`）产生轮次；`trackedRounds()` 供 `autolog.js` 与 `sync.js` 共用，无时间戳轮次不受过滤，已有历史记录不裁剪；`autoLogSeen` 180 天懒清理、封顶 2000 条。
 - **缺日记、共享建档与默认值**：`DEFAULTS.autoLog = true`、`pollSeconds = 30`、`autoLogMinMinutes = 1`；缺失当天日记统一由 `journalPolicy`（`getJournalPolicy()` / `promptJournalPolicyIfNeeded()` / `applySharedJournalPolicy()`）控制；允许自动新建且确有会话要写时，`AutoLog.createJournal` 按核心日记或配置模板（替换 `{{title}}`/`{{date}}`/`{{time}}` 及带格式变量）建文件，无会话不建笔记。
@@ -41,7 +41,7 @@
 - **DOING 时段、运行态与归档重激活**：
   - `DOING` 算至最近刷新（停下取 `Math.max(meta.lastAt, roundLastAt)`），`⏱` 仅写实测时段（`showTimeRange: true` 时停等/阻塞态同补 `- ⏱`）；`JournalSync`/`archivePastDays` 回写旧日按 `originDay` 拼未拆分续段（`+1440`）；Antigravity 闲置 `server restart` 后无工具应答不计入时段/token/复活。全归档才置 `DONE`，保留人工锁与 `🔗`。
   - Claude 中断即停；「现在」90s /「最近」20m 无动静显安静；归档优先于运行态，删日志退出「现在」并留用量。
-  - 归档/重开走 `src/journal.js`（`isManualTaskState`/`markRecordDone`/`reopenArchivedRecord`）与 `AgentUsage.isArchived`；取消归档或新轮次恢复追踪，保留人工 `DONE` 锁、真跨夜与 Grok Bot 闲置分段。
+  - 归档/重开走 `src/journal/index.js`（`isManualTaskState`/`markRecordDone`/`reopenArchivedRecord`）与 `AgentUsage.isArchived`；取消归档或新轮次恢复追踪，保留人工 `DONE` 锁、真跨夜与 Grok Bot 闲置分段。
 
 ## 2. 内部定位标识与清理
 
@@ -56,7 +56,7 @@
 - **整理日志与分组排序**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目保留），重复不叠加分区且缺末框安全恢复；支持 `journalTaskOrder`（`status`/`newest`/`oldest`）与 `journalGroupByProject`（各分区内插 `### <项目> <!-- ad-journal-project -->`，关闭后整理即移除）。
 - **写入职责与日界协同**：AI 写入由 Agent Deck 独占；与螺旋日程共存时以其作息为正本：`spiral-compat.js` / `scan-coordinator.js`（`readSpiralSchedule`/`handleDayCutoffChanged`）驱动 `UsageStore.cutoff`、笔记时间线、今日时间线与 Dashboard 口径，扫描中遇 `day-cutoff-changed` 排队补扫并清理旧分桶；`spiralUsageSnapshot` 附带 `shortSids` 越过 `autoLogState` 14 天窗还原跨日切片。
 - **跨文件同步与双向轻量镜像（`noteDispatchMirror` / `projectNoteAutoLink`）**：
-  - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/归档/对话/*.md`。
+  - `JournalSync`（`src/journal/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/归档/对话/*.md`。
   - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已有当天日记 `## 正在做` 幂等插 `- ![[笔记#^blockId]]`；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 直写日记不再挂镜像。
 - **日志路径与归档**：留空沿用核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/归档/已完成任务.md`）先写后删，冲突留源。
 - **跨笔记项目任务指挥台**：统一 `projectFolders`、`type: project` 笔记与会话项目，支持 `ALL_PROJECTS_ID = "__all__"` 跨非私密项目汇总，兼容 `A/B/C` 与 `P0–P3`/`[#A-C]`、`formatProjectTodoLine`、`replyToTask`，含 5 列/6 视图与 `seenSids` 去重（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。

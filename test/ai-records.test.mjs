@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from 'node:assert/strict';
-import {aiRecordGroups, recordRuns, visibleRecords, visibleTableEntries, adBlockIdRanges, recordIsOpen, recordStartsOpen, parseAiRecordRow} from '../src/ai-records.js';
+import {aiRecordGroups, recordRuns, visibleRecords, visibleTableEntries, adBlockIdRanges, recordIsOpen, recordStartsOpen, parseAiRecordRow} from '../src/journal/ai-records.js';
 import {DEFAULTS} from '../src/constants.js';
-import {syncSessionEntry, isDoneLine, clocksLast, togglePinMarker, hasPinMarker, cleanCompletedIdentifiers} from '../src/journal.js';
+import {syncSessionEntry, isDoneLine, clocksLast, togglePinMarker, hasPinMarker, cleanCompletedIdentifiers} from '../src/journal/index.js';
 import {stripInternalIdentifiers} from '../src/harness.js';
 
 test("ai records", async () => {

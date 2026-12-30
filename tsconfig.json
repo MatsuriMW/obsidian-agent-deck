@@ -35,7 +35,7 @@
     "src/plugin-persistence.js",
     "src/usage-store.js",
     "src/host/session-paths.js",
-    "src/journal-core.js",
-    "src/journal-ordering.js"
+    "src/journal/core.js",
+    "src/journal/ordering.js"
   ]
 }

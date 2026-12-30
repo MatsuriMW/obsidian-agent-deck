@@ -372,8 +372,8 @@ const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 
 const { sessionProjectName } = await import("../src/readers.js");
-const J = await import("../src/journal.js");
-const { AutoLog } = await import("../src/autolog.js");
+const J = await import("../src/journal/index.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
 const { AGENT_ORDER } = await import("../src/constants.js");
 
 const {
@@ -851,7 +851,7 @@ test("Sidebar simplifies Now to flat when <=2 active focus sessions and updates 
 {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 const { dayKeyToday, journalPath } = await import('../src/constants.js');
 const { buildLineProgressInfo } = await import('../src/external-state.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');

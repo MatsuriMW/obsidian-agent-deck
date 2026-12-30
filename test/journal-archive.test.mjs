@@ -5,8 +5,8 @@ import "./helpers/register-obsidian-stub.mjs";
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { archivePath, archiveDate, mergeArchive, archiveCompletedTo } = await import('../src/journal-archive.js');
-const { planJournal } = await import('../src/organize-journal.js');
+const { archivePath, archiveDate, mergeArchive, archiveCompletedTo } = await import('../src/journal/archive.js');
+const { planJournal } = await import('../src/journal/organize.js');
 
 test("journal archive", async () => {
 // --- path rules -------------------------------------------------------------
@@ -181,8 +181,8 @@ test("归档同日手写说明与代码保持原样，追加重试幂等", () =>
 
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { flipToDone, kwLine, rewriteTaskLineStatus, splitTask } = await import('../src/journal.js');
-const { planJournal } = await import('../src/organize-journal.js');
+const { flipToDone, kwLine, rewriteTaskLineStatus, splitTask } = await import('../src/journal/index.js');
+const { planJournal } = await import('../src/journal/organize.js');
 
 test("done flip", async () => {
 // Indentation and bullet survive: the old command ran the whole line through a
@@ -267,7 +267,7 @@ console.log('PASS done flip: indentation, checkbox, timestamp and body survive, 
 // node test/bind.test.mjs —— 拖拽绑定、^xxxxx 块追踪、多轮合并与步骤追踪测试
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const J = await import('../src/journal.js');
+const J = await import('../src/journal/index.js');
 const { cleanUserPrompt, applyTaskTool, AgentUsage } = await import('../src/readers.js');
 
 test("bindInto, ^ad-* block tracking, multi-round merging, and step tracking", async () => {
@@ -551,8 +551,8 @@ assert.equal(fail, 0, `${fail} bind check(s) failed`);
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { adBlockIdRanges, layoutMarkerRanges, redirectHiddenTailTransaction } = await import('../src/ai-records.js');
-const { renderJournalLayout, builtinJournalLayout } = await import('../src/journal-layout.js');
+const { adBlockIdRanges, layoutMarkerRanges, redirectHiddenTailTransaction } = await import('../src/journal/ai-records.js');
+const { renderJournalLayout, builtinJournalLayout } = await import('../src/journal/layout.js');
 
 test("block ids", async () => {
 const text = '- DOING 任务 ^ad-01a1d0\n\t- 手写备注\n- PAUSED 第二件 ^ad-26d277\n- 保留其他插件 ^nw-123456\n```md\n- 文档示例 ^ad-example\n```\n';
@@ -630,7 +630,7 @@ test("journal project headings keep their Markdown marker hidden and protected i
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { syncSessionEntry } = await import('../src/journal.js');
+const { syncSessionEntry } = await import('../src/journal/index.js');
 
 test("brief record", async () => {
 const base = '- DOING 修复缓存 ^ad-brief';
@@ -652,7 +652,7 @@ console.log('PASS brief record: task and result, keyword summaries, title fallba
 // Run the real polishing flow against a local fake CLI; no service is contacted.
 const { register } = await import('node:module');
 
-const { JournalSync } = await import('../src/sync.js');
+const { JournalSync } = await import('../src/journal/sync.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
 const { writeMockNodeBin } = await import('./helpers/mock-cli.mjs');
@@ -723,7 +723,7 @@ try {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
 
-const J=await import('../src/journal.js');const {AutoLog}=await import('../src/autolog.js');const {JournalSync}=await import('../src/sync.js');const {planJournal,renderJournal}=await import('../src/organize-journal.js');
+const J=await import('../src/journal/index.js');const {AutoLog}=await import('../src/journal/autolog.js');const {JournalSync}=await import('../src/journal/sync.js');const {planJournal,renderJournal}=await import('../src/journal/organize.js');
 const sid='title-session',id='ad-edited';
 const title='10:30 前检查  [[Agent Deck|甲板]]，**保留  两个空格**与完整的用户标题，后续不能重新概括';
 const rec={key:'🤖 自动标题',label:'🤖 自动标题',blockId:id,created:true};

@@ -10,11 +10,11 @@ import {
   defaultRecordViewMode, recordViewMode, recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
   buildTableModel, buildGroupTableRows, parentTaskTitle, tokenizeInlineMarkdown, isBriefRecord, isPinnedLine,
   trackedBlockIds, blockSessionMap, formatTimelineAt, formatTimelineFull,
-} from "../../ai-records.js";
-import { isDeckBlockId, hasPinMarker, CONTEXT_RECORD_RE, width } from "../../journal.js";
+} from "../../journal/ai-records.js";
+import { isDeckBlockId, hasPinMarker, CONTEXT_RECORD_RE, width } from "../../journal/index.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { resolveEffectiveDayCutoff } from "../../spiral-compat.js";
+import { resolveEffectiveDayCutoff } from "../../journal/spiral-compat.js";
 
 const MODES = new Set(["collapsed", "expanded", "latest5", "latest3", "latest1"]);
 const LIMITED = new Set(["latest5", "latest3", "latest1"]);

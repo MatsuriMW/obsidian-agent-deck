@@ -277,7 +277,7 @@ test("dsh rounds", async () => {
   assert.equal(fc.rounds.list[1].quota, true);
   assert.equal(live.state, 'limit', 'a quota error maps to limit / HITLIMIT, not error');
 
-  const { syncSessionEntry } = await import('../src/journal.js');
+  const { syncSessionEntry } = await import('../src/journal/index.js');
   const base = '- DOING 占位 ^ad-roundflags';
   const line = (r) => syncSessionEntry(base, { sid: 'r', blockId: 'ad-roundflags', detail: 'brief', granularity: 'round', rounds: [r] }).text.split('\n').find((l) => /第\d+轮：/.test(l));
   assert.ok(line(fc.rounds.list[0]).includes('**结论**：本轮被中断，没有结论。'), line(fc.rounds.list[0]));
@@ -297,7 +297,7 @@ test("dsh rounds", async () => {
 
 // 3) 会话认领：标题被改、块号被清，也能按 ad-turn 注释找回同一条目
 {
-  const { findSessionTask, findTask, turnMarker } = await import('../src/journal.js');
+  const { findSessionTask, findTask, turnMarker } = await import('../src/journal/index.js');
   const sid = '11111111-2222-3333-4444-555555555555';
   const note = [
     '- DONE 🤖 18:15-18:18 **旧的标题 A**',

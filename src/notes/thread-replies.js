@@ -12,7 +12,7 @@
 
 import { createHash } from "crypto";
 import { t } from "../i18n.js";
-import { blockIdOf, fencedLines, RESULT_RE } from "../journal.js";
+import { blockIdOf, fencedLines, RESULT_RE } from "../journal/index.js";
 import { ignoredMarkdownLines } from "../core/outline.js";
 import { detectEol, normalizeEol } from "../infra/platform.js";
 

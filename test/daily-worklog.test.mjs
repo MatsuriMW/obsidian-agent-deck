@@ -10,8 +10,8 @@ import {
   worklogDayFromFile,
   worklogInstruction,
   worklogLabel,
-} from "../src/daily-worklog.js";
-import { formatProjectAutoTitle, wikifyAutoLogProjects } from "../src/journal-text.js";
+} from "../src/journal/daily-worklog.js";
+import { formatProjectAutoTitle, wikifyAutoLogProjects } from "../src/journal/text.js";
 import { resetLanguage } from "../src/i18n.js";
 
 const diary = [

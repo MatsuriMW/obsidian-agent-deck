@@ -919,8 +919,8 @@ test("项目快照仅按批次解析生成目录，变更设置后立即生效",
 
 test("同一笔记和会话在关联、改名、重连、解绑后同步更新侧栏、看板和日记，派发仍用选定目录", async () => {
   const { buildVisibleProjectRows, buildProjectGroups } = await import("../src/projects/session-groups.js");
-  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
-  const { planJournal, renderJournal } = await import("../src/organize-journal.js");
+  const { buildJournalOrdering } = await import("../src/journal/ordering.js");
+  const { planJournal, renderJournal } = await import("../src/journal/organize.js");
   const { resolveDispatchFolder, rememberProjectFolder } = await import("../src/projects/folders.js");
   const primary = workRoot + "/primary", source = workRoot + "/secondary";
   const daily = "Daily/2026-12-10.md";
@@ -964,7 +964,7 @@ test("同一笔记和会话在关联、改名、重连、解绑后同步更新�
 for (const source of ["客户端", "固定"]) {
   test(`登记目录下的${source}子项目按最长目录匹配，侧栏、看板和日记归属一致`, async () => {
     const { buildVisibleProjectRows, buildProjectGroups } = await import("../src/projects/session-groups.js");
-    const { AutoLog } = await loadPluginBundle('export { AutoLog } from "./src/autolog.js";');
+    const { AutoLog } = await loadPluginBundle('export { AutoLog } from "./src/journal/autolog.js";');
     const root = workRoot + "/alpha", child = root + "/Child";
     const folder = { cwd: child, name: "Child" };
     const clients = source === "客户端" ? [folder] : [];

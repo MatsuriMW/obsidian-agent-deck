@@ -5,9 +5,9 @@
 //   · subsIntoAll / subsInto：会话派出的子代理写成子块，结束时转为 DONE/FAILED/CANCELLED + ⏱ + 💬
 //   · sides / sideInto：运行中的 side chat 写成子块，进程退出后转为 DONE + ⏱
 
-import { dayKey, dayKeyToday, dayMinute, fmtClock, fmtTok, resolveRecordRules } from "./constants.js";
-import * as J from "./journal.js";
-import { detectEol, normalizeEol, splitLines } from "./infra/platform.js";
+import { dayKey, dayKeyToday, dayMinute, fmtClock, fmtTok, resolveRecordRules } from "../constants.js";
+import * as J from "./index.js";
+import { detectEol, normalizeEol, splitLines } from "../infra/platform.js";
 
 export function scanLinkOwnerKids(lines, sid) {
   const fenced = J.fencedLines(lines);

@@ -31,7 +31,7 @@ import { detectInstalledHarnesses } from "../src/harness-detect.js";
 import { T3CodeRunner } from "../src/delegation-runners.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { writeMockNodeBin } from "./helpers/mock-cli.mjs";
-import * as J from "../src/journal.js";
+import * as J from "../src/journal/index.js";
 
 async function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-t3-muse-"));
@@ -819,7 +819,7 @@ test("T3 Code deduplicates delegated provider sessions in AutoLog so work is rec
           workspace: { getLeavesOfType: () => [], iterateAllLeaves: () => {} },
         },
       };
-      const { AutoLog } = await import("../src/autolog.js");
+      const { AutoLog } = await import("../src/journal/autolog.js");
       const autoLog = new AutoLog(plugin);
       autoLog.nowMin = () => 600;
       const askedSids = [];

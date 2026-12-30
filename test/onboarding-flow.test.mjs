@@ -18,7 +18,7 @@ import {
   templateContainsTemplaterSyntax,
   canAutoAdoptObsidianTemplate,
   getSharedJournalPromptState,
-} from "../src/journal-policy.js";
+} from "../src/journal/policy.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 function makeFakeEl(tag = "div", opts = {}) {
@@ -198,7 +198,7 @@ test("Plain Obsidian daily template auto-adopts cleanly while Templater syntax s
 });
 
 test("promptJournalPolicyIfNeeded fails closed when template read fails and auto-adopts plain template when read succeeds", async () => {
-  const { promptJournalPolicyIfNeeded } = await loadPluginBundle("export { promptJournalPolicyIfNeeded } from './src/journal-actions.js';");
+  const { promptJournalPolicyIfNeeded } = await loadPluginBundle("export { promptJournalPolicyIfNeeded } from './src/journal/actions.js';");
   const tplFile = { path: "Templates/Daily.md", extension: "md" };
 
   const makePlugin = ({ readImpl, vaultName }) => {

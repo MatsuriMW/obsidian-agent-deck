@@ -5,18 +5,18 @@ import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { unregisteredJournalFolders } from "../../projects/folders.js";
 import { openAddProjectFolder } from "../modals/project-folder-modal.js";
 import { journalPath, isDailyJournalPath } from "../../constants.js";
-import { splitFrontMatterLines } from "../../journal-policy.js";
+import { splitFrontMatterLines } from "../../journal/policy.js";
 import { LAYOUT_MARKER_EXACT_RE } from "../../core/outline.js";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { setLucide } from "../icons.js";
 import { refreshEffect } from "./editor-refresh.js";
 import { KERNEL_EVENTS } from "../../kernel/event-bus.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { t } from "../../i18n.js";
 import { patchAttr } from "../../core/ui-reactive.js";
-import { planJournal } from "../../organize-journal.js";
-import { configuredJournalLayout } from "../../journal-layout.js";
-import { blockSessionMap } from "../../ai-records.js";
+import { planJournal } from "../../journal/organize.js";
+import { configuredJournalLayout } from "../../journal/layout.js";
+import { blockSessionMap } from "../../journal/ai-records.js";
 
 const ORDER_OPTIONS = [
   { value: "status", label: () => t("排序: 按状态排序"), menuLabel: () => t("默认排序（状态和对话轮数）") },

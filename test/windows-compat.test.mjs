@@ -16,17 +16,17 @@ import {
   kwLine,
   taskItems,
   diffLines,
-} from "../src/journal-core.js";
+} from "../src/journal/core.js";
 import {
   resultInto,
   syncSessionEntry,
-} from "../src/journal-entry.js";
+} from "../src/journal/entry.js";
 import {
   clocksLast,
   bindInto,
   nestTask,
   mergeTasks,
-} from "../src/journal-tree.js";
+} from "../src/journal/tree.js";
 import {
   QUESTION_RE,
   ensureQuestionId,
@@ -34,9 +34,9 @@ import {
   appendQuestionText,
   lastQuestionLine,
 } from "../src/notes/thread-replies.js";
-import { JournalSync } from "../src/sync.js";
+import { JournalSync } from "../src/journal/sync.js";
 import { commitNoteIfUnchanged, ensureVaultFolder, updateNote } from "../src/notes/updates.js";
-import { conclusionKind, summarizeAutoTitle } from "../src/journal-text.js";
+import { conclusionKind, summarizeAutoTitle } from "../src/journal/text.js";
 import {
   isScratchCwd,
   projectName,
@@ -747,7 +747,7 @@ test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM disco
     "rejects UUID filename in card title fallback",
   );
 
-  const { summarizeAutoTitle } = await import("../src/journal-text.js");
+  const { summarizeAutoTitle } = await import("../src/journal/text.js");
   assert.equal(
     summarizeAutoTitle("C:\\Users\\Thinkpad\\.cursor\\projects\\c-Users-Thinkpad-2026-售前工厂"),
     "整理会话",

@@ -6,8 +6,8 @@ import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { cleanupDelegatorDir, writeMockNodeBin } from "./helpers/mock-cli.mjs";
 import { cleanUserPrompt, condenseUserPrompt, isPayloadWrapperPrompt } from "../src/core/prompt-text.js";
-import * as J from "../src/journal.js";
-import { aiRecordGroups, visibleTableEntries } from "../src/ai-records.js";
+import * as J from "../src/journal/index.js";
+import { aiRecordGroups, visibleTableEntries } from "../src/journal/ai-records.js";
 import { buildProjectFolderTree } from "../src/projects/session-groups.js";
 import { resolveProjectNote, resolveRegisteredProjectNote } from "../src/projects/folders.js";
 import { DEFAULTS, deepMerge, AGENT_ORDER, journalPath, dayKeyToday } from "../src/constants.js";
@@ -342,7 +342,7 @@ test("Flow 2: multi-line background records & settled Q&A fold cleanly in outlin
 });
 
 test("Flow 3: closed project note syncs external Codex rounds & skips unchanged reads; background external follow-up avoids 1200-char truncation", async () => {
-  const { JournalSync } = await loadPluginBundle("export * from './src/sync.js';");
+  const { JournalSync } = await loadPluginBundle("export * from './src/journal/sync.js';");
   const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
   const codexSid = "22222222-3333-4444-8555-666666666601";
   const bgSid = "33333333-4444-5555-8666-777777777702";
@@ -443,11 +443,11 @@ test("Flow 3: closed project note syncs external Codex rounds & skips unchanged 
 });
 
 test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mirrors & DONE keepIds", async () => {
-  const { AutoLog } = await loadPluginBundle("export * from './src/autolog.js';");
+  const { AutoLog } = await loadPluginBundle("export * from './src/journal/autolog.js';");
   const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
   const { markBound } = await loadPluginBundle("export * from './src/notes/delegation.js';");
   const { resolveMirrorLine, updateMirrorBlock } = await loadPluginBundle("export * from './src/notes/sessions.js';");
-  const { planJournal, renderJournal } = await loadPluginBundle("export * from './src/organize-journal.js';");
+  const { planJournal, renderJournal } = await loadPluginBundle("export * from './src/journal/organize.js';");
 
   // 4A. Default noteDispatchMirror=true mirrors non-journal job into existing today's journal, resolves & survives organizeJournal + DONE
   const baseSettings = deepMerge(DEFAULTS, { journalFolder: "", journalFormat: "YYYY-MM-DD" });
@@ -1056,7 +1056,7 @@ rl.on('line', (line) => {
 
 test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempotently, keeps cross-day anchors, and handles bound sync", async () => {
   const { ensureProjectNoteMirrorForJob } = await loadPluginBundle("export * from './src/delegation-writeback.js';");
-  const { AutoLog } = await loadPluginBundle("export * from './src/autolog.js';");
+  const { AutoLog } = await loadPluginBundle("export * from './src/journal/autolog.js';");
   const sid = "99999999-1111-4222-8333-444444444401";
   const day = dayKeyToday(DEFAULTS);
   const journalFile = `${day}.md`;
@@ -1100,7 +1100,7 @@ test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempot
 });
 
 test("Cross-day continuation and historical archive keep project mirror targets", async () => {
-  const { AutoLog } = await loadPluginBundle("export * from './src/autolog.js';");
+  const { AutoLog } = await loadPluginBundle("export * from './src/journal/autolog.js';");
   const today = "2026_12_11", prior = "2026_12_10";
   const resumed = "11111111-2222-4333-8444-555555555501";
   const archived = "11111111-2222-4333-8444-555555555502";

@@ -1,5 +1,5 @@
 import { Menu, Notice } from "obsidian";
-import * as J from "../../journal.js";
+import * as J from "../../journal/index.js";
 import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines } from "../../core/outline.js";
 import { t } from "../../i18n.js";
 import { readObsidianTasksStatuses } from "../../host/host-bridge.js";

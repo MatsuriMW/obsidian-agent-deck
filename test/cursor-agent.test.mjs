@@ -27,9 +27,9 @@ if (process.platform === "win32") {
 const CS = await import("../src/adapters/cursor-sessions.js");
 const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
-const { JournalSync } = await import("../src/sync.js");
+const { JournalSync } = await import("../src/journal/sync.js");
 const { conversationMessages, conversationMarkdown, readConversation, archiveConversation } = await import("../src/conversation.js");
-const J = await import("../src/journal.js");
+const J = await import("../src/journal/index.js");
 const { AGENTS, DEFAULTS } = await import("../src/constants.js");
 
 function runSql(dbFile, sql) {
@@ -829,10 +829,10 @@ const { Delegator } = await import("../src/delegation.js");
 const { resolveInstalledAgentBinary, parseScutilProxy, cleanEnv, resetSystemProxyCache } = await import("../src/delegation-runners.js");
 const { canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");
 const { ingestCursorEvent } = await import("../src/adapters/cursor-sessions.js");
-const { AutoLog } = await import("../src/autolog.js");
+const { AutoLog } = await import("../src/journal/autolog.js");
 const { AgentUsage } = await import("../src/readers.js");
 const { ingestCodexLine, ingestDshLine } = await import("../src/agent-ingestors.js");
-const { JournalSync } = await import("../src/sync.js");
+const { JournalSync } = await import("../src/journal/sync.js");
 const { destinations, defaultDestination } = await import("../src/workflow.js");
 
 function makeDelegation(vault, delegateCursor = {}) {
