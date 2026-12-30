@@ -50,7 +50,7 @@ export const CSS_VIEW_SURFACES = {
   },
   modals: {
     cssFiles: ["views/modals.css"],
-    jsOwners: ["ui/modals/", "ui-lifecycle.js"],
+    jsOwners: ["ui/modals/", "plugin/ui-lifecycle.js"],
   },
   conversation: {
     cssFiles: ["views/conversation.css"],

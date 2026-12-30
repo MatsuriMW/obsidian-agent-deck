@@ -102,7 +102,7 @@ test("menubar swift changes run sync -> swiftc -> swiftlint on darwin and SKIP e
 });
 
 test("cross-host boundary files set contractGuardRequired", () => {
-  for (const file of ["src/host/host-bridge.js", "src/client-bridge.js", "src/data-paths.js"]) {
+  for (const file of ["src/host/host-bridge.js", "src/plugin/client-bridge.js", "src/data-paths.js"]) {
     const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
     assert.equal(plan.flags.contractGuardRequired, true, file);
   }
@@ -671,7 +671,7 @@ test("fast mode routes package-lock.json, knip baseline/ratchet, and check-deplo
 });
 
 test("fast mode routes multi-device sync, session-paths, journal core, tsconfig, and doc navigation", () => {
-  const syncPlan = planVerification({ changedFiles: ["src/plugin-persistence.js", "src/tracking/usage-store.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const syncPlan = planVerification({ changedFiles: ["src/plugin/persistence.js", "src/tracking/usage-store.js"], featureMap: FEATURE_MAP, mode: "fast" });
   const syncSuites = syncPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
   assert.ok(syncSuites.includes("test/multi-device-sync.test.mjs"));
   assert.ok(syncSuites.includes("test/fast-check-properties.test.mjs"));

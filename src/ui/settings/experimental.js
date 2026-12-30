@@ -3,7 +3,7 @@
 import { Notice } from "obsidian";
 import { MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "../../constants.js";
 import { summarizeMcpTelemetry } from "../../context-core/mcp-telemetry.js";
-import { checkExternalAssets } from "../../trace.js";
+import { checkExternalAssets } from "../../plugin/trace.js";
 import { t } from "../../i18n.js";
 import { writeClipboard } from "../../host/host-bridge.js";
 

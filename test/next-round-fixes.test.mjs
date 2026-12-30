@@ -150,13 +150,13 @@ const M = await loadPluginBundle(`
   export { applyStatusChoice } from "./src/ui/keyword/task-status.js";
   export { DEFAULTS, deepMerge } from "./src/constants.js";
   export { buildDecorations } from "./src/ui/editor/editor.js";
-  export { registerPluginMenus } from "./src/plugin-commands.js";
+  export { registerPluginMenus } from "./src/plugin/commands.js";
   export { recordRowMenu } from "./src/notes/delegation.js";
   export { readSpiralDayCutoff, readSpiralSchedule, resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "./src/journal/spiral-compat.js";
   export { UsageStore } from "./src/tracking/usage-store.js";
   export { handleDayCutoffChanged, spiralUsageSnapshot } from "./src/host/scan-coordinator.js";
   export { renderDayTimeline, renderSparkline, renderUsageBars } from "./src/ui/sidebar/view-charts.js";
-  export { buildClientSnapshot } from "./src/client-bridge.js";
+  export { buildClientSnapshot } from "./src/plugin/client-bridge.js";
   export { buildRecentQuestions } from "./src/notes/recent-questions.js";
   export { buildMenuBarState } from "./src/menubar/state.js";
   export { DashboardView } from "./src/ui/review/review-view.js";

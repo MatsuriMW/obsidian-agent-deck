@@ -193,7 +193,7 @@
     {
       "id": "data-directory-migration",
       "title": "库内数据目录安全迁移与中断恢复",
-      "owners": ["src/data-directory.js", "src/data-paths.js"],
+      "owners": ["src/plugin/data-directory.js", "src/data-paths.js"],
       "cliEntry": null,
       "invariants": ["搬迁前持久化 dataMigration 检查点", "半迁移状态绝不丢失检查点", "迁移期间抑制 Dream 监听"],
       "testSuites": ["test/data-directory.test.mjs", "test/shared-memory-publish.test.mjs", "test/lint-properties-and-proofs.test.mjs"],
@@ -204,7 +204,7 @@
     {
       "id": "cross-host-oj-bridge",
       "title": "Obsidian / Outline Journal 跨宿主 API 与 ClientBridge",
-      "owners": ["src/host/host-guards.js", "src/host/host-bridge.js", "src/client-bridge.js", "src/main.js"],
+      "owners": ["src/host/host-guards.js", "src/host/host-bridge.js", "src/plugin/client-bridge.js", "src/main.js"],
       "cliEntry": null,
       "invariants": ["plugin.api v1 与 clientBridge schemaVersion=1 契约锁死", "localTracking=false 零扫描零空写盘"],
       "testSuites": ["test/platform-and-bridge.test.mjs", "test/desktop-tracking.test.mjs", "test/lint-rules.test.mjs"],
@@ -240,7 +240,7 @@
     {
       "id": "multi-device-obsidian-sync",
       "title": "多设备与 Obsidian Sync 隔离（SQLite v2 配置分层与 CRDT 用量分片）",
-      "owners": ["src/plugin-persistence.js", "src/tracking/local-state-db.js", "src/tracking/usage-store.js", "src/context-core/config.js"],
+      "owners": ["src/plugin/persistence.js", "src/tracking/local-state-db.js", "src/tracking/usage-store.js", "src/context-core/config.js"],
       "cliEntry": null,
       "invariants": ["本机路径与运行态仅存 state.sqlite（临时库跳过全局库）", "usage-devices/<deviceId>.json 单写且 mergeUsageDayRecords 满足交换/结合/幂等律"],
       "testSuites": ["test/multi-device-sync.test.mjs", "test/local-state-db.test.mjs", "test/usage-cache.test.mjs", "test/fast-check-properties.test.mjs"],
@@ -251,7 +251,7 @@
     {
       "id": "adaptive-onboarding",
       "title": "行为驱动自适应侧栏引导与纯 Obsidian 模板自动采用",
-      "owners": ["src/core/onboarding-model.js", "src/ui/sidebar/onboarding-card.js", "src/ui-lifecycle.js", "src/journal/policy.js"],
+      "owners": ["src/core/onboarding-model.js", "src/ui/sidebar/onboarding-card.js", "src/plugin/ui-lifecycle.js", "src/journal/policy.js"],
       "cliEntry": null,
       "invariants": ["零 Tab 劫持与零自动写库", "按有历史/可直接试/纯网页三轨自适应并保护老用户升级", "非 Templater 纯 Obsidian 模板自动采用，Templater 模板显式提示"],
       "testSuites": ["test/onboarding-flow.test.mjs", "test/showcase-flows.test.mjs"],

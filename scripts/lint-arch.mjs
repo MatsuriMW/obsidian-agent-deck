@@ -118,6 +118,8 @@ export {
 
   SEMANTIC_DIR_HINTS,
 
+  ALLOWED_ROOT_FOUNDATION_FILES,
+
   LEGACY_ROOT_JS_FILES,
 
   LEGACY_GENERIC_FILES,
@@ -313,7 +315,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   ] = await Promise.all([
     import(pathToFileURL(path.join(srcDir, "constants.js")).href),
     import(pathToFileURL(path.join(srcDir, "host/host-bridge.js")).href),
-    import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
+    import(pathToFileURL(path.join(srcDir, "plugin/client-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "tracking/usage-cache.js")).href),
     import(pathToFileURL(path.join(srcDir, "tracking/usage-store.js")).href),
     import(pathToFileURL(path.join(srcDir, "delegation/harness-detect.js")).href),
@@ -328,7 +330,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
 
   errors.push(...checkHostAndProtocolContracts({
     mainSource: filesByRel["main.js"],
-    clientBridgeSource: filesByRel["client-bridge.js"],
+    clientBridgeSource: filesByRel["plugin/client-bridge.js"],
     pluginApiMethods: clientBridgeMod.PLUGIN_API_METHODS,
     pluginApiMetaKeys: clientBridgeMod.PLUGIN_API_META_KEYS,
     clientBridgeCommands: clientBridgeMod.CLIENT_BRIDGE_COMMANDS,

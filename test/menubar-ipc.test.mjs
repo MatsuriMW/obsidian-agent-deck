@@ -10,7 +10,7 @@ const { default: path } = await import('node:path');
 const { performance } = await import('node:perf_hooks');
 const { test } = await import('node:test');
 const { MenuBarIpcServer } = await import('../src/menubar/ipc.js');
-const { applyClientCommand } = await import('../src/client-bridge.js');
+const { applyClientCommand } = await import('../src/plugin/client-bridge.js');
 const { syncMenuBarSwift } = await import('../scripts/sync-menubar-swift.mjs');
 
 function connectNdjson(sockPath) {
@@ -189,7 +189,7 @@ const menubarStubs = {
   define: { 'process.platform': '"darwin"' },
   extraStubs: {
     '../menubar.swift': 'export default "test Swift source";',
-    './agent-assets.js': 'export function agentImageBuffer(){return null}',
+    '../plugin/agent-assets.js': 'export function agentImageBuffer(){return null}',
   },
 };
 const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar/menubar.js';", menubarStubs);

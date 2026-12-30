@@ -1,10 +1,10 @@
 // Move only Agent Deck outputs. A user-selected parent may also contain unrelated notes.
-import { isDemoFile, legacyDataPaths, managedDataPaths, memoryPaths, resolveDataPaths } from "./data-paths.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { normalizeDataDir, normalizeVaultPath, removeEmptyVaultDir } from "./infra/platform.js";
-import { isVaultFolder, vaultBasePath, vaultConfigDir, vaultEntry, vaultIgnoresCase } from "./host/host-bridge.js";
-import { ensureVaultFolder } from "./notes/updates.js";
-import { t } from "./i18n.js";
+import { isDemoFile, legacyDataPaths, managedDataPaths, memoryPaths, resolveDataPaths } from "../data-paths.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import { normalizeDataDir, normalizeVaultPath, removeEmptyVaultDir } from "../infra/platform.js";
+import { isVaultFolder, vaultBasePath, vaultConfigDir, vaultEntry, vaultIgnoresCase } from "../host/host-bridge.js";
+import { ensureVaultFolder } from "../notes/updates.js";
+import { t } from "../i18n.js";
 
 const within = (p, dir) => p === dir || p.startsWith(dir + "/");
 const parentOf = p => p.slice(0, p.lastIndexOf("/"));

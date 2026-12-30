@@ -392,7 +392,7 @@ test("hidden ProjectTaskBoardView, scheduled-delegation cache, MemoryGraphView c
     define: { "process.platform": '"darwin"' },
     extraStubs: {
       "../menubar.swift": 'export default "";',
-      "./agent-assets.js": "export function agentImageBuffer(){return null}",
+      "../plugin/agent-assets.js": "export function agentImageBuffer(){return null}",
     },
   });
   let buildCount = 0;

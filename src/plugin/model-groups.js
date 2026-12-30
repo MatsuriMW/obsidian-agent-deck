@@ -1,4 +1,4 @@
-import { AGENT_ORDER } from "./constants.js";
+import { AGENT_ORDER } from "../constants.js";
 
 // Primary/visibility changes restore the default; otherwise retain manual folds.
 export function syncModelGroups(settings, agentEnabled) {

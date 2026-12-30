@@ -20,7 +20,7 @@ const { extractToolCallsFromJsonl,
   parseAuditSummary,
   isTempOrBuildNoise,
   runSecurityAudit,
-  renderSecurityAuditReport } = await import('../src/security-audit.js');
+  renderSecurityAuditReport } = await import('../src/plugin/security-audit.js');
 const { AGENTS } = await import('../src/constants.js');
 const { evaluatePermissionPolicy } = await import('../src/security.js');
 const { computeTaskMetrics, formatTaskMetricsTooltip } = await import('../src/delegation/task-metrics.js');
@@ -617,7 +617,7 @@ const { RunTrace,
   readRecentTraces,
   pruneOldTraces,
   checkExternalAssets,
-  buildDiagnosticReport } = await import('../src/trace.js');
+  buildDiagnosticReport } = await import('../src/plugin/trace.js');
 
 test("security: redactSecrets masks Bearer tokens, API keys, and env assignments", () => {
   const sample = "Authorization: Bearer abcdefgh12345678 sk-proj-abc1234567890xyz OPENAI_API_KEY=my-secret-value";

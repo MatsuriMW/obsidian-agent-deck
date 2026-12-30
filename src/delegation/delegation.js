@@ -11,7 +11,7 @@ import { payloadName as buildPayloadName } from "./payload.js";
 import { destinations } from "./workflow.js";
 import { folderExists, normalizeProjectFolder, projectFolderForName, resolveDispatchFolder, sameFolder, suggestProjectForTask } from "../projects/folders.js";
 import { TERMINAL_REGISTRY, TERMINAL_NAME, getTerminalOptions, pickTerminal, openTerminal, cliProcess, focusCliSession } from "./terminals.js";
-import { RunTrace } from "../trace.js";
+import { RunTrace } from "../plugin/trace.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
 import { hasAgentCapability, getAgentCapability, canContinueInApp, canAgentReadLocalFiles } from "../agent-registry.js";
 import { runHandoffDispatch } from "./teleagent-dispatch.js";

@@ -7,7 +7,7 @@
 import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import { AGENTS } from "../../constants.js";
-import { AGENT_IMAGES } from "../../agent-assets.js";
+import { AGENT_IMAGES } from "../../plugin/agent-assets.js";
 import { inCode } from "../keyword/keyword-style.js";
 import { t } from "../../i18n.js";
 import {

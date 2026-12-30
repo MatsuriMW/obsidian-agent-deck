@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../src/data-directory.js";
+import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from "../src/plugin/data-directory.js";
 import { saveBackgroundAnswer } from "../src/delegation/background-output.js";
 import { normalizeLoadedSettings } from "../src/constants.js";
 import { Dreaming } from "../src/dream/dream.js";
@@ -162,7 +162,7 @@ test("新建派发草稿、会话归档、欢迎页和工作台链接跟随设�
   const { writeDelegationPayload, findDraftLink, archiveConversation, showcasePath, buildWorkbenchNote } = await loadPluginBundle(`
     export { writeDelegationPayload, findDraftLink } from "./src/delegation/payload.js";
     export { archiveConversation } from "./src/delegation/conversation.js";
-    export { showcasePath } from "./src/welcome-demo.js";
+    export { showcasePath } from "./src/plugin/welcome-demo.js";
     export { buildWorkbenchNote } from "./src/projects/workbench-note.js";
   `);
   const file = add("任务.md", "- TODO 测试 ^abc");

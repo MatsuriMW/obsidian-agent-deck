@@ -5,8 +5,8 @@
 // right after the 2-line Quick Start callout and the auto-generated foldable TOC callout, written
 // in plain, user-friendly language (zero internal code jargon), followed by the interactive sandbox sections.
 
-import { demoPath, resolveDataPaths, starterGuidePath } from "./data-paths.js";
-import { currentLanguage } from "./i18n.js";
+import { demoPath, resolveDataPaths, starterGuidePath } from "../data-paths.js";
+import { currentLanguage } from "../i18n.js";
 
 export const SHOWCASE_VERSION = "1.10.0";
 const SHOWCASE_RELEASE_FLOOR = "1.13.29";

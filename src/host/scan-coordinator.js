@@ -8,7 +8,7 @@ import {
 } from "../constants.js";
 import { isTestRuntime } from "../infra/platform.js";
 import { RUNTIME_STATE_KEYS } from "../tracking/local-state-db.js";
-import { saveRuntimeState } from "../plugin-persistence.js";
+import { saveRuntimeState } from "../plugin/persistence.js";
 import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "../tracking/usage-cache.js";
 import { applyScanDelta } from "../tracking/scan-worker-client.js";
 import { syncBtwFeedToVault } from "../notes/recent-questions.js";
@@ -31,7 +31,7 @@ export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralU
 export {
   extStateSig, refreshExternalState, pollExternalState, applyExternalState, lineProgressInfo, liveSessions, recentSessions,
 } from "../tracking/external-state.js";
-export { initLocalStateDb, saveRuntimeState, savePluginSettings, savePluginJobs } from "../plugin-persistence.js";
+export { initLocalStateDb, saveRuntimeState, savePluginSettings, savePluginJobs } from "../plugin/persistence.js";
 
 const fsp = fs.promises;
 

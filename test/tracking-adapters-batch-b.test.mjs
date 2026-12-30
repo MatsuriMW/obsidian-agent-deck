@@ -22,7 +22,7 @@ const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday, startOfDay } = await import(
 const { getAgentCapability, usesDeckSessionLink } = await import("../src/agent-registry.js");
 const { AGENT_APPS } = await import("../src/delegation/delegation.js");
 const { AgentDeckSettingsTab } = await import("../src/ui/settings/settings.js");
-const { AGENT_IMAGES } = await import("../src/agent-assets.js");
+const { AGENT_IMAGES } = await import("../src/plugin/agent-assets.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
 
 function writeSandBlob(dir, key, value, schemaVersion = 1) {
@@ -1144,7 +1144,7 @@ if (process.platform === "win32") {
 const TS = await import("../src/adapters/trae-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/tracking/readers.js");
 const { conversationMessages, conversationMarkdown, readConversation } = await import("../src/delegation/conversation.js");
-const { extractToolCallsFromJsonl } = await import("../src/security-audit.js");
+const { extractToolCallsFromJsonl } = await import("../src/plugin/security-audit.js");
 const J = await import("../src/journal/index.js");
 const { AGENTS, DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { canDelegateDrop, canContinueSession, hasAgentCapability } = await import("../src/agent-registry.js");

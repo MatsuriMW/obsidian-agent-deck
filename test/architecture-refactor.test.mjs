@@ -517,8 +517,8 @@ test("Batch 3 regressions: split modules stay pure/cycle-free and journal-sessio
     export { insertTaskHandoffTemplate, toggleRecordPin } from "./src/notes/delegation.js";
     export { insertTaskHandoffTemplate as directHandoff } from "./src/notes/handoff.js";
     export { toggleRecordPin as directPin } from "./src/notes/record-actions.js";
-    export { refreshUI } from "./src/plugin-diagnostics.js";
-    export { refreshUI as directRefreshUI } from "./src/ui-lifecycle.js";
+    export { refreshUI } from "./src/plugin/diagnostics.js";
+    export { refreshUI as directRefreshUI } from "./src/plugin/ui-lifecycle.js";
   `);
   assert.equal(facade.insertTaskHandoffTemplate, facade.directHandoff);
   assert.equal(facade.toggleRecordPin, facade.directPin);

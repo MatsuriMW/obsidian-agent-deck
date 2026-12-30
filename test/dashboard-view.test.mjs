@@ -348,7 +348,7 @@ const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 const { activateDashboard, setExperimentalDashboard } = await loadPluginBundle(
-  "export { activateDashboard, setExperimentalDashboard } from './src/plugin-diagnostics.js';",
+  "export { activateDashboard, setExperimentalDashboard } from './src/plugin/diagnostics.js';",
 );
 
 test('review is enabled by default and existing off choices survive settings migration', () => {
