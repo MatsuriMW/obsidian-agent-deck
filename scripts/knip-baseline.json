@@ -111,7 +111,6 @@
     "src/ui/modals/dialog.js::exports::resolveTaskProjectState",
     "src/ui/modals/dialog.js::exports::validateSelectedProjectState",
     "src/ui/modals/project-folder-modal.js::exports::ProjectInputModal",
-    "src/ui/project-board/project-board-cards.js::exports::STATUS_CHOICES",
     "src/ui/project-board/project-create-modal.js::exports::CreateProjectModal",
     "src/ui/project-board/project-todo-modal.js::exports::TodoDestinationModal",
     "src/ui/record-views/record-display.js::exports::setRecordViewEffect",

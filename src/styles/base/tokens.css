@@ -151,8 +151,8 @@
   text-align: left;
 }
 
-/* 设置页与回顾页共用统一的键盘聚焦外框，避免鼠标点击时出现多余虚线框 */
-:is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board) :is(button, input, select, textarea, summary):focus-visible {
+/* 所有 Agent Deck 视图、弹窗与分形看板共用统一的键盘聚焦外框，避免鼠标点击时出现多余虚线框 */
+:is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board, .ad-view, .ad-modal, .ad-board-wrap) :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--ad-accent);
   outline-offset: 3px;
 }

@@ -66,6 +66,8 @@ import {
 
   checkSubprocessWindowsHide,
 
+  checkViewTypeSingleSource,
+
 } from "./lint-arch/boundary-checks.mjs";
 
 import { checkTestHygiene, checkTestRegistry } from "./lint-arch/test-hygiene-checks.mjs";
@@ -190,6 +192,8 @@ export {
 
   checkOpenSourceHygiene,
 
+  checkViewTypeSingleSource,
+
 } from "./lint-arch/boundary-checks.mjs";
 
 export { checkTestRegistry, checkTestHygiene } from "./lint-arch/test-hygiene-checks.mjs";
@@ -306,6 +310,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkLockfileIntegrity(root));
   errors.push(...checkMemoryIdSingleSource(filesByRel));
   errors.push(...checkNoModuleLevelI18n(filesByRel));
+  errors.push(...checkViewTypeSingleSource(filesByRel));
   errors.push(...runDesignLint(root).errors);
 
   const [

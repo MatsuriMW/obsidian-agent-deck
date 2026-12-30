@@ -10,6 +10,7 @@ import {
 } from "../core/attention-time-axis.js";
 
 export const ALL_PROJECTS_ID = "__all__";
+export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
 export const MAX_PINNED_ITEMS = 5;
 export const PROJECT_BOARD_UI_VERSION = 4;
 export const PRIMARY_BOARD_TABS = Object.freeze([

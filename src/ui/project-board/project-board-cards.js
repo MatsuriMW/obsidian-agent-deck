@@ -12,7 +12,7 @@ import {
 } from "../../projects/attention-model.js";
 import { suggestOptions } from "../../notes/thread-replies.js";
 import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
-import { formatEstimateMinutes } from "../../projects/task-model.js";
+import { PROJECT_TASK_STATUS_CHOICES, formatEstimateMinutes } from "../../projects/task-model.js";
 
 /**
  * Render Markdown safely inside Project Task Board cards while keeping headless fake-DOM tests synchronous.
@@ -65,13 +65,6 @@ export function renderBoardMarkdown(app, markdown, host, {
   }
   host._adMdSourcePath = sourcePath;
 }
-
-export const STATUS_CHOICES = [
-  "TODO", "DOING", "PAUSED", "DONE",
-  "CANCELLED", "FAILED", "SUSPENDED",
-  "LATER", "WAITING",
-  "TOREVIEW", "NEEDOK", "ERRORED", "HITLIMIT", "DELEGATED", "todo4AI",
-];
 
 const LIVE_STATES = new Set(["run", "starting", "running", "busy"]);
 const REVIEW_KWS = new Set(["NEEDOK", "TOREVIEW", "WAITING", "WAIT"]);
@@ -714,7 +707,9 @@ export function updateBoardCard(card, task, ctx = {}) {
     patchAttr(card._sourceEl, "title", task.sourcePath);
     card._sourceEl.hidden = isWorkbenchStage && altitude < 1 && !isExpanded;
     card._statusWrap.hidden = true;
-    const keywords = STATUS_CHOICES.includes(task.kw) ? STATUS_CHOICES : [task.kw, ...STATUS_CHOICES];
+    const keywords = PROJECT_TASK_STATUS_CHOICES.includes(task.kw)
+      ? PROJECT_TASK_STATUS_CHOICES
+      : [task.kw, ...PROJECT_TASK_STATUS_CHOICES];
     reconcileKeyed(card._statusEl, keywords, {
       keyOf: (keyword) => keyword,
       create: (keyword) => card._statusEl.createEl("option", { text: keyword, value: keyword }),

@@ -18,6 +18,18 @@ import { extractInlineClockMinutes, normalizeDateOnly, resolveTaskTimestamp } fr
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
 import { activeJob } from "../delegation/workflow.js";
 
+export const PROJECT_TASK_STATUS_CHOICES = Object.freeze([
+  "TODO", "DOING", "PAUSED", "DONE",
+  "CANCELLED", "FAILED", "SUSPENDED",
+  "LATER", "WAITING",
+  "TOREVIEW", "NEEDOK", "ERRORED", "HITLIMIT", "DELEGATED", "todo4AI",
+]);
+
+export const PROJECT_TASK_STATUS_SET = new Set([
+  ...PROJECT_TASK_STATUS_CHOICES,
+  "CANCELED", "WAIT", "QUEUED",
+]);
+
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const recordBody = /^(?:💬|❓|✍️?|📋|⏱|🔗|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/u;
 const ANSWER_SUBLINE_RE = /^\s*[-*+]\s+✍️/u;

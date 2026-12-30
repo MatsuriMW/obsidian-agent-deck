@@ -1,6 +1,6 @@
 // Reusable Asymmetric Attention Ruler (status & time-axis facade), Pin Dock (max 5), and Focus Step Ruler.
 import { setLucide } from "./icons.js";
-import { MAX_PINNED_ITEMS } from "../projects/attention-model.js";
+import { MAX_PINNED_ITEMS, PROJECT_TASK_BOARD_TYPE } from "../projects/attention-model.js";
 import { t } from "../i18n.js";
 import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../core/ui-reactive.js";
 import { hideRulerHeader, renderRulerHeader } from "./ruler-header-controls.js";
@@ -138,7 +138,7 @@ export function hideAttentionRuler(host) {
  * Return true when any non-closed Project Task Board view is currently visible in the workspace.
  */
 export function hasVisibleProjectTaskBoard(app, excludeView = null) {
-  const leaves = app?.workspace?.getLeavesOfType?.("agent-deck-project-task-board") || [];
+  const leaves = app?.workspace?.getLeavesOfType?.(PROJECT_TASK_BOARD_TYPE) || [];
   return leaves.some((leaf) => {
     const view = leaf?.view;
     if (!view || view === excludeView || view._closed) return false;

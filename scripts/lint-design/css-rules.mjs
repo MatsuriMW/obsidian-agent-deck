@@ -130,6 +130,14 @@ export function checkNoGlobalRootSelectors(source, rel, suppressions, filePrefix
   return errors;
 }
 
+const FIELD_SHELL_INNER_SELECTOR_RE = /\.(?:ad-search__input|ad-field-shell__control|ad-select-shell__input|ad-ptb-search__input)(?![a-zA-Z0-9_-])/;
+
+function isZeroOrNoneReset(prop, value) {
+  const clean = String(value || "").replace(/\s*!important\s*$/i, "").trim().toLowerCase();
+  if (prop === "outline" || prop === "border") return clean === "none" || clean === "0" || clean === "0px";
+  return false;
+}
+
 export function checkCssDesignRules(cssFilesByRel, config = AGENT_DECK_DESIGN_CONFIG, { filePrefix = "src/styles/" } = {}) {
   const errors = [];
   const counts = {
@@ -168,7 +176,7 @@ export function checkCssDesignRules(cssFilesByRel, config = AGENT_DECK_DESIGN_CO
     }
 
     const decls = extractCssDeclarations(source);
-    for (const { prop, value, line, inPrintMedia, inReducedMotion, duplicateInBlock } of decls) {
+    for (const { prop, value, line, inPrintMedia, inReducedMotion, duplicateInBlock, selectorChain } of decls) {
       const loc = `${filePrefix}${rel}:${line}`;
 
       // 1. no-literal-font-family (covers both `font-family` and `font` shorthand)
@@ -283,6 +291,17 @@ export function checkCssDesignRules(cssFilesByRel, config = AGENT_DECK_DESIGN_CO
       // 10. no-duplicate-property
       if (duplicateInBlock && !isSuppressed(line, "no-duplicate-property")) {
         errors.push(`${loc} [no-duplicate-property] Duplicate property "${prop}" in the same rule block.`);
+      }
+
+      // 11. no-duplicate-field-shell-reset
+      if (
+        rel.startsWith("views/")
+        && isZeroOrNoneReset(prop, value)
+        && Array.isArray(selectorChain)
+        && selectorChain.some((sel) => FIELD_SHELL_INNER_SELECTOR_RE.test(sel))
+        && !isSuppressed(line, "no-duplicate-field-shell-reset")
+      ) {
+        errors.push(`${loc} [no-duplicate-field-shell-reset] Redundant "${prop}: ${value}" on compound field-shell inner control; base/forms.css already owns this reset.`);
       }
     }
   }

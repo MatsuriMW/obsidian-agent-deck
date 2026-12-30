@@ -5,9 +5,11 @@ import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import {
   BOARD_VIEW_MODES,
+  PROJECT_TASK_BOARD_TYPE,
   normalizeProjectBoardSettings,
   taskAttentionProfile,
 } from "../../projects/attention-model.js";
+import { hasVisibleProjectTaskBoard } from "../project-attention-ruler.js";
 import {
   createBoardCard,
   createBoardColumnGroup,
@@ -21,7 +23,6 @@ import {
   clearBoardProjectLayout,
   computeBoardRenderSig,
   getBoardColumns,
-  hasVisibleProjectTaskBoard,
   openBoardOverflowForBoard,
   rebuildBoardTabBar,
   recordBoardJumpBack,
@@ -67,7 +68,7 @@ import { resolveWipLimit } from "../../delegation/staged-queue.js";
 import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 import { canOpenClient } from "../../delegation/workflow.js";
 
-export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
+export { PROJECT_TASK_BOARD_TYPE };
 
 const COLUMN_TARGET_KW = { todo: "TODO", doing: "DOING", review: "NEEDOK", done: "DONE", paused: "PAUSED" };
 const DONE_PAGE_SIZE = 30;

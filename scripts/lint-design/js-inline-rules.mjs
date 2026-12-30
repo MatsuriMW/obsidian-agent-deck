@@ -180,3 +180,98 @@ export function checkJsInlineDesignSlop(jsFilesByRel, config = AGENT_DECK_DESIGN
   }
   return errors;
 }
+
+export const LEGACY_SELECT_AD_INPUT_FILES = Object.freeze([
+  "ui/modals/delegate-modals.js",
+  "ui/modals/dialog.js",
+  "ui/modals/project-folder-modal.js",
+  "ui/project-folder-picker.js",
+  "ui/workbench/workbench-modal.js",
+]);
+
+export const LEGACY_RAW_SEARCH_INPUT_FILES = Object.freeze([
+  "ui/memory/memory-board.js",
+  "ui/memory/memory-graph-view.js",
+  "ui/review/review-view.js",
+]);
+
+function getObjectPropNode(objNode, name) {
+  if (!objNode || objNode.type !== "ObjectExpression") return null;
+  for (const prop of objNode.properties || []) {
+    if (prop.type !== "Property") continue;
+    if (getPropertyKey(prop.key, prop.computed) === name) return prop.value;
+  }
+  return null;
+}
+
+/**
+ * Ratchet against new `<select class="ad-input">` and raw `<input type="search">` outside `ui/form-shells.js`.
+ */
+export function checkFormShellRatchet(
+  jsFilesByRel,
+  {
+    legacySelectAdInput = LEGACY_SELECT_AD_INPUT_FILES,
+    legacyRawSearchInput = LEGACY_RAW_SEARCH_INPUT_FILES,
+    checkStale = true,
+  } = {},
+) {
+  const errors = [];
+  const selectLegacySet = new Set([...legacySelectAdInput].map((s) => String(s).replace(/\\/g, "/")));
+  const searchLegacySet = new Set([...legacyRawSearchInput].map((s) => String(s).replace(/\\/g, "/")));
+  const seenSelect = new Set();
+  const seenSearch = new Set();
+
+  for (const rawRel of Object.keys(jsFilesByRel || {}).sort()) {
+    const rel = rawRel.replace(/\\/g, "/");
+    if (rel === "ui/form-shells.js") continue;
+    const code = jsFilesByRel[rawRel];
+    if (!code || !code.includes("createEl")) continue;
+    let ast;
+    try {
+      ast = espree.parse(code, { ecmaVersion: "latest", sourceType: "module", loc: true });
+    } catch {
+      continue;
+    }
+    walkAst(ast, (node) => {
+      if (node.type !== "CallExpression" || node.callee?.type !== "MemberExpression") return;
+      if (getPropertyKey(node.callee.property, node.callee.computed) !== "createEl") return;
+      const tag = getStaticStringValue(node.arguments?.[0]);
+      const opts = node.arguments?.[1];
+      if (!tag || !opts || opts.type !== "ObjectExpression") return;
+      const line = node.loc?.start?.line || 1;
+
+      if (tag === "select") {
+        const clsVal = getStaticStringValue(getObjectPropNode(opts, "cls"));
+        if (clsVal && /\bad-input\b/.test(clsVal)) {
+          seenSelect.add(rel);
+          if (!selectLegacySet.has(rel)) {
+            errors.push(`src/${rel}:${line} [form-shell-ratchet] Use .ad-select or createSelectFieldShell() instead of <select class="ad-input">.`);
+          }
+        }
+      } else if (tag === "input") {
+        const typeVal = getStaticStringValue(getObjectPropNode(opts, "type"));
+        const attrTypeVal = getStaticStringValue(getObjectPropNode(getObjectPropNode(opts, "attr"), "type"));
+        if (typeVal === "search" || attrTypeVal === "search") {
+          seenSearch.add(rel);
+          if (!searchLegacySet.has(rel)) {
+            errors.push(`src/${rel}:${line} [form-shell-ratchet] Use createSearchFieldShell() from ui/form-shells.js instead of raw createEl("input", { type: "search" }).`);
+          }
+        }
+      }
+    });
+  }
+
+  if (checkStale) {
+    for (const rel of [...selectLegacySet].sort()) {
+      if (!seenSelect.has(rel)) {
+        errors.push(`Form shell ratchet: stale entry "src/${rel}" in LEGACY_SELECT_AD_INPUT_FILES no longer uses <select class="ad-input">; remove it to tighten the ratchet.`);
+      }
+    }
+    for (const rel of [...searchLegacySet].sort()) {
+      if (!seenSearch.has(rel)) {
+        errors.push(`Form shell ratchet: stale entry "src/${rel}" in LEGACY_RAW_SEARCH_INPUT_FILES no longer creates raw type="search" input; remove it to tighten the ratchet.`);
+      }
+    }
+  }
+  return errors;
+}

@@ -716,3 +716,30 @@ export function checkNoModuleLevelI18n(filesByRel) {
   }
   return errors;
 }
+
+/**
+ * Prevent hardcoded `"agent-deck-project-task-board"` view-type strings outside its canonical owner.
+ */
+export function checkViewTypeSingleSource(filesByRel) {
+  const OWNER = "projects/attention-model.js";
+  const TARGET = "agent-deck-project-task-board";
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel || {}).sort()) {
+    const norm = rel.replace(/\\/g, "/");
+    if (norm === OWNER || !code || !code.includes("agent-deck-project-task-board")) continue;
+    let ast;
+    try {
+      ast = parseModuleAst(code);
+    } catch {
+      continue;
+    }
+    walkAst(ast, (node) => {
+      if (node.type === "Literal" && node.value === TARGET) {
+        errors.push(`View type single-source violation: src/${norm}:L${node.loc?.start?.line || 0} hardcodes "${TARGET}"; import PROJECT_TASK_BOARD_TYPE from src/${OWNER}.`);
+      } else if (node.type === "TemplateLiteral" && getJsStaticStringValue(node) === TARGET) {
+        errors.push(`View type single-source violation: src/${norm}:L${node.loc?.start?.line || 0} hardcodes "${TARGET}"; import PROJECT_TASK_BOARD_TYPE from src/${OWNER}.`);
+      }
+    });
+  }
+  return errors;
+}

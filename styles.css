@@ -92,7 +92,7 @@
 :is(.ad-view, .ad-modal, .ad-inbox, .ad-memory-board) :is(input, select, textarea) {
   text-align: left;
 }
-:is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board) :is(button, input, select, textarea, summary):focus-visible {
+:is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board, .ad-view, .ad-modal, .ad-board-wrap) :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--ad-accent);
   outline-offset: 3px;
 }
@@ -6934,27 +6934,9 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   padding: 0 6px 0 8px;
   border-radius: 7px;
 }
-.ad-view.ad-project-task-board input[type=search].ad-ptb-search__input,
 .ad-view.ad-project-task-board .ad-ptb-search__input {
   height: 100%;
-  min-height: 0;
   padding: 0;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  box-shadow: none;
-  outline: none;
-  font-size: 12px;
-  min-width: 0;
-}
-:is(.ad-view.ad-project-task-board input[type=search].ad-ptb-search__input, .ad-view.ad-project-task-board .ad-ptb-search__input):hover,
-:is(.ad-view.ad-project-task-board input[type=search].ad-ptb-search__input, .ad-view.ad-project-task-board .ad-ptb-search__input):focus,
-:is(.ad-view.ad-project-task-board input[type=search].ad-ptb-search__input, .ad-view.ad-project-task-board .ad-ptb-search__input):focus-visible,
-:is(.ad-view.ad-project-task-board input[type=search].ad-ptb-search__input, .ad-view.ad-project-task-board .ad-ptb-search__input):active {
-  border: 0;
-  background-color: transparent;
-  box-shadow: none;
-  outline: none;
 }
 .ad-view.ad-project-task-board .ad-project-task-board__filters > select.ad-select.ad-select--xs {
   height: 28px;
@@ -7179,10 +7161,6 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-view.ad-project-task-board .ad-project-task-board__error {
   color: var(--ad-bad);
-}
-.ad-view.ad-project-task-board :is(button, select, input):focus-visible {
-  outline: 2px solid var(--ad-accent);
-  outline-offset: 3px;
 }
 .ad-view.ad-project-task-board.is-embedded {
   height: auto;

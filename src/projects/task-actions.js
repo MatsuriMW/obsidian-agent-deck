@@ -17,6 +17,7 @@ import { applyNoteUpdate, serializeNote, updateNote } from "../notes/updates.js"
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "../infra/platform.js";
 import { vaultEntry } from "../host/host-bridge.js";
 import {
+  PROJECT_TASK_STATUS_SET,
   appendProjectLogIndexEntry,
   appendProjectTodoToText,
   buildProjectLogNoteTemplate,
@@ -35,13 +36,8 @@ import {
 import { applyStatusChoice, locateStatusTask } from "../ui/keyword/task-status.js";
 import { t } from "../i18n.js";
 
-const STATUS_CHOICES = new Set([
-  "TODO", "LATER", "todo4AI", "DOING", "PAUSED", "TOREVIEW", "NEEDOK", "DONE",
-  "CANCELLED", "CANCELED", "FAILED", "SUSPENDED", "WAITING", "WAIT", "QUEUED", "ERRORED", "HITLIMIT", "DELEGATED",
-]);
-
 export async function setProjectTaskStatus(index, task, keyword) {
-  if (!STATUS_CHOICES.has(keyword)) throw new Error(t("任务已变化，请重新点击状态关键词"));
+  if (!PROJECT_TASK_STATUS_SET.has(keyword)) throw new Error(t("任务已变化，请重新点击状态关键词"));
   return serializeNote(index.plugin, task.sourcePath, async () => {
     const target = await index.target(task);
     if (index.sourceEditors(task.sourcePath).some((editor) => editor.cm?.composing)) throw new Error(t("任务已变化，请重新点击状态关键词"));
