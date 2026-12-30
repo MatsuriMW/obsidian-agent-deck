@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
 }`));
 
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, startOfDay } = await import("../src/constants.js");
-const { AgentUsage, UsageStore } = await import("../src/readers.js");
+const { AgentUsage, UsageStore } = await import("../src/tracking/readers.js");
 const { loadNodeSqlite } = await import("../src/infra/sqlite.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
 const { JournalSync } = await import("../src/journal/sync.js");
@@ -32,9 +32,9 @@ const { buildExternalSessionCards, parseProjectTaskSource } = await import("../s
 const { taskAttentionProfile, sessionAttentionProfile } = await import("../src/projects/attention-model.js");
 const { buildClientSessions } = await import("../src/client-bridge.js");
 const { conversationTitle } = await import("../src/delegation/conversation.js");
-const { buildLineProgressInfo } = await import("../src/external-state.js");
+const { buildLineProgressInfo } = await import("../src/tracking/external-state.js");
 const { buildRecentQuestions } = await import("../src/notes/recent-questions.js");
-const { SessionTitleManager } = await import("../src/session-titles.js");
+const { SessionTitleManager } = await import("../src/tracking/session-titles.js");
 const { DashboardData } = await import("../src/ui/review/review-data.js");
 const { workspaceLabel } = await import("../src/delegation/workflow.js");
 const J = await import("../src/journal/index.js");

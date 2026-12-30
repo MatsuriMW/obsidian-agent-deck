@@ -4,16 +4,16 @@
 // file-state (`fc`) and `AgentUsage` instance (`ctx.usage`). New JSONL/stream
 // agents can be registered without modifying `src/readers.js`.
 
-import { AGENTS } from "./constants.js";
-import { compactStringDigest } from "./infra/platform.js";
-import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
-import { ingestTraeEvent } from "./adapters/trae-sessions.js";
-import { ingestGenericJsonlLine } from "./adapters/generic-jsonl-sessions.js";
-import { ingestClaudeLine } from "./adapters/claude-jsonl.js";
-import { ingestCodexLine } from "./adapters/codex-jsonl.js";
-import { ingestWorkbuddyLine } from "./adapters/workbuddy-jsonl.js";
-import { extractAntigravityPromptPath, ingestAntigravityLine } from "./adapters/antigravity-jsonl.js";
-import { ingestDshLine } from "./adapters/dsh-jsonl.js";
+import { AGENTS } from "../constants.js";
+import { compactStringDigest } from "../infra/platform.js";
+import { ingestCursorEvent } from "../adapters/cursor-sessions.js";
+import { ingestTraeEvent } from "../adapters/trae-sessions.js";
+import { ingestGenericJsonlLine } from "../adapters/generic-jsonl-sessions.js";
+import { ingestClaudeLine } from "../adapters/claude-jsonl.js";
+import { ingestCodexLine } from "../adapters/codex-jsonl.js";
+import { ingestWorkbuddyLine } from "../adapters/workbuddy-jsonl.js";
+import { extractAntigravityPromptPath, ingestAntigravityLine } from "../adapters/antigravity-jsonl.js";
+import { ingestDshLine } from "../adapters/dsh-jsonl.js";
 
 export {
   stepText,
@@ -24,7 +24,7 @@ export {
   recordSideBtw,
   finishSideBtw,
   finishRound,
-} from "./adapters/jsonl-ingestor-core.js";
+} from "../adapters/jsonl-ingestor-core.js";
 export {
   ingestClaudeLine,
   ingestCodexLine,

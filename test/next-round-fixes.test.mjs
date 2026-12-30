@@ -153,7 +153,7 @@ const M = await loadPluginBundle(`
   export { registerPluginMenus } from "./src/plugin-commands.js";
   export { recordRowMenu } from "./src/notes/delegation.js";
   export { readSpiralDayCutoff, readSpiralSchedule, resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "./src/journal/spiral-compat.js";
-  export { UsageStore } from "./src/usage-store.js";
+  export { UsageStore } from "./src/tracking/usage-store.js";
   export { handleDayCutoffChanged, spiralUsageSnapshot } from "./src/host/scan-coordinator.js";
   export { renderDayTimeline, renderSparkline, renderUsageBars } from "./src/ui/sidebar/view-charts.js";
   export { buildClientSnapshot } from "./src/client-bridge.js";

@@ -10,14 +10,14 @@ const { default: fs } = await import('node:fs');
 const { default: path } = await import('node:path');
 const { default: os } = await import('node:os');
 const { gzipSync } = await import('node:zlib');
-const { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine, extractAntigravityPromptPath } = await import('../src/agent-ingestors.js');
-const { inferWorkspaceRoot, projectName } = await import('../src/readers.js');
-const { SessionTitleManager, parseSessionTitleReply } = await import('../src/session-titles.js');
+const { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine, extractAntigravityPromptPath } = await import('../src/tracking/agent-ingestors.js');
+const { inferWorkspaceRoot, projectName } = await import('../src/tracking/readers.js');
+const { SessionTitleManager, parseSessionTitleReply } = await import('../src/tracking/session-titles.js');
 const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 test("startup", async () => {
 const {default: AgentDeckPlugin, AgentUsage, UsageStore, installRuntimeMemoryScripts} = await loadPluginBundle(
-  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js'; export {installRuntimeMemoryScripts} from './src/memory/commands.js';",
+  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/tracking/readers.js'; export {installRuntimeMemoryScripts} from './src/memory/commands.js';",
 );
 {
   const vaultPath = fs.mkdtempSync(path.join(os.tmpdir(), 'ad runtime scripts '));
@@ -796,7 +796,7 @@ const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
 const { default: zlib } = await import('node:zlib');
-const { AgentUsage,UsageStore } = await import('../src/readers.js');
+const { AgentUsage,UsageStore } = await import('../src/tracking/readers.js');
 
 async function heldWrite(file, run) {
  const original=fs.promises.writeFile;

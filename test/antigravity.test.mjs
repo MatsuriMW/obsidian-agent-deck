@@ -346,8 +346,8 @@ const { pathToFileURL } = await import('node:url');
 
 
 
-const { AgentUsage } = await import("../src/readers.js");
-const { ingestAntigravityLine } = await import("../src/agent-ingestors.js");
+const { AgentUsage } = await import("../src/tracking/readers.js");
+const { ingestAntigravityLine } = await import("../src/tracking/agent-ingestors.js");
 const { loadNodeSqlite } = await import("../src/infra/sqlite.js");
 const {
   antigravitySummaryDbPaths,
@@ -355,8 +355,8 @@ const {
   parseWorkspaceUris,
   readAntigravityWorkspaces,
 } = await import("../src/adapters/antigravity-workspace.js");
-const { readAntigravityWorkspaceRoots } = await import("../src/aux-session-meta.js");
-const { packFile, unpackFile } = await import("../src/usage-cache.js");
+const { readAntigravityWorkspaceRoots } = await import("../src/tracking/aux-session-meta.js");
+const { packFile, unpackFile } = await import("../src/tracking/usage-cache.js");
 
 const SID_FDE = "ee575e61-92b9-487d-a97e-10686366ceab";
 const SID_SUB = "813af4fb-1c8b-4bfd-860c-a3398538b237";

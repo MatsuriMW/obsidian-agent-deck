@@ -161,7 +161,7 @@ test("Theorem A2: UI_SUBLAYER_ALLOW strict DAG + topological rank proof & 250-tr
     "infra/platform.js", "core/outline.js", "core/memory-query-core.js", "memory/graph.js", "memory/store.js", "infra/sqlite.js",
   ]);
   const pool = [
-    "infra/platform.js", "data-paths.js", "memory/graph.js", "core/outline.js", "constants.js", "main.js", "readers.js", "ui-lifecycle.js",
+    "infra/platform.js", "data-paths.js", "memory/graph.js", "core/outline.js", "constants.js", "main.js", "tracking/readers.js", "ui-lifecycle.js",
     "context-core/index.js", "context-core/vault-ops.js", "context-core/memory-ops.js",
     "drivers/index.js", "drivers/claude.js", "drivers/jsonl-helpers.js",
     "adapters/cursor-sessions.js",

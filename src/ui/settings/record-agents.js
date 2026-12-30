@@ -3,7 +3,7 @@
 import { Notice } from "obsidian";
 import { AGENTS, fmtTok } from "../../constants.js";
 import { hasAgentCapability } from "../../agent-registry.js";
-import { DELEGATING_SQLITE_AGENTS } from "../../desktop-sessions.js";
+import { DELEGATING_SQLITE_AGENTS } from "../../tracking/desktop-sessions.js";
 import { agentIcon, setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
 import { settingsAgentOrder } from "./agents.js";
@@ -13,8 +13,8 @@ import { discoverMuseConversations } from "../../adapters/muse-sessions.js";
 import { writeClipboard } from "../../host/host-bridge.js";
 import { CustomTrackingAgentModal } from "./modals.js";
 import { renderRemoteHostsSection } from "./remote-hosts.js";
-import { historyChoiceOptions, historyDays } from "../../history-scope.js";
-import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../../custom-tracking.js";
+import { historyChoiceOptions, historyDays } from "../../tracking/history-scope.js";
+import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../../tracking/custom-tracking.js";
 import { pathKey } from "../../infra/platform.js";
 import {
   diagnoseCustomTrackingSource,

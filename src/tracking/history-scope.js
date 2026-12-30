@@ -5,8 +5,8 @@
 // chosen yet; such agents read today only until they confirm. Every reader asks
 // this module instead of deriving history from the "primary" flag.
 import fs from "fs";
-import { startOfDay, dayKeyToday } from "./constants.js";
-import { t } from "./i18n.js";
+import { startOfDay, dayKeyToday } from "../constants.js";
+import { t } from "../i18n.js";
 
 export const HISTORY_ALL = -1;
 /** Choices offered in the onboarding dialog and on agent cards. */

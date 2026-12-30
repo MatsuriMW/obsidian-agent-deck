@@ -11,19 +11,19 @@ import {
   RUNTIME_STATE_KEYS,
   openLocalStateDb,
   vaultStateKey,
-} from "../src/local-state-db.js";
+} from "../src/tracking/local-state-db.js";
 import {
   USAGE_CACHE_VERSION,
   usageCacheKey,
   usageCachePath,
   loadUsageCacheSqlite,
   saveUsageCacheSqlite,
-} from "../src/usage-cache.js";
-import { AgentUsage } from "../src/readers.js";
+} from "../src/tracking/usage-cache.js";
+import { AgentUsage } from "../src/tracking/readers.js";
 import { JournalSync } from "../src/journal/sync.js";
 import { canWriteSession } from "../src/journal/session-state.js";
 import { AGENT_ORDER, DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
-import { HISTORY_SCOPE_VERSION } from "../src/history-scope.js";
+import { HISTORY_SCOPE_VERSION } from "../src/tracking/history-scope.js";
 import { sidebarProjectKey } from "../src/projects/folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { loadNodeSqlite } from "../src/infra/sqlite.js";
@@ -37,8 +37,8 @@ import {
   ScanWorkerClient,
   applyScanDelta,
   materializeWorkerScript,
-} from "../src/scan-worker-client.js";
-import { computeScanDelta } from "../src/scan-worker.js";
+} from "../src/tracking/scan-worker-client.js";
+import { computeScanDelta } from "../src/tracking/scan-worker.js";
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-state-db-"));
@@ -350,10 +350,10 @@ test("ScanWorkerClient materializes script, executes off-main-thread scan, and f
     assert.ok(matPath && fs.existsSync(matPath));
     assert.equal(fs.existsSync(stale), false);
 
-    // Bundle real src/scan-worker.js and run a real node:worker_threads scan
+    // Bundle real src/tracking/scan-worker.js and run a real node:worker_threads scan
     const workerFile = path.join(dir, "real-worker.cjs");
     await esbuild.build({
-      entryPoints: [path.resolve(import.meta.dirname, "../src/scan-worker.js")],
+      entryPoints: [path.resolve(import.meta.dirname, "../src/tracking/scan-worker.js")],
       bundle: true,
       outfile: workerFile,
       format: "cjs",
@@ -478,7 +478,7 @@ test("ScanWorkerClient handles missing script, crash, timeout, dispose, remoteHo
 
     // 6. scanNow falls back to in-process AgentUsage.prototype.scan when scanWorker rejects
     const { scanNow, AgentUsage: BundledAgentUsage } = await loadPluginBundle(
-      "export { scanNow } from './src/host/scan-coordinator.js'; export { AgentUsage } from './src/readers.js';",
+      "export { scanNow } from './src/host/scan-coordinator.js'; export { AgentUsage } from './src/tracking/readers.js';",
     );
     const agentsOff = Object.fromEntries(AGENT_ORDER.map((id) => [id, false]));
     const settings = deepMerge(DEFAULTS, {
@@ -604,7 +604,7 @@ test("ScanWorkerClient idle recycle terminates worker and next scan seeds file/m
   await withTempDir(async (dir) => {
     const workerFile = path.join(dir, "real-worker.cjs");
     await esbuild.build({
-      entryPoints: [path.resolve(import.meta.dirname, "../src/scan-worker.js")],
+      entryPoints: [path.resolve(import.meta.dirname, "../src/tracking/scan-worker.js")],
       bundle: true,
       outfile: workerFile,
       format: "cjs",
@@ -986,7 +986,7 @@ for (const mode of ["SQLite", "gzip"]) test(`Codex 最后一份有效日志换 I
 test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归属、用量与日记一致", async t => {
   const { scanNow, AgentUsage, JournalSync, canWriteSession, sessionProjectResolver } = await loadPluginBundle(`
     export { scanNow } from "./src/host/scan-coordinator.js";
-    export { AgentUsage } from "./src/readers.js";
+    export { AgentUsage } from "./src/tracking/readers.js";
     export { JournalSync } from "./src/journal/sync.js";
     export { canWriteSession } from "./src/journal/session-state.js";
     export { sessionProjectResolver } from "./src/projects/folders.js";
@@ -1029,7 +1029,7 @@ test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归�
       const db = mode === "无 SQLite" ? null : openLocalStateDb(path.join(home, mode + ".sqlite"));
       if (mode !== "无 SQLite") assert.ok(db?.isOpen(), mode);
       const newWorker = () => mode === "无 Worker" ? null : new ScanWorkerClient({
-        workerScriptPath: path.resolve(import.meta.dirname, "../src/scan-worker.js"), timeoutMs: 15000,
+        workerScriptPath: path.resolve(import.meta.dirname, "../src/tracking/scan-worker.js"), timeoutMs: 15000,
       });
       const freshUsage = () => new AgentUsage({ cfg: settings, settings });
       const plugin = {

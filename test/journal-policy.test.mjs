@@ -25,9 +25,9 @@ const { JournalSetupModal, openSharedJournalSetupModal } = await import("../src/
 const { planJournal, renderJournal, ensureTopRule } = await import("../src/journal/organize.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
 const { DEFAULTS, normalizeLoadedSettings } = await import("../src/constants.js");
-const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/tracking/readers.js");
 const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible, buildSpiralProjectSnapshot } = await import("../src/journal/spiral-compat.js");
-const { recentSessions } = await import("../src/external-state.js");
+const { recentSessions } = await import("../src/tracking/external-state.js");
 const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
 const { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy, blockSessionMap } = await loadPluginBundle(
   "export { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy } from './src/journal/actions.js'; export { blockSessionMap } from './src/journal/ai-records.js';",
@@ -374,7 +374,7 @@ test("JournalSetupModal switches copy and dismissedDay guard based on whether ta
 });
 
 test("deferJournalSetupPrompt suppresses background startup modal until manual trigger or note creation", async () => {
-  const { UsageStore } = await import("../src/readers.js");
+  const { UsageStore } = await import("../src/tracking/readers.js");
   const day = "2026_12_24";
   const journalName = "2026-12-24.md";
   const files = new Map();

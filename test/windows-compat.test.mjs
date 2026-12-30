@@ -61,11 +61,11 @@ import {
   sanitizeWinPathSegment,
 } from "../src/infra/platform.js";
 import { openLocalPath, pickNativeFolder } from "../src/host/host-bridge.js";
-import { deskRoots } from "../src/aux-session-meta.js";
+import { deskRoots } from "../src/tracking/aux-session-meta.js";
 import { claudeDriver } from "../src/drivers/claude.js";
 import { antigravityDriver } from "../src/drivers/antigravity.js";
 import { parseStandardJsonlConversation, makeJsonlParser } from "../src/drivers/jsonl-helpers.js";
-import { AgentUsage } from "../src/readers.js";
+import { AgentUsage } from "../src/tracking/readers.js";
 import { resolveSshBinary, winSafeRelParts } from "../src/remote-ssh/sync.js";
 import { detectInstalledHarnesses } from "../src/delegation/harness-detect.js";
 import { findHermesCliBinary } from "../src/delegation/agent-binaries.js";

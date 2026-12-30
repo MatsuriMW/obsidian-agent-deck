@@ -18,14 +18,14 @@ export async function resolve(spec, ctx, next) {
 
 import { AGENTS, AGENT_ORDER, DEFAULTS } from "../src/constants.js";
 import { getAgentCapability } from "../src/agent-registry.js";
-import { desktopSessions, desktopMessages, t3CodeDelegatedSids } from "../src/desktop-sessions.js";
+import { desktopSessions, desktopMessages, t3CodeDelegatedSids } from "../src/tracking/desktop-sessions.js";
 import {
   museTime,
   discoverMuseConversations,
   parseMuseConversation,
   buildMuseConversation,
 } from "../src/adapters/muse-sessions.js";
-import { AgentUsage, USAGE_CACHE_VERSION } from "../src/readers.js";
+import { AgentUsage, USAGE_CACHE_VERSION } from "../src/tracking/readers.js";
 import { readConversation } from "../src/delegation/conversation.js";
 import { detectInstalledHarnesses } from "../src/delegation/harness-detect.js";
 import { T3CodeRunner } from "../src/delegation/runners.js";

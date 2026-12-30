@@ -18,7 +18,7 @@ import { dayKeyToday, journalPath, resolveRecordRules } from "../constants.js";
 import { isDesktopHost, readObsidianTasksStatuses } from "../host/host-bridge.js";
 import { blockSessionMap } from "./ai-records.js";
 import { readSpiralJournalPolicy, pushSpiralJournalPolicy, setSpiralAgentBarVisible } from "./spiral-compat.js";
-import { normalizeProjectRoot } from "../readers.js";
+import { normalizeProjectRoot } from "../tracking/readers.js";
 import { buildJournalOrdering } from "./ordering.js";
 import { ArchiveTargetModal, askJournalMarkerRepair } from "../ui/modals/dialog.js";
 import * as J from "./index.js";

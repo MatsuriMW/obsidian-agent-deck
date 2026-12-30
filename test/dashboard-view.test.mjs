@@ -401,7 +401,7 @@ test('a failed settings write restores the choice without closing existing revie
 {
 const { default: assert } = await import('node:assert/strict');
 const { test } = await import('node:test');
-const { aggregateDashboard, formatDashboardSummaryMarkdown, journalSources, calendarDays, heatLevel, resolveProjects } = await import('../src/analytics.js');
+const { aggregateDashboard, formatDashboardSummaryMarkdown, journalSources, calendarDays, heatLevel, resolveProjects } = await import('../src/tracking/analytics.js');
 
 const pages = [{ path: '项目/Agent Deck.md', name: 'Agent Deck', aliases: ['智能体甲板'] }, { path: '写作.md', name: '写作' }];
 const row = (sid, day, segs, out = 10) => ({ sid, day, agent: 'codex', title: 'Agent Deck 开发', out, fresh: 20, cached: 30, segs });
@@ -475,7 +475,7 @@ test('热力图按本地日历连续生成，零值独立，颜色随 token 单�
 });
 
 test('AI 自动记录（无 🔗）也能通过 autoLogState 归属到对应日记项目与会话', async () => {
-  const { dayFromNotePath } = await import('../src/analytics.js');
+  const { dayFromNotePath } = await import('../src/tracking/analytics.js');
   assert.equal(dayFromNotePath('日记/2026_11_15.md'), '2026-11-15');
   const sid = 'auto-1111';
   const note = '- DOING [[Agent Deck]]\n  - DONE 🤖 09:00-09:20 清理构建 ^agy-cleanup-1234567890\n    - 💬 完成构建验证\n';

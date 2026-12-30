@@ -3,7 +3,7 @@ import { ensureVaultFolder, updateNote, serializeNote } from "../notes/updates.j
 // Read conversation text on demand; usage summaries intentionally truncate prompts.
 import fs from "fs";
 import { AGENTS } from "../constants.js";
-import { desktopMessages } from "../desktop-sessions.js";
+import { desktopMessages } from "../tracking/desktop-sessions.js";
 import { getDriver } from "../drivers/index.js";
 import { parseStandardJsonlConversation } from "../drivers/jsonl-helpers.js";
 import { buildGenericJsonlConversation } from "../adapters/generic-jsonl-sessions.js";

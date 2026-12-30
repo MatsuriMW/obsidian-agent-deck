@@ -1,7 +1,7 @@
 import { resolveDataPaths } from "../../data-paths.js";
 import { ItemView, FuzzySuggestModal } from "obsidian";
 import { AGENTS, dayKeyToday, fmtMin, fmtTok, unionSegs } from "../../constants.js";
-import { aggregateDashboard, calendarDays, formatDashboardSummaryMarkdown, heatLevel, shiftDay, isoDay } from "../../analytics.js";
+import { aggregateDashboard, calendarDays, formatDashboardSummaryMarkdown, heatLevel, shiftDay, isoDay } from "../../tracking/analytics.js";
 import { DashboardData } from "./review-data.js";
 import { agentIcon } from "../icons.js";
 import { ManagedTimers } from "../../core/runtime-guard.js";

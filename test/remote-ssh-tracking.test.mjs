@@ -45,13 +45,13 @@ import {
 import { isSafeRelPath } from "../src/remote-ssh/config.js";
 import { buildUsedTargetMap, readSyncManifest, resolveMirrorRelPath } from "../src/remote-ssh/manifest.js";
 import { DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
-import { AgentUsage } from "../src/readers.js";
-import { UsageStore } from "../src/usage-store.js";
-import { mergeRetainedRemoteDays } from "../src/scan-worker.js";
-import { loadUsageCache, packFile, saveUsageCache, unpackFile, USAGE_CACHE_VERSION, usageCacheKey } from "../src/usage-cache.js";
+import { AgentUsage } from "../src/tracking/readers.js";
+import { UsageStore } from "../src/tracking/usage-store.js";
+import { mergeRetainedRemoteDays } from "../src/tracking/scan-worker.js";
+import { loadUsageCache, packFile, saveUsageCache, unpackFile, USAGE_CACHE_VERSION, usageCacheKey } from "../src/tracking/usage-cache.js";
 import { readConversation } from "../src/delegation/conversation.js";
 import { canOpenClient } from "../src/delegation/workflow.js";
-import { aggregateDashboard, formatDashboardSummaryMarkdown } from "../src/analytics.js";
+import { aggregateDashboard, formatDashboardSummaryMarkdown } from "../src/tracking/analytics.js";
 import { buildProjectGroups, STANDALONE_PROJECT_ID } from "../src/projects/session-groups.js";
 import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { rmDirSafe } from "./helpers/mock-cli.mjs";
@@ -1339,7 +1339,7 @@ let _scanCoordinatorBundlePromise = null;
 function loadScanCoordinatorBundle() {
   if (!_scanCoordinatorBundlePromise) {
     _scanCoordinatorBundlePromise = loadPluginBundle(
-      "export { scanNow } from './src/host/scan-coordinator.js'; export { AgentUsage } from './src/readers.js'; export { UsageStore } from './src/usage-store.js';",
+      "export { scanNow } from './src/host/scan-coordinator.js'; export { AgentUsage } from './src/tracking/readers.js'; export { UsageStore } from './src/tracking/usage-store.js';",
     );
   }
   return _scanCoordinatorBundlePromise;

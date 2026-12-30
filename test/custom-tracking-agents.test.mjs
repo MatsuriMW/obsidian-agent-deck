@@ -16,7 +16,7 @@ import {
   normalizeCustomTrackingId,
   resolveCustomTrackingPath,
   syncCustomTrackingRegistry,
-} from "../src/custom-tracking.js";
+} from "../src/tracking/custom-tracking.js";
 import { syncCustomAcpRegistry, normalizeCustomAcpId, normalizeCustomAcpEntry } from "../src/delegation/custom-acp.js";
 import {
   buildCustomTrackingPrompt,
@@ -27,11 +27,11 @@ import {
   ingestGenericJsonlLine,
   isOpenCodeSqliteDb,
 } from "../src/adapters/generic-jsonl-sessions.js";
-import { AgentUsage } from "../src/readers.js";
-import { buildLiveSessions } from "../src/usage-summary.js";
-import { packFile, unpackFile, USAGE_CACHE_VERSION } from "../src/usage-cache.js";
-import { discoverCustomSqliteDbs } from "../src/usage-adapters.js";
-import { ingestClaudeLine } from "../src/agent-ingestors.js";
+import { AgentUsage } from "../src/tracking/readers.js";
+import { buildLiveSessions } from "../src/tracking/usage-summary.js";
+import { packFile, unpackFile, USAGE_CACHE_VERSION } from "../src/tracking/usage-cache.js";
+import { discoverCustomSqliteDbs } from "../src/tracking/usage-adapters.js";
+import { ingestClaudeLine } from "../src/tracking/agent-ingestors.js";
 import { linkLine, parseLink } from "../src/journal/core.js";
 import { conversationMessages, readConversation } from "../src/delegation/conversation.js";
 import { applyHarnessDetection } from "../src/delegation/harness-detect.js";
@@ -619,8 +619,8 @@ test("QA regressions: journal link round-trip, AutoLog.agentOn, snake_case sessi
     // 4. AutoLog.agentOn & watchCustomTrackingDirs cleanup on disable
     const bundle = await loadPluginBundle(`
       export { AutoLog } from "./src/journal/autolog.js";
-      export { watchCustomTrackingDirs, closeCustomTrackingWatchers } from "./src/agent-watchers.js";
-      export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/custom-tracking.js";
+      export { watchCustomTrackingDirs, closeCustomTrackingWatchers } from "./src/tracking/agent-watchers.js";
+      export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/tracking/custom-tracking.js";
       export { DEFAULTS, deepMerge } from "./src/constants.js";
     `);
     const bEntry = bundle.normalizeCustomTrackingEntry({
@@ -698,9 +698,9 @@ test("custom tracking bugfixes: glyph, openSession, canOpenClient, force rescan,
       export { canOpenClient } from "./src/delegation/workflow.js";
       export { buildMenuBarState } from "./src/menubar/state.js";
       export { scanNow } from "./src/host/scan-coordinator.js";
-      export { closeCustomTrackingWatchers } from "./src/agent-watchers.js";
-      export { AgentUsage } from "./src/readers.js";
-      export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/custom-tracking.js";
+      export { closeCustomTrackingWatchers } from "./src/tracking/agent-watchers.js";
+      export { AgentUsage } from "./src/tracking/readers.js";
+      export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/tracking/custom-tracking.js";
       export { AGENTS, DEFAULTS, deepMerge } from "./src/constants.js";
     `);
 
@@ -989,8 +989,8 @@ test("custom tracking bugfixes: multi-session JSONL, depth-7 Claude-3p vs audit.
 
     // 10. onlyMissing preserves active watchers & attaches newly created directories
     const wBundle = await loadPluginBundle(`
-      export { watchCustomTrackingDirs, closeCustomTrackingWatchers } from "./src/agent-watchers.js";
-      export { normalizeCustomTrackingEntry } from "./src/custom-tracking.js";
+      export { watchCustomTrackingDirs, closeCustomTrackingWatchers } from "./src/tracking/agent-watchers.js";
+      export { normalizeCustomTrackingEntry } from "./src/tracking/custom-tracking.js";
       export { DEFAULTS, deepMerge } from "./src/constants.js";
     `);
     const lateDir = path.join(root, "late-watch");

@@ -3,18 +3,18 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { execFile } from "child_process";
-import { expandHome, osLocalAppDataDir, osUserDataDir } from "./infra/platform.js";
-import { querySqliteRows } from "./infra/sqlite.js";
-import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
-import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
-import { remoteCodexDirs } from "./remote-ssh/cache-paths.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "../infra/platform.js";
+import { querySqliteRows } from "../infra/sqlite.js";
+import { readCursorDbMeta } from "../adapters/cursor-sessions.js";
+import { readAntigravitySessionContext } from "../adapters/antigravity-workspace.js";
+import { remoteCodexDirs } from "../remote-ssh/cache-paths.js";
 import { buildFilesBySid } from "./usage-summary.js";
 import {
   codexStateFiles,
   normCodexTitle,
   parseCodexTimestampMs,
   pickCodexThreadTitle,
-} from "./host/session-paths.js";
+} from "../host/session-paths.js";
 
 const fsp = fs.promises;
 const home = () => os.homedir();

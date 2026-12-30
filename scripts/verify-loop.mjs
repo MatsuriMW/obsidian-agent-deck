@@ -21,7 +21,7 @@ const MAIN_WARN_REMAINING_BYTES = 300 * 1024;
 const CSS_MAX_BYTES = 512 * 1024;
 const CSS_WARN_REMAINING_BYTES = 64 * 1024;
 
-const SHALLOW_DIRS = new Set([".", "src", "src/core", "src/ui", "src/host", "src/infra", "src/projects", "src/memory", "src/notes", "src/journal", "src/delegation", "scripts", "test", "docs"]);
+const SHALLOW_DIRS = new Set([".", "src", "src/core", "src/ui", "src/host", "src/infra", "src/projects", "src/memory", "src/notes", "src/journal", "src/delegation", "src/tracking", "scripts", "test", "docs"]);
 
 export function normalizeRelPath(filePath) {
   return String(filePath || "")
@@ -499,11 +499,11 @@ export function planVerification({
       matchedSrcFiles.add(file);
     }
 
-    if (file === "src/local-state-db.js" || file === "src/plugin-persistence.js" || file === "src/usage-store.js") {
+    if (file === "src/tracking/local-state-db.js" || file === "src/plugin-persistence.js" || file === "src/tracking/usage-store.js") {
       testSuites.add("test/multi-device-sync.test.mjs");
       testSuites.add("test/local-state-db.test.mjs");
       testSuites.add("test/fast-check-properties.test.mjs");
-      if (file === "src/local-state-db.js") {
+      if (file === "src/tracking/local-state-db.js") {
         testSuites.add("test/windows-compat.test.mjs");
         testSuites.add("test/path-layer-properties.test.mjs");
       }

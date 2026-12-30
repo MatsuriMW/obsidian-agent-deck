@@ -449,7 +449,7 @@ test("scripts/lint-arch.mjs checkDocBloat enforces byte caps and prose line leng
 
 test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter imports, and raw grammar markers", () => {
   const driverLeakGraph = arch.buildImportGraph({
-    "readers.js": 'import { refreshCodexMembership } from "./drivers/codex.js"; export { refreshCodexMembership };',
+    "tracking/readers.js": 'import { refreshCodexMembership } from "../drivers/codex.js"; export { refreshCodexMembership };',
     "aux-session-meta.js": 'export { refreshCodexMembership } from "./drivers/codex.js";',
     "usage-adapters.js": 'export const f = () => import("./drivers/minimax.js");',
     "drivers/index.js": 'import { codexDriver } from "./codex.js"; export { codexDriver };',
@@ -461,7 +461,7 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
 
   const okDriverGraph = arch.buildImportGraph({
     "drivers/index.js": 'import { codexDriver } from "./codex.js"; export { codexDriver };',
-    "readers.js": 'import { getDriver } from "./drivers/index.js"; export { getDriver };',
+    "tracking/readers.js": 'import { getDriver } from "../drivers/index.js"; export { getDriver };',
     "conversation.js": 'import { parseStandardJsonlConversation } from "./drivers/jsonl-helpers.js"; export { parseStandardJsonlConversation };',
   });
   assert.deepEqual(arch.checkLayerBoundaries(okDriverGraph), []);
@@ -471,14 +471,14 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
     "ui/editor/editor.js": 'import { listDrivers } from "../../drivers/index.js"; export { listDrivers };',
     "main.js": 'export const f = () => import("./adapters/cursor-sessions.js");',
     "ui/settings/record.js": 'import { discoverGrokBotStorage } from "../../adapters/grok-bot-sessions.js"; export { discoverGrokBotStorage };',
-    "readers.js": 'import { readCursor } from "./adapters/cursor-sessions.js"; export { readCursor };',
+    "tracking/readers.js": 'import { readCursor } from "../adapters/cursor-sessions.js"; export { readCursor };',
   });
   const uiErrs = arch.checkLayerBoundaries(uiLeakGraph);
   assert.equal(uiErrs.length, 3);
   assert.ok(uiErrs.every((e) => e.includes("Layer violation: presentation/entry module")));
 
   const grammarErrs = arch.checkGrammarMarkerBoundary({
-    "external-state.js": 'export const f = (s) => s.includes("<!-- ad-cont:");',
+    "tracking/external-state.js": 'export const f = (s) => s.includes("<!-- ad-cont:");',
     "ui/editor/editor.js": 'export const RE = /<!-- ad-cont:[a-z0-9]+:[a-f0-9]+ -->/;',
     "notes/sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
     "ui/sidebar/view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const PROJECT_DRAG = "application/x-agent-deck-project-folder";',
@@ -543,7 +543,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
     "notes/recent-questions.js": 'import { resolveSessionDisplayTitle } from "../core/session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
     "client-bridge.js": "export const build = (x) => x.title;",
     "host/session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
-    "session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
+    "tracking/session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
     "core/session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
     "journal/session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
     "journal/text.js": 'import { isNoisePathBase } from "../core/session-title-core.js"; export { isNoisePathBase };',
@@ -557,7 +557,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
   assert.ok(errs.some((e) => e.includes("src/journal/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
   assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
-  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-titles.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/tracking/session-titles.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/core/session-title-core.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal/session-state.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal/text.js ")), false);
@@ -1298,14 +1298,14 @@ test("P0 static guardrails (B1-B4, RL1-RL3) catch violations, bypasses, and hono
 
   // RL2: unregistered setLocalConfig / SQL IN keys caught
   const rl2Bad = arch.checkLocalConfigKeysSync({
-    "local-state-db.js": 'export const LOCAL_CONFIG_KEYS = Object.freeze(["a"]); export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze(["b"]);\n',
+    "tracking/local-state-db.js": 'export const LOCAL_CONFIG_KEYS = Object.freeze(["a"]); export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze(["b"]);\n',
     "writer.js": 'db.setLocalConfig(vk, { a: 1, rogueKey: 2 }); const q = "SELECT key FROM local_config WHERE vault_key = ? AND key IN (\'a\', \'badSqlKey\')";\n',
   });
   assert.equal(rl2Bad.length, 2);
   assert.ok(rl2Bad.some((e) => e.includes("rogueKey")));
   assert.ok(rl2Bad.some((e) => e.includes("badSqlKey")));
   assert.deepEqual(arch.checkLocalConfigKeysSync({
-    "local-state-db.js": 'export const LOCAL_CONFIG_KEYS = Object.freeze(["a"]); export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze(["b"]);\n',
+    "tracking/local-state-db.js": 'export const LOCAL_CONFIG_KEYS = Object.freeze(["a"]); export const LOCAL_CONFIG_DERIVED_KEYS = Object.freeze(["b"]);\n',
     "writer.js": 'db.setLocalConfig(vk, { a: 1, b: 2 });\n',
   }), []);
 

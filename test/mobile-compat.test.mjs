@@ -433,7 +433,7 @@ test("workspace fallbacks, sync-safe redetect, fallback usage.json, and vault di
     export { openReplyInbox } from "./src/notes/reply-actions.js";
     export { redetectHarnesses } from "./src/host/scan-coordinator.js";
     export { exportDiagnostics, checkBinary } from "./src/plugin-diagnostics.js";
-    export { UsageStore } from "./src/usage-store.js";
+    export { UsageStore } from "./src/tracking/usage-store.js";
   `);
 
   let expandCalled = false;

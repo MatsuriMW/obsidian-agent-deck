@@ -7,7 +7,7 @@ import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { expandHome } from "../infra/platform.js";
 import { stripQwenWorkContext } from "../core/prompt-text.js";
-import { ingestClaudeLine } from "../agent-ingestors.js";
+import { ingestClaudeLine } from "../tracking/agent-ingestors.js";
 import { openCodeSqliteMessages, openCodeSqliteSessions } from "../adapters/sqlite-session-helpers.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {

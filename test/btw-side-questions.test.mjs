@@ -12,14 +12,14 @@ import {
   ingestDshLine,
   recordSideBtw,
   finishSideBtw,
-} from "../src/agent-ingestors.js";
-import { AgentUsage, USAGE_CACHE_VERSION } from "../src/readers.js";
-import { packFile, unpackFile } from "../src/usage-cache.js";
-import { parseAntigravityParentRefHex } from "../src/aux-session-meta.js";
-import { buildLiveSessions, buildRecentSessions, summarizeDay } from "../src/usage-summary.js";
-import { SessionTitleManager } from "../src/session-titles.js";
+} from "../src/tracking/agent-ingestors.js";
+import { AgentUsage, USAGE_CACHE_VERSION } from "../src/tracking/readers.js";
+import { packFile, unpackFile } from "../src/tracking/usage-cache.js";
+import { parseAntigravityParentRefHex } from "../src/tracking/aux-session-meta.js";
+import { buildLiveSessions, buildRecentSessions, summarizeDay } from "../src/tracking/usage-summary.js";
+import { SessionTitleManager } from "../src/tracking/session-titles.js";
 import { isReservedMemoryFile } from "../src/memory/store.js";
-import { applyScanDelta } from "../src/scan-worker-client.js";
+import { applyScanDelta } from "../src/tracking/scan-worker-client.js";
 import { buildRecentQuestions, buildSessionBtwList, syncBtwFeedToVault } from "../src/notes/recent-questions.js";
 import {
   BTW_RE,

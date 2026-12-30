@@ -3,10 +3,10 @@
 import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
-import { getDriver } from "./drivers/index.js";
+import { getDriver } from "../drivers/index.js";
 import { listCustomTrackingAgents, resolveCustomTrackingPath } from "./custom-tracking.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 const driverHooks = (id) => getDriver(id)?.hooks;
 const driverDefaultDir = (id) => getDriver(id)?.discovery?.dataDirs?.()?.[0] || "";

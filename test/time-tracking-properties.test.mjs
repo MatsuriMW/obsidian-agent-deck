@@ -14,9 +14,9 @@ export async function resolve(spec, ctx, next) {
 }`));
 
 const { DEFAULTS, deepMerge, dayKey, dayMinute, fmtClock, pad } = await import("../src/constants.js");
-const { AgentUsage } = await import("../src/readers.js");
-const { ingestAntigravityLine } = await import("../src/agent-ingestors.js");
-const { packFile, unpackFile } = await import("../src/usage-cache.js");
+const { AgentUsage } = await import("../src/tracking/readers.js");
+const { ingestAntigravityLine } = await import("../src/tracking/agent-ingestors.js");
+const { packFile, unpackFile } = await import("../src/tracking/usage-cache.js");
 const J = await import("../src/journal/index.js");
 const { AutoLog } = await import("../src/journal/autolog.js");
 const { JournalSync } = await import("../src/journal/sync.js");

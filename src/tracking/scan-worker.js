@@ -4,8 +4,8 @@
 
 import { parentPort } from "node:worker_threads";
 import { AgentUsage, collectRemoteHostDays } from "./readers.js";
-import { compactStringDigest } from "./infra/platform.js";
-import { syncCustomAcpRegistry } from "./delegation/custom-acp.js";
+import { compactStringDigest } from "../infra/platform.js";
+import { syncCustomAcpRegistry } from "../delegation/custom-acp.js";
 import { syncCustomTrackingRegistry } from "./custom-tracking.js";
 import { openLocalStateDb } from "./local-state-db.js";
 import {

@@ -53,8 +53,8 @@ process.env.CINDY_DATA_DIR = cindyDir;
 process.env.XDT_USER_DATA_DIR = "";
 
 const { orcaDataDirs, orcaDatabases, extractOrcaMessageText } = await import("../src/adapters/orca-sessions.js");
-const { desktopSessions, desktopMessages, orcaDelegatedSids } = await import("../src/desktop-sessions.js");
-const { AgentUsage, projectName } = await import("../src/readers.js");
+const { desktopSessions, desktopMessages, orcaDelegatedSids } = await import("../src/tracking/desktop-sessions.js");
+const { AgentUsage, projectName } = await import("../src/tracking/readers.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday } = await import("../src/constants.js");
 const { AGENT_IMAGES } = await import("../src/agent-assets.js");
 const { hasAgentCapability, canContinueSession } = await import("../src/agent-registry.js");

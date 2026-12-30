@@ -113,7 +113,7 @@ function stubWorkerLocales(build) {
 function embedScanWorker(build) {
   build.onLoad({ filter: /[/\\]scan-worker-payload\.js$/ }, async () => {
     const built = await esbuild.build({
-      entryPoints: ["src/scan-worker.js"],
+      entryPoints: ["src/tracking/scan-worker.js"],
       bundle: true,
       write: false,
       metafile: true,

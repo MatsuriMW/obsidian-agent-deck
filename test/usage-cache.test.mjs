@@ -8,10 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
-import { AgentUsage, USAGE_CACHE_VERSION } from '../src/readers.js';
-import { applyScanDelta } from '../src/scan-worker-client.js';
-import { UsageStore } from '../src/usage-store.js';
-import { compactSettledUsage, packFile, unpackFile, usageCachePath } from '../src/usage-cache.js';
+import { AgentUsage, USAGE_CACHE_VERSION } from '../src/tracking/readers.js';
+import { applyScanDelta } from '../src/tracking/scan-worker-client.js';
+import { UsageStore } from '../src/tracking/usage-store.js';
+import { compactSettledUsage, packFile, unpackFile, usageCachePath } from '../src/tracking/usage-cache.js';
 
 test("usage cache", async () => {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-cache-'));
@@ -552,7 +552,7 @@ test("cold non-forced scan worker without SQLite preserves pending replay protec
   assert.ok(await main.loadCache(cache));
   assert.equal(main.pendingReplaySids.has("pend-1"), true);
 
-  const worker = new Worker(new URL("../src/scan-worker.js", import.meta.url), {
+  const worker = new Worker(new URL("../src/tracking/scan-worker.js", import.meta.url), {
     env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, ".codex") },
   });
   t.after(() => worker.terminate());
@@ -673,7 +673,7 @@ test("Claude 子代理元数据、状态、Token、交接、通知与侧问解�
       message: {
         id: "m1",
         content: [
-          { type: "tool_use", name: "Read", input: { file_path: "/work/src/readers.js" } },
+          { type: "tool_use", name: "Read", input: { file_path: "/work/src/tracking/readers.js" } },
           { type: "text", text: "按职责拆分即可" },
         ],
         usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 3 },

@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { AGENTS, clamp, dayKey, dayMinute, isDelegatedSession } from "./constants.js";
+import { AGENTS, clamp, dayKey, dayMinute, isDelegatedSession } from "../constants.js";
 import { historyFloorMs, historyScopeToken } from "./history-scope.js";
 export { isDelegatedSession };
 import {
@@ -28,29 +28,29 @@ import {
   readClaudeSubagentMeta,
   ingestClaudeSubagentLine,
   ingestClaudeSubagentNotice,
-} from "./adapters/claude-subagents.js";
+} from "../adapters/claude-subagents.js";
 import {
   cursorEventsDir,
   cursorHooksStatus,
   installCursorHooks,
   uninstallCursorHooks,
   isCursorRunning,
-} from "./adapters/cursor-sessions.js";
+} from "../adapters/cursor-sessions.js";
 import {
   traeEventsDir,
   traeHooksStatus,
   installTraeHooks,
   uninstallTraeHooks,
   isTraeRunning,
-} from "./adapters/trae-sessions.js";
+} from "../adapters/trae-sessions.js";
 import {
   listCustomTrackingAgents,
   isCustomTrackingFormatJsonl,
   resolveCustomTrackingPath,
 } from "./custom-tracking.js";
-import { listRemoteHosts } from "./remote-ssh/config.js";
-import { remoteHostRoots, resolveRemoteHostForPath } from "./remote-ssh/cache-paths.js";
-import { syncRemoteHosts } from "./remote-ssh/sync.js";
+import { listRemoteHosts } from "../remote-ssh/config.js";
+import { remoteHostRoots, resolveRemoteHostForPath } from "../remote-ssh/cache-paths.js";
+import { syncRemoteHosts } from "../remote-ssh/sync.js";
 import {
   hasZstdMagic,
   readDshStream,
@@ -59,9 +59,9 @@ import {
   resolveStreamFileMeta,
   walkStreamDir,
 } from "./stream-log-reader.js";
-import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
-import { museCacheDir } from "./adapters/muse-sessions.js";
-import { doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
+import { grokBotPersistenceDir } from "../adapters/grok-bot-sessions.js";
+import { museCacheDir } from "../adapters/muse-sessions.js";
+import { doubaoWorkIndexedDbDir } from "../adapters/doubaowork-sessions.js";
 import {
   codexStateFiles,
   disambiguateProjectLabels,
@@ -78,7 +78,7 @@ import {
   projectName,
   qoderDesktopDbPaths,
   sessionProjectName,
-} from "./host/session-paths.js";
+} from "../host/session-paths.js";
 import { SUMMARY_VERSION, UsageStore } from "./usage-store.js";
 import {
   USAGE_CACHE_VERSION,
@@ -95,8 +95,8 @@ import {
   resolveParentInfo,
   summarizeDay,
 } from "./usage-summary.js";
-import { isPathInsideDir, pathKey } from "./infra/platform.js";
-import { getDriver, listPostScanDrivers, listStreamRootDrivers } from "./drivers/index.js";
+import { isPathInsideDir, pathKey } from "../infra/platform.js";
+import { getDriver, listPostScanDrivers, listStreamRootDrivers } from "../drivers/index.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
   applyCodexTitles as applyCodexTitlesState,
@@ -120,7 +120,7 @@ import {
   refreshClientProjectFolders as refreshClientProjectFoldersState,
 } from "./usage-adapters.js";
 
-export { cleanUserPrompt, isPromptText } from "./core/prompt-text.js";
+export { cleanUserPrompt, isPromptText } from "../core/prompt-text.js";
 export { stepText, todoOf, applyTaskTool };
 export {
   grokBotPersistenceDir,

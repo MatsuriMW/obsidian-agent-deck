@@ -8,7 +8,7 @@ import { executionStatus } from "../../delegation/workflow.js";
 import { AGENTS, fmtDur, fmtTok, truncate } from "../../constants.js";
 import { formatTaskMetricsTooltip } from "../../delegation/task-metrics.js";
 import { t as tr } from "../../i18n.js";
-import { TOK_BLOCK_MAX } from "../../external-state.js";
+import { TOK_BLOCK_MAX } from "../../tracking/external-state.js";
 import { bindConnectedInterval } from "../../core/runtime-guard.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 

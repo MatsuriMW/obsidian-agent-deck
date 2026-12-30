@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { AgentUsage } from '../src/readers.js';
+import { AgentUsage } from '../src/tracking/readers.js';
 import { resolveSqliteBinary } from '../src/infra/sqlite.js';
 import { readConversation } from '../src/delegation/conversation.js';
 import * as J from '../src/journal/index.js';
