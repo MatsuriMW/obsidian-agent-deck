@@ -3,6 +3,7 @@ import { Menu } from "obsidian";
 import { truncate } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { setLucide } from "../icons.js";
+import { createSelectFieldShell } from "../form-shells.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { normalizeProjectFolder, pathKey } from "../../infra/platform.js";
 import {
@@ -724,18 +725,22 @@ export function syncBoardSnapshotMetaAndBulk(board, { project, logNotes, itemsAl
   renderBoardLogsStrip(board._logsEl, board.app, logNotes, Boolean(project && !isAll));
   if (board._addTodoEl) {
     const canAdd = typeof board._index?.addTodo === "function";
-    const writableProj = project ? board._resolveWritableProject() : null;
-    const addPlaceholder = writableProj
-      ? (isAll
-        ? (writableProj.notePath
-          ? t("添加 TODO 到「{name}」项目笔记（回车）…", { name: writableProj.name })
-          : t("添加 TODO 到「{name}」（未绑定项目笔记，回车选择）…", { name: writableProj.name }))
-        : (writableProj.notePath
-          ? t("添加 TODO 到项目笔记（回车）…")
-          : t("添加 TODO 到项目笔记（未绑定，回车选择）…")))
-      : t("添加 TODO 到项目笔记（回车）…");
+    const allProjects = board._lastSnapshot?.projects || [];
+    const needsProjectPick = isAll && allProjects.length > 1;
+    const writableProj = project && !needsProjectPick ? board._resolveWritableProject() : null;
+    const addPlaceholder = needsProjectPick
+      ? t("添加 TODO（回车选择项目）…")
+      : (writableProj
+        ? (isAll
+          ? (writableProj.notePath
+            ? t("添加 TODO 到「{name}」项目笔记（回车）…", { name: writableProj.name })
+            : t("添加 TODO 到「{name}」（未绑定项目笔记，回车选择）…", { name: writableProj.name }))
+          : (writableProj.notePath
+            ? t("添加 TODO 到项目笔记（回车）…")
+            : t("添加 TODO 到项目笔记（未绑定，回车选择）…")))
+        : t("添加 TODO 到项目笔记（回车）…"));
     board._addTodoEl.hidden = !canAdd;
-    board._addTodoEl.disabled = !canAdd || !writableProj;
+    board._addTodoEl.disabled = !canAdd || (needsProjectPick ? !allProjects.length : !writableProj);
     board._addTodoEl.placeholder = addPlaceholder;
     if (board._addTodoEl.getAttribute?.("aria-label") !== addPlaceholder) {
       board._addTodoEl.setAttribute?.("aria-label", addPlaceholder);
@@ -781,10 +786,13 @@ export function buildBoardHeader(board, sticky, { donePageSize = 30 } = {}) {
   setLucide(board._navFwdBtn.createSpan({ cls: "ad-iconbtn__icon" }), "chevron-right");
   board._navFwdBtn.addEventListener("click", () => void board._stepNav(1));
 
-  const picker = lead.createEl("label", { cls: "ad-select-shell ad-project-task-board__picker" });
+  const { root: picker, select: projectEl } = createSelectFieldShell(lead, {
+    cls: "ad-project-task-board__picker",
+    icon: "folder",
+    ariaLabel: t("选择项目"),
+  });
   picker.hidden = board._embedded;
-  setLucide(picker.createSpan({ cls: "ad-select-shell__ico", attr: { "aria-hidden": "true" } }), "folder");
-  board._projectEl = picker.createEl("select", { cls: "ad-select ad-select-shell__input", attr: { "aria-label": t("选择项目") } });
+  board._projectEl = projectEl;
   board._projectEl.addEventListener("change", () => {
     board._selection = { project: board._projectEl.value };
     board._focusKey = "";

@@ -148,8 +148,25 @@ test("collectAgentSummaries, partitionProgressItems, paginateSummaryList, and se
   const profs = new Map(items.map((it) => [it.key, taskAttentionProfile(it, { readDigests: { "3": taskReadDigest(it) } })]));
   const summary = collectAgentSummaries(items, profs);
   assert.equal(summary.total, 3);
+  assert.equal(summary.failed, 1);
+  assert.deepEqual(summary.unassigned, { total: 0, attention: 0, running: 0, failed: 0 });
   assert.equal(summary.agents[0].id, "codex");
   assert.equal(summary.agents[0].failed, 1);
+
+  const mixedItems = [
+    ...items,
+    { key: "4", agent: "", column: "review", kw: "NEEDOK" },
+    { key: "5", agent: "", column: "todo", kw: "TODO" },
+  ];
+  const mixedProfs = new Map(mixedItems.map((it) => [it.key, taskAttentionProfile(it)]));
+  const mixedSummary = collectAgentSummaries(mixedItems, mixedProfs);
+  const sumTotal = mixedSummary.agents.reduce((n, a) => n + a.total, 0) + mixedSummary.unassigned.total;
+  const sumAtt = mixedSummary.agents.reduce((n, a) => n + a.attention, 0) + mixedSummary.unassigned.attention;
+  assert.equal(sumTotal, mixedSummary.total);
+  assert.equal(sumAtt, mixedSummary.attention);
+  assert.equal(mixedSummary.unassigned.total, 2);
+  assert.equal(mixedSummary.unassigned.attention, 1);
+  assert.equal(mixedSummary.failed, 1);
 
   const part = partitionProgressItems([items[0], items[2]], profs, { wipLimit: 1 });
   assert.equal(part.unread.length, 1);

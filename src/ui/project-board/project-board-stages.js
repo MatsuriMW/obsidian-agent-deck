@@ -19,7 +19,7 @@ export function renderAgentBar(host, itemsAllNoAgent, profilesByKey, {
   if (!show) return agentFilter;
   const summary = collectAgentSummaries(itemsAllNoAgent, profilesByKey);
   const chips = [
-    { id: "all", label: t("全部 Agent"), total: summary.total, attention: summary.attention },
+    { id: "all", label: t("全部 Agent"), total: summary.total, attention: summary.attention, failed: summary.failed },
     ...summary.agents.map((a) => ({
       id: a.id,
       label: AGENTS[a.id]?.name || a.id,
@@ -27,6 +27,15 @@ export function renderAgentBar(host, itemsAllNoAgent, profilesByKey, {
       attention: a.attention,
       failed: a.failed,
     })),
+    ...(summary.unassigned?.total > 0
+      ? [{
+        id: "__unassigned__",
+        label: t("未指定 Agent"),
+        total: summary.unassigned.total,
+        attention: summary.unassigned.attention,
+        failed: summary.unassigned.failed,
+      }]
+      : []),
   ];
   const activeFilter = (agentFilter !== "all" && !chips.some((c) => c.id === agentFilter)) ? "all" : agentFilter;
   host.empty();
@@ -35,7 +44,7 @@ export function renderAgentBar(host, itemsAllNoAgent, profilesByKey, {
       cls: `ad-chip ad-ptb-agentchip${activeFilter === c.id ? " is-on" : ""}`,
       attr: { type: "button" },
     });
-    if (c.id !== "all") agentIcon(btn.createSpan({ cls: "ad-ptb-agentchip__ico" }), c.id);
+    if (c.id !== "all" && c.id !== "__unassigned__") agentIcon(btn.createSpan({ cls: "ad-ptb-agentchip__ico" }), c.id);
     btn.createSpan({ text: c.label });
     const countText = c.attention > 0 ? `${c.attention}/${c.total}` : String(c.total);
     btn.createSpan({

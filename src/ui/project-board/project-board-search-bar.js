@@ -2,7 +2,7 @@
 // IME composition protection, 120ms debounce via ManagedTimers, `/` focus, Esc clear, Enter/Shift+Enter hit stepping.
 
 import { t } from "../../i18n.js";
-import { setLucide } from "../icons.js";
+import { createSearchFieldShell } from "../form-shells.js";
 
 const SEARCH_DEBOUNCE_MS = 120;
 
@@ -15,20 +15,16 @@ export function createBoardSearchBar(parent, {
   onQueryChange = null,
   onStepHit = null,
 } = {}) {
-  const root = parent.createDiv({ cls: "ad-search ad-ptb-search" });
-  const iconEl = root.createSpan({ cls: "ad-search__icon", attr: { "aria-hidden": "true" } });
-  setLucide(iconEl, "search");
-
   const label = t("搜索任务、对话、/btw、记忆…");
-  const input = root.createEl("input", {
-    cls: "ad-search__input ad-ptb-search__input",
-    attr: {
-      type: "search",
-      placeholder: label,
-      title: t("搜索任务、对话、/btw、记忆（/ 聚焦，Enter 下一处，Esc 清空）"),
-      "aria-label": label,
-      value: initialValue,
-    },
+  const { root, input } = createSearchFieldShell(parent, {
+    cls: "ad-ptb-search",
+    inputCls: "ad-ptb-search__input",
+    icon: "search",
+    type: "search",
+    placeholder: label,
+    title: t("搜索任务、对话、/btw、记忆（/ 聚焦，Enter 下一处，Esc 清空）"),
+    ariaLabel: label,
+    value: initialValue,
   });
 
   const clearBtn = root.createEl("button", {
