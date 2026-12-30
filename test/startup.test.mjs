@@ -17,7 +17,7 @@ const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
 
 test("startup", async () => {
 const {default: AgentDeckPlugin, AgentUsage, UsageStore, installRuntimeMemoryScripts} = await loadPluginBundle(
-  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js'; export {installRuntimeMemoryScripts} from './src/memory-commands.js';",
+  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js'; export {installRuntimeMemoryScripts} from './src/memory/commands.js';",
 );
 {
   const vaultPath = fs.mkdtempSync(path.join(os.tmpdir(), 'ad runtime scripts '));

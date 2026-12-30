@@ -1,6 +1,6 @@
 // 记忆审阅：按钮 + 快捷键高速审阅，支持来源跳转与内联编辑。
 import { Modal, Notice } from "obsidian";
-import { MEMORY_KINDS } from "../../memory-store.js";
+import { MEMORY_KINDS } from "../../memory/store.js";
 import { t } from "../../i18n.js";
 
 const KINDS = Object.entries(MEMORY_KINDS).map(([id, label]) => ({ id, label }));

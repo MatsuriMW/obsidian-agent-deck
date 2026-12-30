@@ -2,7 +2,7 @@
 // and AI-generated log / generated-file filtering.
 // Pure Node leaf module: zero Obsidian / Electron / i18n dependencies.
 
-import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths, managedDataPaths, isDemoFile } from "../memory-store.js";
+import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths, managedDataPaths, isDemoFile } from "../memory/store.js";
 import {
   BLOCK_ID_RE,
   LAYOUT_MARKER_LOOSE_RE,

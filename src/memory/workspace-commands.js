@@ -1,22 +1,22 @@
 // Agent Deck — workspace commands: task planner, board toggle, workbench index, payloads & skills.
 
-import { resolveDataPaths } from "./data-paths.js";
+import { resolveDataPaths } from "../data-paths.js";
 import { MarkdownView } from "obsidian";
-import { dayKeyToday } from "./constants.js";
-import { blockAt } from "./delegation-payload.js";
-import { ancestorLines } from "./core/outline.js";
-import { resolveDispatchFolder } from "./projects/folders.js";
-import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
-import { mentionOptions, mentionTrigger } from "./task-mentions.js";
+import { dayKeyToday } from "../constants.js";
+import { blockAt } from "../delegation-payload.js";
+import { ancestorLines } from "../core/outline.js";
+import { resolveDispatchFolder } from "../projects/folders.js";
+import { dispatchRefresh } from "../ui/editor/editor-refresh.js";
+import { mentionOptions, mentionTrigger } from "../task-mentions.js";
 import { buildPlanMarkdown, parsePlan, planSlug, plannerFixPrompt, plannerPrompt } from "./planner.js";
-import { callJsonModelWithRetry } from "./dream/parser.js";
-import { buildWorkbenchNote } from "./projects/workbench-note.js";
-import { SKILL_DIR, nextCardContent, scanSkills, skillIndexMarkdown } from "./infra/skill-cards.js";
-import { extractTaskBoardGroups } from "./projects/workbench.js";
-import { runJournalModel } from "./llm.js";
-import { t } from "./i18n.js";
-import { normalizeEol } from "./infra/platform.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { callJsonModelWithRetry } from "../dream/parser.js";
+import { buildWorkbenchNote } from "../projects/workbench-note.js";
+import { SKILL_DIR, nextCardContent, scanSkills, skillIndexMarkdown } from "../infra/skill-cards.js";
+import { extractTaskBoardGroups } from "../projects/workbench.js";
+import { runJournalModel } from "../llm.js";
+import { t } from "../i18n.js";
+import { normalizeEol } from "../infra/platform.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 // 把光标所在那一条当作目标，拆成一份能被分形看板直接接住的 task.md。
 export async function planTask(plugin) {

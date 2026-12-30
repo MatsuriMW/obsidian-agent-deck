@@ -1,8 +1,8 @@
 // Empty state & inspector drawer DOM builders for MemoryGraphView.
 
 import { resolveDataPaths } from "../../data-paths.js";
-import { MEMORY_KINDS } from "../../memory-store.js";
-import { extractSourceNotes } from "../../memory-graph.js";
+import { MEMORY_KINDS } from "../../memory/store.js";
+import { extractSourceNotes } from "../../memory/graph.js";
 import { t } from "../../i18n.js";
 
 function addFocusAction(view, actions, node) {

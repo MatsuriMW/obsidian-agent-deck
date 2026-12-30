@@ -16,7 +16,7 @@ import {
 } from "../core/memory-query-core.js";
 import { resolveSessionDisplayTitle } from "../core/session-title-core.js";
 import { resolveMemoryTimestamp } from "../core/task-timestamp-policy.js";
-import { isMemoryEntryFile, parseMemoryFile, projectMemoryRevisions } from "../memory-store.js";
+import { isMemoryEntryFile, parseMemoryFile, projectMemoryRevisions } from "../memory/store.js";
 import { projectKey, sessionProjectResolver } from "../projects/folders.js";
 import { redactSecrets } from "../security.js";
 import { vaultEntry } from "./host-bridge.js";

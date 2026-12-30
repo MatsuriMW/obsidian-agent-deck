@@ -93,7 +93,7 @@
     {
       "id": "dream-memory-graph",
       "title": "Dream 记忆提炼、知识图谱与按条共享发布",
-      "owners": ["src/dream/dream.js", "src/memory-store.js", "src/memory-graph.js", "src/context-core/shared-memory.js"],
+      "owners": ["src/dream/dream.js", "src/memory/store.js", "src/memory/graph.js", "src/context-core/shared-memory.js"],
       "cliEntry": "scripts/memory-query.mjs",
       "invariants": ["软链接超 40 跳/循环 Fail-Closed", "大小写不敏感库查规范路径防隐私绕过"],
       "testSuites": ["test/dream.test.mjs", "test/memory-store.test.mjs", "test/memory-graph.test.mjs", "test/shared-memory-publish.test.mjs", "test/path-layer-properties.test.mjs"],

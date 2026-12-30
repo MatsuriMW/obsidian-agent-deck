@@ -2,7 +2,7 @@
 // and append-only `status: proposed` handoff proposal store.
 // Pure Node module: zero Obsidian / Electron / i18n dependencies.
 
-import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths } from "../memory-store.js";
+import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths } from "../memory/store.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cx } from "./lang.js";

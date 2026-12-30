@@ -1,26 +1,26 @@
 // Agent Deck — memory vault workspace, planner, skills, payload archive & MCP helper commands.
 
-import { memoryPaths } from "./data-paths.js";
+import { memoryPaths } from "../data-paths.js";
 import fs from "fs";
 import path from "path";
 import { gunzipSync } from "node:zlib";
 import { MarkdownView, Modal, Notice } from "obsidian";
-import { dayKeyToday } from "./constants.js";
-import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
-import { collectLearningProposals } from "./dream/entries.js";
+import { dayKeyToday } from "../constants.js";
+import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { collectLearningProposals } from "../dream/entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
-import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "./infra/platform.js";
-import { isPathContainedIn } from "./context-core/config.js";
-import { canPickNativeFolder, pickNativeFolder, vaultConfigDir, vaultEntry, writeClipboard } from "./host/host-bridge.js";
-import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./context-core/index.js";
-import { formatPublishPreview, planSharedMemoryPublish, publishSharedMemory } from "./context-core/shared-memory.js";
-import { serializeNote } from "./note-updates.js";
-import { MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./memory-store.js";
-import { recommendedGraphSettings } from "./memory-graph.js";
-import { MEMORY_BOARD_TYPE } from "./ui/memory/memory-board.js";
-import { MEMORY_GRAPH_TYPE } from "./ui/memory/memory-graph-view.js";
-import { MemoryReviewModal } from "./ui/memory/memory-review.js";
-import { MemoryCreateModal, MemoryImportModal } from "./ui/memory/memory-import.js";
+import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "../infra/platform.js";
+import { isPathContainedIn } from "../context-core/config.js";
+import { canPickNativeFolder, pickNativeFolder, vaultConfigDir, vaultEntry, writeClipboard } from "../host/host-bridge.js";
+import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "../context-core/index.js";
+import { formatPublishPreview, planSharedMemoryPublish, publishSharedMemory } from "../context-core/shared-memory.js";
+import { serializeNote } from "../note-updates.js";
+import { MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./store.js";
+import { recommendedGraphSettings } from "./graph.js";
+import { MEMORY_BOARD_TYPE } from "../ui/memory/memory-board.js";
+import { MEMORY_GRAPH_TYPE } from "../ui/memory/memory-graph-view.js";
+import { MemoryReviewModal } from "../ui/memory/memory-review.js";
+import { MemoryCreateModal, MemoryImportModal } from "../ui/memory/memory-import.js";
 export {
   planTask,
   toggleBoardFile,
@@ -30,8 +30,8 @@ export {
   makeDispatchDraft,
   refreshSkillCards,
 } from "./workspace-commands.js";
-import { t } from "./i18n.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { t } from "../i18n.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export async function migrateMemoryToFiles(plugin) {
   try {

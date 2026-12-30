@@ -4,7 +4,7 @@
 
 import { cx, resolveContextLang } from "./lang.js";
 import fs from "node:fs";
-import { normalizeLinkName } from "../memory-graph.js";
+import { normalizeLinkName } from "../memory/graph.js";
 import { isPathContainedIn, readPluginConfig, realPathSafe } from "./config.js";
 import { mergeHitStats, readExternalHitStats } from "./mcp-telemetry.js";
 import {

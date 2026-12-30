@@ -1,4 +1,4 @@
-import { DEFAULT_PATHS, resolveDataPaths } from "../memory-store.js";
+import { DEFAULT_PATHS, resolveDataPaths } from "../memory/store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fencedLines, frontmatterEnd } from "../core/outline.js";

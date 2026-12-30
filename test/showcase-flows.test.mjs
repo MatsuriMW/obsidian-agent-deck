@@ -115,10 +115,10 @@ const M = await loadPluginBundle(`
   export { parseThread } from "./src/thread-replies.js";
   export { buildDelegationPayload, extractWikilinkRefs } from "./src/harness.js";
   export { pickMemories } from "./src/dream/dream.js";
-  export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory-store.js";
+  export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory/store.js";
   export { Dreaming } from "./src/dream/dream.js";
   export { MemoryBoardView } from "./src/ui/memory/memory-board.js";
-  export { stageGlossaryCorrection } from "./src/memory-commands.js";
+  export { stageGlossaryCorrection } from "./src/memory/commands.js";
   export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
   export { parseScheduledTask } from "./src/scheduled-delegation.js";
   export { DEFAULTS, deepMerge } from "./src/constants.js";

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serializeMemoryFile, parseMemoryFile, renderMemoryList, renderOverview, memoryFileName, memoryIdOf, OVERVIEW_START, OVERVIEW_END } from "../src/memory-store.js";
+import { serializeMemoryFile, parseMemoryFile, renderMemoryList, renderOverview, memoryFileName, memoryIdOf, OVERVIEW_START, OVERVIEW_END } from "../src/memory/store.js";
 import { memoryEntries, Dreaming } from "../src/dream/dream.js";
 import { DEFAULTS, journalPath, dayKeyToday } from "../src/constants.js";
 
@@ -129,7 +129,7 @@ test("文件库模式：新记忆先待审，确认后才进入派发", async ()
   const dream = new Dreaming(p, async () => JSON.stringify({ memories: [{ text: "偏好中文回复", kind: "preference", sources: ["S1"], quotes: [{ source: "S1", text: "以后请用中文回复" }], replaces: [] }] }));
   await dream.run();
   assert.equal(p.settings.dream.lastError, "");
-  const { isReservedMemoryFile } = await import("../src/memory-store.js");
+  const { isReservedMemoryFile } = await import("../src/memory/store.js");
   const mem = [...files.keys()].filter((k) => k.startsWith("Agent Deck/记忆/") && !isReservedMemoryFile(k));
   assert.equal(mem.length, 1);
   const parsed = parseMemoryFile(files.get(mem[0]));
@@ -294,7 +294,7 @@ test("frontmatter 里的双链必须加引号，否则 Obsidian 整段解析失�
 });
 
 test("审阅起点跟随光标：记忆文件本身 / 日记里的回链行 / 都没有则第一条", async () => {
-  const { orderForReview } = await import("../src/memory-store.js");
+  const { orderForReview } = await import("../src/memory/store.js");
   const entries = [{ path: "Agent Deck/记忆/a.md" }, { path: "Agent Deck/记忆/b.md" }, { path: "Agent Deck/记忆/c.md" }];
   const dir = "Agent Deck/记忆";
   assert.deepEqual(orderForReview(entries, { path: "Agent Deck/记忆/b.md", dir }).map((e) => e.path), ["Agent Deck/记忆/b.md", "Agent Deck/记忆/c.md", "Agent Deck/记忆/a.md"]);
@@ -304,7 +304,7 @@ test("审阅起点跟随光标：记忆文件本身 / 日记里的回链行 / �
 });
 
 test("记忆索引：一个文件列出全部标题与链接，按日期倒序", async () => {
-  const { renderMemoryIndex } = await import("../src/memory-store.js");
+  const { renderMemoryIndex } = await import("../src/memory/store.js");
   const text = renderMemoryIndex([
     { path: "记忆/a.md", kind: "fact", title: "旧的事", date: "2026-11-01" },
     { path: "记忆/b.md", kind: "lesson", title: "新的经验", date: "2026-11-18" },
@@ -320,7 +320,7 @@ test("记忆索引：一个文件列出全部标题与链接，按日期倒序",
 });
 
 test("模式 A（外部记忆直接拆条）：兼容 Claude memories.json、列表笔记与单条记忆文件", async () => {
-  const { parseMarkdownToMemories } = await import("../src/memory-import-parser.js");
+  const { parseMarkdownToMemories } = await import("../src/memory/import-parser.js");
   const claudeJson = JSON.stringify({
     memory_files: [
       {
@@ -353,7 +353,7 @@ test("模式 A（外部记忆直接拆条）：兼容 Claude memories.json、列
 });
 
 test("批量导入（importEntries）与模式 B（extractFromDocs）：自动建库、去重并生成 Base 视图", async () => {
-  const { parseMarkdownToMemories } = await import("../src/memory-import-parser.js");
+  const { parseMarkdownToMemories } = await import("../src/memory/import-parser.js");
   const { p, files } = makePlugin({ files: { "Agent Deck/长期记忆.md": "# Agent Deck 长期记忆\n" } });
   const dream = new Dreaming(p, async () =>
     JSON.stringify({
@@ -393,7 +393,7 @@ test("批量导入（importEntries）与模式 B（extractFromDocs）：自动�
 });
 
 test("记忆.base 增删与行内编辑兼容：排除索引.md、补齐空白新建行、同步 title 与正文", async () => {
-  const { memoryBase, parseMemoryFile, reconcileMemoryFile } = await import("../src/memory-store.js");
+  const { memoryBase, parseMemoryFile, reconcileMemoryFile } = await import("../src/memory/store.js");
   const baseYaml = memoryBase("Agent Deck/记忆");
   assert.match(baseYaml, /file\.path != "Agent Deck\/记忆\/索引\.md"/, "记忆.base 默认过滤掉 索引.md");
 
@@ -511,7 +511,7 @@ test("隐私与修复回归：rewriteSources 加引号、writeEntry 写全元数
 });
 
 test("OKF v0.2 元数据往返、衍生可信度/过期判定、log.md 与 0-Token 回填", async () => {
-  const { appendMemoryLogContent, deriveProvenance, deriveTrustLevel, isMemoryStale } = await import("../src/memory-store.js");
+  const { appendMemoryLogContent, deriveProvenance, deriveTrustLevel, isMemoryStale } = await import("../src/memory/store.js");
   const okfMd = serializeMemoryFile({
     id: "m-okf",
     kind: "pattern",
@@ -660,7 +660,7 @@ test("图谱融合：纯双链 concepts/project_link/source_notes 往返、短�
 });
 
 test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以及 archive/restore 生命周期", async () => {
-  const { appendFrontmatterLinks, classifyAnchorStatus } = await import("../src/memory-store.js");
+  const { appendFrontmatterLinks, classifyAnchorStatus } = await import("../src/memory/store.js");
   const baseMd = "---\nid: m-1\nkind: fact\nstate: 有效\nconcepts:\n  - \"[[Obsidian]]\"\n---\n\n测试正文\n";
   const withConf1 = appendFrontmatterLinks(baseMd, "conflicts_with", ["[[Agent Deck/记忆/冲突A]]", "[[Agent Deck/记忆/冲突B]]"]);
   assert.match(withConf1, /^conflicts_with:\n  - "\[\[Agent Deck\/记忆\/冲突A\]\]"\n  - "\[\[Agent Deck\/记忆\/冲突B\]\]"/m);
@@ -755,7 +755,7 @@ test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以�
   assert.match(files.get("Agent Deck/记忆/log.md"), /\*\*Restore\*\*/);
 
   // 3. Round 2 边界：清理后的 source_notes 不复活死链、reconcile 同步 verified、拒绝/归档双向清理冲突边
-  const { deriveTrustLevel, isMemoryStale, reconcileMemoryFile, renderMemoryIndex, removeFrontmatterLinks } = await import("../src/memory-store.js");
+  const { deriveTrustLevel, isMemoryStale, reconcileMemoryFile, renderMemoryIndex, removeFrontmatterLinks } = await import("../src/memory/store.js");
   const stripped = serializeMemoryFile({
     id: "m-dead",
     kind: "fact",
@@ -804,7 +804,7 @@ test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以�
 });
 
 test("P0: always_inject 往返、isReservedMemoryFile、extractMemoryRules 与 memoryBase 常驻画像视图", async () => {
-  const { isReservedMemoryFile, extractMemoryRules, memoryBase, MEMORY_RULES_TEMPLATE, reconcileMemoryFile } = await import("../src/memory-store.js");
+  const { isReservedMemoryFile, extractMemoryRules, memoryBase, MEMORY_RULES_TEMPLATE, reconcileMemoryFile } = await import("../src/memory/store.js");
   const raw = serializeMemoryFile({
     id: "m-always-rt",
     kind: "preference",
@@ -836,7 +836,7 @@ test("P0: always_inject 往返、isReservedMemoryFile、extractMemoryRules 与 m
 });
 
 test("P1: event_date 与 extends YAML 往返序列化、兼容保持及 memoryBase 双字段展示", async () => {
-  const { memoryBase, reconcileMemoryFile } = await import("../src/memory-store.js");
+  const { memoryBase, reconcileMemoryFile } = await import("../src/memory/store.js");
   const raw = serializeMemoryFile({
     id: "m-p1-child",
     kind: "lesson",
@@ -868,7 +868,7 @@ test("常驻画像投影：isReservedMemoryFile、memoryBase、候选推荐与�
     memoryBase,
     renderMemoryProfileNote,
     suggestProfileCandidates,
-  } = await import("../src/memory-store.js");
+  } = await import("../src/memory/store.js");
   assert.equal(isReservedMemoryFile(MEMORY_PROFILE_FILE), true);
   assert.match(memoryBase("Agent Deck/记忆"), /常驻画像\.md/);
 
@@ -893,7 +893,7 @@ test("常驻画像投影：isReservedMemoryFile、memoryBase、候选推荐与�
 });
 
 test("四维正交 verified[] 往返、machine-confirmed 推导、脚注引文解析与 matchVerbatimQuote", async () => {
-  const { matchVerbatimQuote } = await import("../src/memory-store.js");
+  const { matchVerbatimQuote } = await import("../src/memory/store.js");
   const serializedMachine = serializeMemoryFile({
     id: "m-machine-1",
     kind: "lesson",

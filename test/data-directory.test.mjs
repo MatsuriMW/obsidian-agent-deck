@@ -7,7 +7,7 @@ import { consolidateDataLayout, hasLegacyDataLayout, migrateDataDirectory } from
 import { saveBackgroundAnswer } from "../src/background-output.js";
 import { normalizeLoadedSettings } from "../src/constants.js";
 import { Dreaming } from "../src/dream/dream.js";
-import { memoryBase } from "../src/memory-store.js";
+import { memoryBase } from "../src/memory/store.js";
 import { memoryDirOf, sharedMemoryDirOf } from "../src/context-core/config.js";
 import { proposeHandoff, listHandoffProposals } from "../src/context-core/task-handoff.js";
 import { vaultRead } from "../src/context-core/vault-ops.js";
@@ -342,7 +342,7 @@ test("区分大小写的库不合并名称不同的路径，Windows 根路径和
 });
 
 test("Windows 大写扩展名的有效记忆、归档、共享和交接可读，保留文件不作为记忆", async t => {
-  const { serializeMemoryFile } = await import("../src/memory-store.js");
+  const { serializeMemoryFile } = await import("../src/memory/store.js");
   const { countArchivedMemories, loadMemories, findMemory } = await import("../src/context-core/memory-ops.js");
   const { isCaseInsensitiveFs } = await import("../src/context-core/config.js");
   const { plugin, add } = fixture({ dataDir: root });

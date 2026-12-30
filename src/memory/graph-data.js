@@ -1,7 +1,7 @@
 // 记忆知识图谱数据建模与力导向 / 项目聚类物理布局引擎（纯数据层，零 Obsidian / DOM / i18n 依赖）。
-import { isMemoryStale, memoryProjectKey, normalizeProjectKey } from "./core/memory-query-core.js";
-import { deriveProvenance, deriveTrustLevel, parseSourceLine } from "./memory-store.js";
-import { extractSourceNotes, normalizeLinkName, suggestConceptPromotions } from "./memory-graph.js";
+import { isMemoryStale, memoryProjectKey, normalizeProjectKey } from "../core/memory-query-core.js";
+import { deriveProvenance, deriveTrustLevel, parseSourceLine } from "./store.js";
+import { extractSourceNotes, normalizeLinkName, suggestConceptPromotions } from "./graph.js";
 
 const IDEAL_EDGE_LEN = {
   project: 92,

@@ -1,7 +1,7 @@
 // Dreaming extraction, consolidation, and prompt-injection parsers/formatters.
 import { MEMORY_LABELS as LABELS, memoryId } from "./entries.js";
-import { deriveTrustLevel } from "../memory-store.js";
-import { normalizeLinkName } from "../memory-graph.js";
+import { deriveTrustLevel } from "../memory/store.js";
+import { normalizeLinkName } from "../memory/graph.js";
 import { PROPOSAL_ONLY_RE, isMemoryCurrent, memoryProjectKey, pickMemoriesFromEntries } from "../core/memory-query-core.js";
 import { currentLanguage, t } from "../i18n.js";
 

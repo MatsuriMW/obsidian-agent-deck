@@ -16,7 +16,7 @@ import { isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.j
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 import { loadMemories } from "./context-core/memory-ops.js";
 import { formatHandoffSection, inspectGitWorktree, isGitWorktreeDir, parseTaskHandoff, verifyDeliverables } from "./context-core/task-handoff.js";
-import { summarizeMemoryIndex } from "./memory-store.js";
+import { summarizeMemoryIndex } from "./memory/store.js";
 import { ancestorLines, withContext, freshTaskText, renderContextBundle, isMemoryLinkPath } from "./harness.js";
 import { canAgentReadLocalFiles } from "./agent-registry.js";
 import { t } from "./i18n.js";

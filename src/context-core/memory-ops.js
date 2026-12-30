@@ -46,8 +46,8 @@ import {
   projectMemoryRevisions,
   serializeMemoryFile,
   classifyAnchorStatus,
-} from "../memory-store.js";
-import { MEMORY_ID_RE, deriveShortMemoryTitle, expandExtendsMemories, normalizeLinkName } from "../memory-graph.js";
+} from "../memory/store.js";
+import { MEMORY_ID_RE, deriveShortMemoryTitle, expandExtendsMemories, normalizeLinkName } from "../memory/graph.js";
 export { MEMORY_ID_RE };
 import {
   resolveVault,

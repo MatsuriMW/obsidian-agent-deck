@@ -18,7 +18,7 @@ const {
   parseMemoryFile,
   reconcileMemoryFile,
   serializeMemoryFile,
-} = await import("../src/memory-store.js");
+} = await import("../src/memory/store.js");
 const {
   REDACTED_LINK_TEXT,
   REDACTED_SOURCE_LABEL,
@@ -43,7 +43,7 @@ const {
   setCurrentMemoryScope,
   setProjectMemoryScope,
   summarizeProjectShareStats,
-} = await import("../src/memory-commands.js");
+} = await import("../src/memory/commands.js");
 
 function makeVault() {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-share-pub-"));

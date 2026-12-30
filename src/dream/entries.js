@@ -5,8 +5,8 @@ import { t } from "../i18n.js";
 import { evidenceBlocks } from "./evidence.js";
 import { loadProjectDomain, matchGlossary, reviseGlossary } from "../context-core/project-glossary.js";
 import { parseFrontmatter } from "../context-core/note-hygiene.js";
-import { normalizeLinkName } from "../memory-graph.js";
-import { MEMORY_KINDS, memoryBase, memoryIdOf, parseSourceLine } from "../memory-store.js";
+import { normalizeLinkName } from "../memory/graph.js";
+import { MEMORY_KINDS, memoryBase, memoryIdOf, parseSourceLine } from "../memory/store.js";
 import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, parseLocalDateMs, terms } from "../core/memory-query-core.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 

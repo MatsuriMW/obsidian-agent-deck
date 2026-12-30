@@ -149,8 +149,8 @@ export function checkLayerBoundaries(graph) {
     "infra/platform.js",
     "core/outline.js",
     "core/memory-query-core.js",
-    "memory-graph.js",
-    "memory-store.js",
+    "memory/graph.js",
+    "memory/store.js",
     "infra/sqlite.js",
   ]);
   for (const [fromRel, deps] of graph.entries()) {
@@ -158,7 +158,7 @@ export function checkLayerBoundaries(graph) {
       if (toRel === "main.js") {
         errors.push(`Layer violation: src/${fromRel} cannot import L5 entry src/main.js`);
       }
-      if ((fromRel === "memory-graph.js" && toRel !== "data-paths.js")
+      if ((fromRel === "memory/graph.js" && toRel !== "data-paths.js")
         || (fromRel === "data-paths.js" && toRel !== "infra/platform.js")) {
         errors.push("Layer violation: unexpected dependency src/" + fromRel + " -> src/" + toRel);
       }

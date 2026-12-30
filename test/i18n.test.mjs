@@ -318,7 +318,7 @@ test("Issue #71: dynamic lookup tables, prompts, delegation, and context-core em
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { setLanguage, resetLanguage } = await import("../src/i18n.js");
   const { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE, MODEL_CATALOG } = await import("../src/constants.js");
-  const { MEMORY_KINDS } = await import("../src/memory-store.js");
+  const { MEMORY_KINDS } = await import("../src/memory/store.js");
   const { MEMORY_LABELS } = await import("../src/dream/entries.js");
   const { allModels, setLanguage: setBundleLanguage, resetLanguage: resetBundleLanguage } = await loadPluginBundle(
     "export { allModels } from './src/host/scan-coordinator.js'; export { setLanguage, resetLanguage } from './src/i18n.js';",
@@ -326,7 +326,7 @@ test("Issue #71: dynamic lookup tables, prompts, delegation, and context-core em
   const { cleanBackgroundText } = await import("../src/background-output.js");
   const { memorySection } = await import("../src/dream/parser.js");
   const { buildTurnConclusionPrompt } = await import("../src/conclusion.js");
-  const { plannerPrompt } = await import("../src/planner.js");
+  const { plannerPrompt } = await import("../src/memory/planner.js");
   const { buildStewardPrompt } = await import("../src/projects/workbench-wave-model.js");
   const { buildCustomTrackingPrompt } = await import("../src/adapters/generic-jsonl-sessions.js");
   const { createMcpServer } = await import("../src/context-core/mcp.js");

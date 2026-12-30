@@ -499,7 +499,7 @@ function isDemoFile(name2) {
   return demoPrefixes.some((prefix) => name2.length > prefix.length + 3 && low.startsWith(prefix.toLowerCase()) && /\.md$/i.test(name2));
 }
 
-// src/memory-store.js
+// src/memory/store.js
 import { createHash as createHash2 } from "crypto";
 
 // src/core/outline.js
@@ -662,7 +662,7 @@ function subtreeEnd(lines, startLine, maxEnd = lines.length) {
   return end;
 }
 
-// src/memory-graph.js
+// src/memory/graph.js
 var CONCEPT_STOPWORDS = /* @__PURE__ */ new Set([
   "ai",
   "agent",
@@ -1725,7 +1725,7 @@ function memorySimilarity(aText, bText) {
   };
 }
 
-// src/memory-store.js
+// src/memory/store.js
 var MEMORY_DIR_DEFAULT = DEFAULT_PATHS.memoryDir;
 var SHARED_MEMORY_DIR_DEFAULT = DEFAULT_PATHS.sharedDir;
 var MEMORY_RULES_TEMPLATE = [

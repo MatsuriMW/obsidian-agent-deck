@@ -73,7 +73,7 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 ## 7. 回写、信任推导与演进边界（规划见 `docs/roadmaps/`）
 
 - **回写与审计日志**：日记块信任走可被 `stripInternalIdentifiers` 剥离的 `<!-- ad-attest: {...} -->`；目录级 `log.md` 按日记录语义变更（不走 git diff）；单端验证不得外推双平台通过。
-- **L0/L1/L2 证据链与逐字核验**：`src/memory-store.js` 兼容旧版 `sources[].原文：` 与原生 Obsidian 脚注 `[^id]: [[X#^anchor]] "quote"`（不改写旧笔记）；`verifyMemoryCitations()`（CLI `read` / MCP `memory_inspect` / `with_source`）复用隐私闸门与 `matchVerbatimQuote()` 核对，锚点漂移/引文不匹配/私密受限统一标「无法核实」。
+- **L0/L1/L2 证据链与逐字核验**：`src/memory/store.js` 兼容旧版 `sources[].原文：` 与原生 Obsidian 脚注 `[^id]: [[X#^anchor]] "quote"`（不改写旧笔记）；`verifyMemoryCitations()`（CLI `read` / MCP `memory_inspect` / `with_source`）复用隐私闸门与 `matchVerbatimQuote()` 核对，锚点漂移/引文不匹配/私密受限统一标「无法核实」。
 - **四维正交字段与信任推导**：已拆分 `status`（`active`/`deprecated`/`superseded`/`proposed`）、`verified[]`（兼容标量 `verified: true` + `verified_by`）、`supersedes`/`superseded_by`、`verdict`（`pending`/`confirmed`/`refuted`）；含 `human:` ⇒ `human-reviewed`，仅非 `human:` ⇒ `machine-confirmed`（不入人类常驻画像），无记录按来源衍生；`now >= stale_after` ⇒ `stale`。
 - **待定画像契约**（规划见 [`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) 与 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)）：
   - **画像字段契约**：一文件一字段（`type: 画像`），只写可观察行为证据（禁止人格标签）；`status: proposed` 禁入 prompt，Base 只读展示，勾/叉/改经插件命令或审阅视图落盘。

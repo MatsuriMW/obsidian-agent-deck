@@ -1,7 +1,7 @@
 // Canvas 2D rendering & theme palettes for the Memory Knowledge Graph view.
 
-import { MEMORY_KINDS } from "../../memory-store.js";
-import { neighborhoodOf } from "../../memory-graph-data.js";
+import { MEMORY_KINDS } from "../../memory/store.js";
+import { neighborhoodOf } from "../../memory/graph-data.js";
 import { t } from "../../i18n.js";
 
 export function isDarkTheme() {

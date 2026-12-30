@@ -1,7 +1,7 @@
 // Dual-host Vault config, path normalization, and script discovery.
 // Zero Obsidian / Electron / i18n dependencies.
 
-import { resolveDataPaths } from "../memory-store.js";
+import { resolveDataPaths } from "../memory/store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

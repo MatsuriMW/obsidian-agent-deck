@@ -615,7 +615,7 @@ const { Dreaming } = await import('../src/dream/dream.js');
 const { createMcpServer } = await import('../src/context-core/mcp.js');
 const { run } = await import('../src/context-core/cli.js');
 const { runPromptRecall, loadHookState } = await import('../src/context-core/recall-hook.js');
-const { serializeMemoryFile } = await import('../src/memory-store.js');
+const { serializeMemoryFile } = await import('../src/memory/store.js');
 const { loadProjectGlossary, matchGlossary, reviseGlossary } = await import('../src/context-core/project-glossary.js');
 
 function fixture(t) {

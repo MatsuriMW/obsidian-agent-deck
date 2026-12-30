@@ -3,8 +3,8 @@ import { LIST_RE, frontmatterEnd, parentItem, subtreeEnd, unYamlStr } from "../c
 import { PROPOSAL_ONLY_AUDIT_RE, callJsonModelWithRetry, extractDreamJson } from "./parser.js";
 import { mergeHitStats, readExternalHitStats } from "../context-core/mcp-telemetry.js";
 import { collectDecayCandidates, collectProfilePromotionHints, dreamModelConfig, ensureMemoryBase, formatHealthReport, memoryId } from "./entries.js";
-import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLine, isMemoryStale, memoryAnchorId, memoryFileName, memorySlug, parseMemoryFile, parseSourceLine, yamlStr } from "../memory-store.js";
-import { matchConceptLinks, suggestConceptPromotions } from "../memory-graph.js";
+import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLine, isMemoryStale, memoryAnchorId, memoryFileName, memorySlug, parseMemoryFile, parseSourceLine, yamlStr } from "../memory/store.js";
+import { matchConceptLinks, suggestConceptPromotions } from "../memory/graph.js";
 import { memorySimilarity, parseLocalDateMs } from "../core/memory-query-core.js";
 import { t } from "../i18n.js";
 import { detectEol, normalizeEol, splitLines } from "../infra/platform.js";

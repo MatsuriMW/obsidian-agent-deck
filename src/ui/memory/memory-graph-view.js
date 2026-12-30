@@ -2,9 +2,9 @@
 // 零外部依赖 Canvas 2D 渲染、力导向 / 项目聚类双布局、一跳邻域聚焦与右侧检验抽屉。
 import { ItemView } from "obsidian";
 import { isPathExcluded } from "../../core/memory-query-core.js";
-import { MEMORY_KINDS } from "../../memory-store.js";
-import { normalizeLinkName } from "../../memory-graph.js";
-import { buildMemoryGraphModel, graphBounds, seedGraphLayout, stepGraphLayout } from "../../memory-graph-data.js";
+import { MEMORY_KINDS } from "../../memory/store.js";
+import { normalizeLinkName } from "../../memory/graph.js";
+import { buildMemoryGraphModel, graphBounds, seedGraphLayout, stepGraphLayout } from "../../memory/graph-data.js";
 import {
   isDarkTheme,
   reducedMotionPreferred,
