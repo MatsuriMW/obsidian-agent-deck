@@ -30,6 +30,7 @@ import {
   RESULT_RE,
   btwMarker,
   childIndent,
+  displayedRound,
   childMark,
   cleanCompletedIdentifiers,
   ensureBlockId,
@@ -87,12 +88,12 @@ function sortRecordedRounds(lines, parent) {
     if (!lines[i].trim()) continue;
     if (width(lines[i]) <= base) break;
     if (fences.has(i) || width(lines[i]) !== child || !CONTEXT_RECORD_RE.test(lines[i]) || /💬\s+累计总结[：:]/.test(lines[i]) || blockIdOf(lines[i])) continue;
-    const match = /<!-- ad-turn:[^:]+:(\d+) -->/.exec(lines[i]) || /第(\d+)轮[：:]/.exec(lines[i]);
-    if (!match && !RESULT_RE.test(lines[i])) continue;
+    const number = displayedRound(lines[i]);
+    if (!number && !RESULT_RE.test(lines[i])) continue;
     let end = i + 1;
     while (end < lines.length && (!lines[end].trim() || width(lines[end]) > child)) end++;
     slots.push([i, end]);
-    records.push({ n: match ? +match[1] : 1, rank: QUESTION_RE.test(lines[i]) ? 0 : RESULT_RE.test(lines[i]) ? 1 : 2, lines: lines.slice(i, end) });
+    records.push({ n: number || 1, rank: QUESTION_RE.test(lines[i]) ? 0 : RESULT_RE.test(lines[i]) ? 1 : 2, lines: lines.slice(i, end) });
     i = end - 1;
   }
   records.sort((a, b) => b.n - a.n || a.rank - b.rank);
@@ -146,28 +147,36 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   const rawRounds = Array.isArray(rounds) ? rounds : [];
   const mainRounds = rawRounds.filter(r => r && !r.isBtw);
   const inlineBtw = rawRounds.filter(r => r && r.isBtw && (r.ask || r.said || r.summary) && (r.said || r.summary || r.aborted || r.quota));
-  const sourceRounds = new Map(mainRounds.map((round, i) => [round.n || i + 1, round]));
+  const sources = new Map();
+  for (const r of mainRounds) {
+    if (r.sourceSid) sources.set(turnMarker(r.sourceSid, r.sourceRound.n), r);
+  }
   const sourceTurn = raw => /<!-- ad-turn:([A-Za-z0-9_-]+):(\d+) -->/.exec(raw);
   const legacyOwner = lines.slice(n + 1, childSpan() + 1).map(parseLink).find(Boolean)?.sid || sid;
-  const belongs = raw => { const marker = sourceTurn(raw); return marker ? marker[1] === sid || marker[1] === shortSessionId(sid) : legacyOwner === sid; };
-  const provenance = rn => sid ? ` ${turnMarker(sid, rn)}` : "";
+  const owner = shortSessionId(sid);
+  const sourceRounds = new Map(mainRounds.map((r, i) => [r.n || i + 1, r]));
+  let lastNumber = 0;
   const recordedEnd = childSpan();
   for (let i = n + 1; i <= recordedEnd; i++) {
-    if (fenced.has(i) || width(lines[i]) !== childWidth || !belongs(lines[i])) continue;
+    if (fenced.has(i) || width(lines[i]) !== childWidth) continue;
     const marker = sourceTurn(lines[i]);
+    const source = marker && sources.get(marker[0]);
+    if (sources.size && marker) lastNumber = Math.max(lastNumber, displayedRound(lines[i]) || 0);
+    if (!source && (marker ? marker[1] !== sid && marker[1] !== owner : legacyOwner !== sid)) continue;
+    const number = source?.n || (marker && +marker[2]);
     // Repair only the known generated task field, keeping the saved conclusion
     // and any user-owned record or subtree untouched.
     if (marker && RESULT_RE.test(lines[i]) && !blockIdOf(lines[i]) && !hasDescendants(lines, i)) {
       const brokenTask = /(\*\*任务\*\*|任务)：\\?<send_user_message_question_reply>[^；]*(?=；(?:\*\*结论\*\*|结论)：)/;
       if (brokenTask.test(lines[i])) {
-        const round = sourceRounds.get(+marker[2]);
+        const round = sourceRounds.get(number);
         const task = condenseUserPrompt(round?.taskSummary || round?.ask);
         if (task) lines[i] = lines[i].replace(brokenTask, (_, label) => `${label}：${summaryText(task, 45)}`);
       }
       const result = /^(\s*[-*+]\s+(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]\s*)/.exec(lines[i]);
       const payload = result ? stripPinMarker(lines[i].slice(result[1].length, marker.index)).trim() : "";
-      if (result && +(result[2] || result[3]) === +marker[2] && isReplyMetadataLine(payload)) {
-        const round = sourceRounds.get(+marker[2]);
+      if (result && (source || +(result[2] || result[3]) === +marker[2]) && isReplyMetadataLine(payload)) {
+        const round = sourceRounds.get(number);
         if (round) {
           const kind = round.kind || conclusionKind(round.ask, round.said);
           const clean = kind === "qa" ? answerConclusion(round.said, qaMax) : conclusionSentence(round.said, codeMax);
@@ -176,7 +185,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
       }
     }
     const match = /^\s*[-*+]\s+(?:(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]|💬\s+((?!累计总结[：:]).))/.exec(lines[i]);
-    if (marker || match) recorded.add(marker ? +marker[2] : (match[1] || match[2]) ? +(match[1] || match[2]) : 1);
+    if (marker || match) recorded.add(marker ? number : (match[1] || match[2]) ? +(match[1] || match[2]) : 1);
   }
   let validRounds = mainRounds.filter(r => r.replyText !== undefined || r.aborted || r.quota
     || [r.said, r.summary, r.journalSummary].some(value => stripReplyMetadata(value).trim()));
@@ -201,12 +210,14 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     if (!saved) append(summary + marker);
   }
   for (const [index, r] of fresh.entries()) {
-    const rn = r.n || index + 1;
+    const rn = Math.max(r.n || index + 1, lastNumber + 1);
+    if (r.sourceSid) lastNumber = rn;
+    const provenance = sid ? ` ${turnMarker(r.sourceSid || sid, r.sourceRound?.n || rn)}` : "";
     const level = detailForRound(mode, detailHistory, r);
     const userAsk = condenseUserPrompt(r.ask);
     if (level !== "brief" && userAsk) {
       const ask = level === "detailed" ? detailExcerpt(userAsk, 1000) : recordSentence(userAsk, 90);
-      append(`${ind}- ❓ 第${rn}轮：${ask}${provenance(rn)}`);
+      append(`${ind}- ❓ 第${rn}轮：${ask}${provenance}`);
     }
     const raw = level === "detailed" ? (r.said || r.summary) : (r.summary || r.said);
     const task = condenseUserPrompt(r.taskSummary || r.ask) || kwLine(lines[n])?.body?.replace(/^🤖\s*/, "") || key;
@@ -230,8 +241,8 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     const prefix = `第${rn}轮：`;
     if (r.replyText !== undefined) {
       const [first, ...rest] = String(message || "").split(/\r?\n/);
-      append([`${ind}- ${prefix}${first}${provenance(rn)}`, ...rest.map(line => `${ind}  ${line}`)].join("\n"));
-    } else append(`${ind}- ${prefix}${message}${provenance(rn)}`);
+      append([`${ind}- ${prefix}${first}${provenance}`, ...rest.map(line => `${ind}  ${line}`)].join("\n"));
+    } else append(`${ind}- ${prefix}${message}${provenance}`);
     if (level === "detailed" && r === validRounds.at(-1) && taskTodo?.total > 0) {
       append(`${ind}- 📋 第${rn}轮：步骤 ${taskTodo.done}/${taskTodo.total}${taskTodo.cur ? ` · ${resultText(taskTodo.cur, 90)}` : ""}`);
     }

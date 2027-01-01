@@ -34,7 +34,8 @@
 - **缺日记、共享建档与默认值**：`DEFAULTS.autoLog = true`、`pollSeconds = 30`、`autoLogMinMinutes = 1`；缺失当天日记统一由 `journalPolicy`（`getJournalPolicy()` / `promptJournalPolicyIfNeeded()` / `applySharedJournalPolicy()`）控制；允许自动新建且确有会话要写时，`AutoLog.createJournal` 按核心日记或配置模板（替换 `{{title}}`/`{{date}}`/`{{time}}` 及带格式变量）建文件，无会话不建笔记。
 - **全 Agent 子代理屏蔽与沿父链归档继承**：
   - Claude 顶层 `derived-from`（`claude_code_session`、`via: fork`）优先于 `forkedFrom.sessionId`，记为 `continuationOf`。OpenCode SDK 首条提示以委派声明开头才标子代理。
-  - Codex 首个显式 ID 优先。最后一份有效日志换 ID 时清除旧元数据和子会话标记。若旧 ID 仅余缺源或回放失败的日志，保留用量，暂停写回和任务归档。
+  - 日记归并同源续聊链，原 SID 与轮号去重，独立编号，整组归档才完成。
+  - Codex 首个显式 ID 优先。换 ID 清旧元数据和子会话标记。仅余缺源或回放失败日志时留用量，暂停写回与归档。
   - `AgentUsage.isSubagentSession(sid)` 供 `AutoLog`、`JournalSync`、`Delegator.resolveHandoffs` 跳过子代理（保留 token）；Claude `fc.sub` 不反标母会话；Cursor 早退前绑定父子；Antigravity 从首条 `SYSTEM_MESSAGE`（`step_index === 0`）提取 `parentSid`。
   - 父会话归档/取消归档在统一追踪层沿父链（最多 8 跳、带环保护且不写子会话持久集）即时传递；父任务下已完成纯记录子代理子块由母块记录组吸收并随「更多 / 收起」折叠；`JournalSync.kidState` 将 `error` 子代理标 `FAILED`。
 - **聚合端统一去重（`delegatedOwners`）**：T3 Code、Cindy、Orca 将底层转发会话接入 `AgentUsage.delegatedOwners`（支持沿父链最多 5 跳向上传递），在扫描、汇总、日记、看板、派发与设置页统计中全局去重，关闭聚合端后底层会话立即恢复；首次初始化与单卡重扫走 `mergeDelegatedOwners`，全量强扫/`rebuildUsage()` 前执行 `delegatedOwners.clear()`。

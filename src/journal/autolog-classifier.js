@@ -20,7 +20,7 @@ const agentName = (id) => AGENTS[id]?.short || id;
 export async function classifyAutoLogSessions(autoLog, items, open, { fallback = false, automatic = true } = {}) {
   const { codeMax, qaMax } = resolveConclusionConfig(autoLog.cfg);
   const blocks = items.map(({ x, active }, i) => {
-    const meta = autoLog.usage.meta.get(x.sid) || {};
+    const meta = autoLog.sessions.meta.get(x.sid) || {};
     const last = prepareReplyForSummary(meta.lastText || "", { head: 600, tail: 900 });
     const opening = prepareTaskForSummary(x.text || "", { head: 300, tail: 200 });
     return [`#s${i + 1} [${agentName(x.agent)}] 标题：${x.title || "（没有）"}；累计 ${x.min} 分钟；现在：${active ? "还在进行" : "已经停了"}`,
@@ -59,7 +59,7 @@ export async function classifyAutoLogSessions(autoLog, items, open, { fallback =
   };
   const buildFallback = () => {
     for (const { x } of items) {
-      const meta = autoLog.usage.meta.get(x.sid) || {};
+      const meta = autoLog.sessions.meta.get(x.sid) || {};
       const proj = autoLog.projectOf(x);
       const promptText = pickFallbackPromptText(x.text || "");
       const skipProjectTitle = getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj;
@@ -94,7 +94,7 @@ export async function classifyAutoLogSessions(autoLog, items, open, { fallback =
       const item = items[Number(String(a.id).replace(/^s/, "")) - 1];
       const sid = item?.x.sid;
       if (!sid) continue;
-      const meta = autoLog.usage.meta.get(sid) || {};
+      const meta = autoLog.sessions.meta.get(sid) || {};
       const proj = autoLog.projectOf(item.x);
       const rules = autoLog.rules();
       const label = String(a.label || "").trim() ? J.formatProjectAutoTitle(a.label, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
