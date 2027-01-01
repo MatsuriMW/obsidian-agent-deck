@@ -19,7 +19,7 @@ import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "../notes/recent-questions.js";
 import { ensureTopRule } from "./organize.js";
 import { detectEol, normalizeEol, restoreEol } from "../infra/platform.js";
-import { journalSessions, canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./session-state.js";
+import { journalSessions, canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./session-state.js";
 import {
   formatFinishedKidLines,
   resolveKidState,
@@ -66,7 +66,7 @@ export class JournalSync {
   get cfg() { return this.p.settings; }
 
   archived(sid) {
-    return isSessionArchived(this.usage, this.cfg, sid);
+    return this.sessions.archived(sid);
   }
 
   archivedDoneRec(sid) {

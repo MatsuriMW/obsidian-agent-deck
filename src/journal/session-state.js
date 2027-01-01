@@ -107,7 +107,7 @@ function mergeContinuationMeta(root, members) {
       rounds.push({ ...r, sourceSid: m.sid, sourceRound: r });
     }
   }
-  rounds.sort((a, b) => a.at - b.at);
+  rounds.sort((a, b) => (a.at || 0) - (b.at || 0));
   rounds.forEach((r, i) => { r.n = i + 1; });
   return { ...root, rounds, turns: rounds.length, lastAt: latest.lastAt, lastText: latest.lastText, state: latest.state, todo: latest.todo };
 }
@@ -119,17 +119,17 @@ export function journalSessions({ usage, settings, jobs }) {
   const background = new Set(Object.values(jobs || {}).filter(j => j?.destination === "background").map(j => j.sessionId));
   const excluded = m => !canWriteSession(usage, m.sid) || background.has(m.sid)
     || settings?.noteDispatchSessions?.[m.sid] || isDelegatedSession(usage, m.sid, m.agent);
+  const hidden = m => m.isSubagent || m.isSideQuestion || usage.isSubagentSession?.(m.sid) || usage.isSideQuestionSession?.(m.sid);
   for (const [sid, m] of meta || []) {
-    if (!m?.continuationOf || excluded(m) || m.isSubagent || m.isSideQuestion || usage.isSubagentSession?.(sid)) continue;
+    if (!m?.continuationOf || excluded(m) || hidden(m)) continue;
     const visited = new Set([sid]);
     let root = m;
     while (root.continuationOf) {
       const parent = meta.get(root.continuationOf);
-      if (!parent || parent.agent !== m.agent || (parent.remoteHost || "") !== (m.remoteHost || "") || excluded(parent)) break;
+      if (!parent || parent.agent !== m.agent || (parent.remoteHost || "") !== (m.remoteHost || "") || excluded(parent) || hidden(parent)) break;
       if (visited.has(parent.sid)) { root = m; break; }
       visited.add(parent.sid);
       root = parent;
-      if (parent.isSubagent || parent.isSideQuestion || usage.isSubagentSession?.(parent.sid)) break;
       if (roots.has(parent.sid)) { root = meta.get(roots.get(parent.sid)); break; }
     }
     if (root === m) continue;
@@ -162,7 +162,19 @@ export function journalSessions({ usage, settings, jobs }) {
     }
     return [...merged.values()];
   }
-  return { meta: projected, list, roots };
+  function allArchived(sid, archived) {
+    const members = groups.get(sid);
+    return members ? members.every(m => archived(m.sid)) : archived(sid);
+  }
+  function archivedSids() {
+    const raw = collectArchivedSids(usage, settings);
+    if (!groups.size) return raw;
+    const out = new Set(raw);
+    for (const sid of groups.keys()) if (!allArchived(sid, id => raw.has(id))) out.delete(sid);
+    return out;
+  }
+  const archived = sid => allArchived(sid, id => isSessionArchived(usage, settings, id));
+  return { meta: projected, list, roots, archived, archivedSids };
 }
 
 export function taskRecordSids(bucket, sid, rec) {

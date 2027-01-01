@@ -116,6 +116,32 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   const rows = journalSessions(p).list(p.day);
   assert.deepEqual(rows.map(r => r.sid).sort(), ["background", "cycle1", "cycle2", "missing", "remote", "root"]);
   assert.equal(rows.find(r => r.sid === "root").out, 35);
+  const stale = p.journal.replace("回答36", "</oai-mem-citation>");
+  assert.ok(sync.results(stale).includes("第4轮：回答36"), "repair by source, even when the visible and original round differ");
+  u.archived.add("root");
+  assert.equal(sync.archived("root"), false);
+  assert.equal(al.archived().has("root"), false);
+  await al.run({ fallback: true });
+  assert.notEqual(p.settings.autoLogState[p.day].root.status, "done");
+  assert.doesNotMatch(sync.keywords(p.journal), /- DONE 🤖/);
+  for (const id of ["middle", "leaf", "late"]) u.archived.add(id);
+  assert.ok(sync.archived("root"));
+  assert.ok(al.archived().has("root"));
+  await al.run({ fallback: true });
+  assert.equal(p.settings.autoLogState[p.day].root.status, "done");
+
+  turn("delegate", 42);
+  u.meta.get("delegate").isSubagent = true;
+  turn("from-delegate", 43, "delegate");
+  turn("side", 44);
+  u.meta.get("side").isSideQuestion = true;
+  turn("from-side", 45, "side");
+  turn("undated", 46, "missing");
+  delete u.meta.get("undated").rounds[0].at;
+  const view = journalSessions(p);
+  assert.equal(view.roots.has("from-delegate"), false);
+  assert.equal(view.roots.has("from-side"), false);
+  assert.deepEqual(view.meta.get("missing").rounds.map(r => r.ask), ["请求46", "请求37"]);
 }
 
 for (const wiki of [false, true]) {

@@ -25,7 +25,6 @@ import {
   canArchiveSessions,
   taskRecordSids,
   linkedTaskSids,
-  collectArchivedSids,
   collectMirroredKeepIds,
   syncProjectNoteMirrors as runSyncProjectNoteMirrors,
   ensureOriginAnchor as runEnsureOriginAnchor,
@@ -373,7 +372,7 @@ export class AutoLog {
   }
 
   archived() {
-    return collectArchivedSids(this.usage, this.cfg);
+    return this.sessions.archivedSids();
   }
 
   hasOpenRecordToArchive(sid, arch, day = "") {

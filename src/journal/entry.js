@@ -175,7 +175,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
       }
       const result = /^(\s*[-*+]\s+(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]\s*)/.exec(lines[i]);
       const payload = result ? stripPinMarker(lines[i].slice(result[1].length, marker.index)).trim() : "";
-      if (result && +(result[2] || result[3]) === +marker[2] && isReplyMetadataLine(payload)) {
+      if (result && (source || +(result[2] || result[3]) === +marker[2]) && isReplyMetadataLine(payload)) {
         const round = sourceRounds.get(number);
         if (round) {
           const kind = round.kind || conclusionKind(round.ask, round.said);
