@@ -112,7 +112,7 @@
 - **Markdown 产物与持久化版本**：
   - 库内产物（`Agent Deck/`=`dataDir`，3 桶、`归档/` 首位；切换 `migrateDataDirectory`，归并 `consolidateDataLayout`，兼容 `legacyDataPaths`；经 `resolveDataPaths`/`managedDataPaths`、`checkDataPathBoundary`）：`归档/{已完成任务.md,对话/*.md,工作日志/*.md,导出/*}`、`记忆/{*.md,索引.md,log.md,_btw-feed.md}`、`共享记忆/*.md`、`长期记忆.md`、`记忆.base`、`流转/{派发,任务,交接}/*.md`、`工作台.md`、`技能/*.md`。
   - 持久化：`data.json`（`STORE_VERSION = 5`，`HARNESS_DETECTION_VERSION = 8`，`onExternalSettingsChange()` 热重载）；`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 2`，`local_config`/`device_id`/`projectFolders`）；`usage-devices/<deviceId>.json` + `usage.json`（`SUMMARY_VERSION = 6`）。
-  - 缓存/索引：`USAGE_CACHE_VERSION = 48`（SQLite 与 `usage-v*.json.gz`，兼容 v47）、`INDEX_VERSION = 5`、`FTS_SCHEMA_VERSION = 5`；详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
+  - 缓存/索引：`USAGE_CACHE_VERSION = 49`（SQLite 与 `usage-v*.json.gz`，兼容 v48、v47）、`INDEX_VERSION = 5`、`FTS_SCHEMA_VERSION = 5`；详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
   - SSH 镜像：`~/.agent-deck/remote-cache/<host>/.sync-manifest.json`（`REMOTE_MANIFEST_VERSION = 2`，`REMOTE_SSH_PROTOCOL_VERSION = 2`）。
 
 ## 5. 二十二家内置 Agent 能力边界

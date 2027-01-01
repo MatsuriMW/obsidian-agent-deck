@@ -16,11 +16,24 @@ import {
   todoOf,
 } from "./jsonl-ingestor-core.js";
 
-const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|custom-title|ai-title|last-prompt)"/;
+const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|derived-from|custom-title|ai-title|last-prompt)"/;
 const CLAUDE_USER_TYPE_RE = /"type"\s*:\s*"user"/;
 const SIDECHAIN_TRUE_RE = /"isSidechain"\s*:\s*true/;
 const CLAUDE_CMD_HINT_RE = /(?:<command-name>\s*\\?\/?btw\s*<\/command-name>|<local-command-stdout>)/i;
 const LOCAL_CMD_STDOUT_RE = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i;
+
+function noteClaudeFork(usage, fc, d) {
+  const sid = d.sessionId || d.session_id || fc.sid;
+  if (!sid || fc.sub || d.isSidechain || fc.agent !== "claude") return;
+  const derived = d.type === "derived-from";
+  const valid = id => typeof id === "string" && id.trim() && id.trim() !== sid;
+  const parent = derived
+    ? Array.isArray(d.sessions) && d.sessions.find(s => s?.type === "claude_code_session" && s.via === "fork" && valid(s.id))?.id
+    : d.forkedFrom?.sessionId;
+  if (!valid(parent)) return;
+  // A replayed user row can carry an earlier ancestor. The session header wins.
+  if (derived || !usage.meta.get(sid)?.continuationOf) usage.noteMeta(fc, sid, { continuationOf: parent.trim() });
+}
 
 export function ingestClaudeLine(ctx, line, fc, touched) {
   const usage = ctx.usage;
@@ -40,6 +53,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   let d;
   try { d = JSON.parse(line); } catch { return; }
   if (!d || typeof d !== "object") return;
+  if (d.type === "derived-from") { noteClaudeFork(usage, fc, d); return; }
   if (d.type === "system" && d.subtype === "local_command") {
     const ms = Date.parse(d.timestamp);
     const sid = d.sessionId || d.session_id || fc.sid;
@@ -64,6 +78,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   if (!ms || usage.stale(fc.agent, ms)) return;
   const sid = d.sessionId || d.session_id || fc.sid;
   if (!sid) return;
+  if (d.type === "user" && d.forkedFrom) noteClaudeFork(usage, fc, d);
   const isMulti = Boolean(fc.lives?.size || (fc.live && fc.live.sid && fc.live.sid !== sid));
   const prevLive = isMulti ? fc.lives?.get(sid) : fc.live;
   const effCwd = d.cwd || prevLive?.cwd || (isMulti ? "" : fc.cwd) || "";
@@ -143,6 +158,9 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
       return;
     }
     if (!(Array.isArray(c) && c.some((b) => b && typeof b === "object" && b.type === "tool_result")) && isPromptText(rawText)) {
+      const delegated = fc.agent === "claude" && !fc.sub && d.entrypoint === "opencode" && d.promptSource === "sdk"
+        && !roundsListFor(fc, sid).length && /^The user does not interact with this session\. Your parent agent started it\b/.test(rawText.trimStart());
+      if (delegated) usage.noteMeta(fc, sid, { isSubagent: true });
       day.prompts++;
       startRound(fc, ms, rawText, d.uuid || String(ms), v, sid, { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.rounds = roundsListFor(fc, sid);
