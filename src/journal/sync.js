@@ -19,7 +19,7 @@ import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "../notes/recent-questions.js";
 import { ensureTopRule } from "./organize.js";
 import { detectEol, normalizeEol, restoreEol } from "../infra/platform.js";
-import { canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./session-state.js";
+import { journalSessions, canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./session-state.js";
 import {
   formatFinishedKidLines,
   resolveKidState,
@@ -62,6 +62,7 @@ export class JournalSync {
   }
 
   get usage() { return this.p.usage; }
+  get sessions() { return this._sessions || journalSessions(this.p); }
   get cfg() { return this.p.settings; }
 
   archived(sid) {
@@ -90,8 +91,7 @@ export class JournalSync {
 
   dayListFor(day = dayKeyToday(this.cfg)) {
     if (this._inSyncPass && this._passDayLists?.has(day)) return this._passDayLists.get(day);
-    const data = this.usage?.summary?.(day);
-    const list = (data && data.list) || [];
+    const list = this.sessions.list(day);
     if (this._inSyncPass) {
       (this._passDayLists ||= new Map()).set(day, list);
       (this._passDayMaps ||= new Map()).set(day, new Map(list.map((s) => [s.sid, s])));
@@ -325,6 +325,7 @@ export class JournalSync {
     this._passDayLists = new Map();
     this._passDayMaps = new Map();
     try {
+      this._sessions = journalSessions(this.p);
       const open = this.openViews();
       const todayFile = this.todayJournal();
       const todayPath = todayFile?.path || "";
@@ -422,6 +423,7 @@ export class JournalSync {
       return { updated, error: String(e?.message || e) };
     } finally {
       this._inSyncPass = false;
+      this._sessions = null;
       this._passDayLists = null;
       this._passDayMaps = null;
     }
@@ -492,11 +494,13 @@ export class JournalSync {
   }
 
   results(text, taskIds = new Map(), keepIds = null, { now = Date.now() } = {}) {
+    const sessions = this.sessions;
     const targets = new Map(); // sid -> { blockId, key }
     for (const sid of J.linkMap(text).keys()) targets.set(sid, { blockId: "", key: "" });
     const daySt = (this.cfg.autoLogState && this.cfg.autoLogState[dayKeyToday(this.cfg)]) || {};
     for (const [sid, rec] of Object.entries(daySt)) {
       if (!rec || rec.skip || rec.gone || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
+      if (sessions.roots.has(sid)) continue;
       const selfAgent = rec.agent || this.usage?.meta?.get?.(sid)?.agent || "";
       if (isDelegatedSession(this.usage, sid, selfAgent)) continue;
       if ((rec.blockId && text.includes(`^${rec.blockId}`)) || (rec.key && J.findTask(text, rec.key, rec.blockId, sid))) {
@@ -508,7 +512,7 @@ export class JournalSync {
     const todayStart = startOfDay(Date.now(), this.cfg);
     let out = text;
     for (const [sid, info] of targets) {
-      const m = this.usage.meta.get(sid);
+      const m = (info.blockId || info.key ? sessions.meta : this.usage.meta).get(sid);
       if (!m || !canWriteSession(this.usage, sid)) continue;
       const background = backgroundJobs.get(sid);
       if (background) {
@@ -539,15 +543,16 @@ export class JournalSync {
         if (mainRounds.length) {
           const lastRound = mainRounds[mainRounds.length - 1];
           if (lastRound && (lastRound.said || effectiveSaid)) {
-            this.queueRefineTurn(sid, lastRound, lastRound.said || effectiveSaid);
+            this.queueRefineTurn(lastRound.sourceSid || sid, lastRound.sourceRound || lastRound, lastRound.said || effectiveSaid);
             summary = lastRound.summary || J.oneSentenceConclusion(lastRound.said || effectiveSaid, this.cfg.resultMax || 90);
           }
         } else if (effectiveSaid) {
           summary = J.oneSentenceConclusion(effectiveSaid, this.cfg.resultMax || 90);
         }
       }
-      const completed = ((waiting || isDone) ? mainRounds : mainRounds.slice(0, -1)).filter(r => !this._polishing.has(r));
-      if (mainRounds.at(-1) && this._polishing.has(mainRounds.at(-1))) summary = "";
+      const completed = ((waiting || isDone) ? mainRounds : mainRounds.slice(0, -1)).filter(r => !this._polishing.has(r.sourceRound || r));
+      const last = mainRounds.at(-1);
+      if (last && this._polishing.has(last.sourceRound || last)) summary = "";
       const taskTodo = hasAgentCapability(m.agent, "supportsTaskTodo") && (waiting || isDone) && completed.at(-1) === mainRounds.at(-1) ? (m.todo || null) : null;
       if (!summary && !taskTodo && !completed.length && !sideBtw.length) continue;
       this.queueMerge(sid, completed);
@@ -695,6 +700,7 @@ export class JournalSync {
   }
 
   autoEntriesByLine(text, ls) {
+    const sessions = this.sessions;
     const allState = this.cfg.autoLogState || {};
     const today = dayKeyToday(this.cfg);
     const linked = J.linkMap(text);
@@ -704,7 +710,8 @@ export class JournalSync {
       for (const [sid, rec] of Object.entries(dayBucket)) {
         if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
         if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
-        const m = this.usage.meta.get(sid);
+        if (sessions.roots.has(sid)) continue;
+        const m = sessions.meta.get(sid);
         const selfAgent = rec.agent || m?.agent || "";
         if (isDelegatedSession(this.usage, sid, selfAgent)) continue;
         const found = J.findTask(text, rec.key, rec.blockId || "", sid);

@@ -94,6 +94,77 @@ export function canWriteSession(usage, sid) {
   return Boolean(sid && !usage?.pendingReplaySids?.has(sid));
 }
 
+function mergeContinuationMeta(root, members) {
+  let latest = root;
+  const seen = new Set(), rounds = [];
+  for (const m of members) {
+    if ((m.lastAt || 0) > (latest.lastAt || 0)) latest = m;
+    for (const r of m.rounds || []) {
+      // Forks can replay a prefix of the parent's transcript.
+      const key = JSON.stringify([r.at, r.ask, r.said]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rounds.push({ ...r, sourceSid: m.sid, sourceRound: r });
+    }
+  }
+  rounds.sort((a, b) => a.at - b.at);
+  rounds.forEach((r, i) => { r.n = i + 1; });
+  return { ...root, rounds, turns: rounds.length, lastAt: latest.lastAt, lastText: latest.lastText, state: latest.state, todo: latest.todo };
+}
+
+// Keep journal identity separate from the real sessions used for resuming and accounting.
+export function journalSessions({ usage, settings, jobs }) {
+  const meta = usage?.meta;
+  const roots = new Map(), groups = new Map();
+  const background = new Set(Object.values(jobs || {}).filter(j => j?.destination === "background").map(j => j.sessionId));
+  const excluded = m => !canWriteSession(usage, m.sid) || background.has(m.sid)
+    || settings?.noteDispatchSessions?.[m.sid] || isDelegatedSession(usage, m.sid, m.agent);
+  for (const [sid, m] of meta || []) {
+    if (!m?.continuationOf || excluded(m) || m.isSubagent || m.isSideQuestion || usage.isSubagentSession?.(sid)) continue;
+    const visited = new Set([sid]);
+    let root = m;
+    while (root.continuationOf) {
+      const parent = meta.get(root.continuationOf);
+      if (!parent || parent.agent !== m.agent || (parent.remoteHost || "") !== (m.remoteHost || "") || excluded(parent)) break;
+      if (visited.has(parent.sid)) { root = m; break; }
+      visited.add(parent.sid);
+      root = parent;
+      if (parent.isSubagent || parent.isSideQuestion || usage.isSubagentSession?.(parent.sid)) break;
+      if (roots.has(parent.sid)) { root = meta.get(roots.get(parent.sid)); break; }
+    }
+    if (root === m) continue;
+    roots.set(sid, root.sid);
+    if (!groups.has(root.sid)) groups.set(root.sid, [root]);
+    groups.get(root.sid).push(m);
+  }
+  const projected = groups.size ? new Map(meta) : meta;
+  for (const [sid, members] of groups) projected.set(sid, mergeContinuationMeta(meta.get(sid), members));
+  function list(day) {
+    const rows = usage?.summary?.(day)?.list || [];
+    if (!groups.size) return rows;
+    const merged = new Map();
+    for (const row of rows) {
+      const sid = roots.get(row.sid) || row.sid;
+      if (!groups.has(sid)) { merged.set(sid, row); continue; }
+      const m = projected.get(sid);
+      if (!merged.has(sid)) merged.set(sid, {
+        ...row, sid, title: m.title, text: m.text, cwd: m.cwd, turns: m.turns, todo: m.todo,
+        segs: [], out: 0, fresh: 0, cached: 0,
+      });
+      const x = merged.get(sid);
+      x.segs.push(...(row.segs || []));
+      for (const k of ["out", "fresh", "cached"]) x[k] += row[k] || 0;
+    }
+    for (const [sid, x] of merged) {
+      if (!groups.has(sid)) continue;
+      x.segs = unionSegs(x.segs);
+      x.min = Math.round(x.segs.reduce((sum, [a, b]) => sum + b - a, 0));
+    }
+    return [...merged.values()];
+  }
+  return { meta: projected, list, roots };
+}
+
 export function taskRecordSids(bucket, sid, rec) {
   const ids = [sid];
   if (rec.blockId) {
@@ -285,7 +356,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
   const refs = [];
   const originTextCache = new Map();
   const buildRounds = (sid) => {
-    const meta = usage?.meta?.get?.(sid) || {};
+    const meta = autoLog.sessions.meta.get(sid) || {};
     const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
     const nums = rawRounds
       .map((r, idx) => (r && ((r.at && r.at >= todayStart) || (r.doneAt && r.doneAt >= todayStart)) ? (Number(r.n) || idx + 1) : 0))
@@ -387,7 +458,7 @@ export async function archivePastDays(autoLog, arch, today) {
   const rowCache = new Map();
   const getDayList = (d) => {
     if (!listCache.has(d)) {
-      const l = (usage.summary(d) || {}).list || [];
+      const l = autoLog.sessions.list(d);
       listCache.set(d, l);
       rowCache.set(d, new Map(l.map((s) => [s.sid, s])));
     }
@@ -437,7 +508,7 @@ export async function archivePastDays(autoLog, arch, today) {
       if (J.isManualTaskState(cfg, text.split("\n")[found.line], rec.blockId)) continue;
       const linked = linkedTaskSids(text, found.line);
       if (!canArchiveSessions(usage, linked, id => arch.has(id))) continue;
-      const meta = usage.meta.get(sid) || null;
+      const meta = autoLog.sessions.meta.get(sid) || null;
       if (found.state === "done") {
         rec.status = found.state;
         delete rec.autoPaused;

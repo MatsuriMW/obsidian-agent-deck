@@ -6,7 +6,7 @@
 ## 当前集成约定
 
 - **项目归属与会话核验**：侧栏、看板和日记共用 `sessionProjectResolver` 按最长目录匹配嵌套项目；同步跳过代码围栏，共享任务由 `canWriteSession`/`canArchiveSessions` 隔离已核验、待核验与回放失败会话（同笔记同块待核验绑定阻止自动归档，关闭笔记恢复核验后自动补齐）。`applyNoteUpdate` 避免看板改写/子任务嵌套写锁死锁。
-- **缓存、模块边界与构建顺序**：解析缓存兼容前两版同范围分区，升级后重读 Claude 顶层日志以恢复分叉来源和委派标记。macOS Node 脱敏回放覆盖缓存升级与追加，OpenChamber、Windows 和 Obsidian 实机待测。最后一份有效日志换 ID 后旧会话仅剩缺源记录时立即暂停写回和归档并保留历史用量；记忆转私密按最新正文重新过滤，信箱按来源续聊，关闭定时派发后停止未启动任务。CI、Release、本地门禁与 pre-push 统一先构建再测试（详单见 [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) 与 [`specs/data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md)）。
+- **缓存、模块边界与构建顺序**：缓存兼容前两版同范围分区。升级重读 Claude 顶层日志，自动日记按分叉链归并，保留既有条目。macOS Node 已回放升级、追加、乱序和重复同步，OpenChamber、Windows 与 Obsidian 实机待测。最后一份有效日志换 ID 后旧会话仅剩缺源记录时立即暂停写回和归档并保留历史用量；记忆转私密按最新正文重新过滤，信箱按来源续聊，关闭定时派发后停止未启动任务。CI、Release、本地门禁与 pre-push 统一先构建再测试（详单见 [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) 与 [`specs/data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md)）。
 
 - **数据目录与共享** 在「记录 → 日记与归档」切换目录。中断后点「继续迁移」，同名冲突保留并提示。路径统一走 `src/data-paths.js`，门禁检查硬编码、拼接和解构别名。macOS Obsidian 正式库重载后用独立设置和样本验证切换、冲突、预置中断后的手动续迁、手写索引与画像、混合大小写草稿及看板快照。已安装的 CLI、MCP 和共享快照在隔离样本库验证清单、脱敏、手改保护与撤销。自动测试覆盖临时 SQLite 回滚、整理进度、过期工作日志和 Windows 路径。未搬迁正式记录、强退正式库或推送远端。Windows、Outline Journal 和移动端实机待测。
 

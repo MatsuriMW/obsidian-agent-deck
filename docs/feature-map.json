@@ -52,7 +52,7 @@
     {
       "id": "journal-autolog-sync",
       "title": "日记自动记录、写锁、乐观 CAS 与归档镜像",
-      "owners": ["src/journal/autolog.js", "src/notes/updates.js", "src/journal/sync.js", "src/journal/organize.js", "src/journal/core.js", "src/journal/ordering.js"],
+      "owners": ["src/journal/autolog.js", "src/journal/autolog-classifier.js", "src/journal/entry.js", "src/journal/ai-records.js", "src/notes/updates.js", "src/journal/sync.js", "src/journal/organize.js", "src/journal/core.js", "src/journal/ordering.js"],
       "cliEntry": null,
       "invariants": ["模型等待在写锁外执行", "IME 组字与内容漂移阻断写回", "保留手写正文与代码块"],
       "testSuites": ["test/autolog.test.mjs", "test/note-updates.test.mjs", "test/note-invariants-fuzz.test.mjs", "test/organize-journal.test.mjs", "test/journal-archive.test.mjs", "test/fast-check-properties.test.mjs"],

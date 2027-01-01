@@ -21,6 +21,7 @@ import { recordOnboardingAction } from "../core/onboarding-model.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "../projects/folders.js";
 import {
   canWriteSession,
+  journalSessions,
   canArchiveSessions,
   taskRecordSids,
   linkedTaskSids,
@@ -104,9 +105,16 @@ function claimFreshAutoRecord(autoLog, text, { x, a, active, sinceMs, st, rules 
   // 先按会话认领已有条目：模型每次给的标题可能不一样，按标题找会重复建项。
   // 已经 DONE 的那条只有在「这一轮的对话都记过了」时才复用，真接着聊还按新条目记。
   let m = J.findSessionTask(text, x.sid);
+  if (!m) {
+    for (const [child, root] of autoLog.sessions.roots) {
+      if (root !== x.sid) continue;
+      m = J.findSessionTask(text, child);
+      if (m) break;
+    }
+  }
   if (m) {
-    const recorded = (autoLog.usage.meta.get(x.sid)?.rounds || []).filter((r) => r && !r.isBtw && (r.said || r.summary));
-    const allRecorded = recorded.length > 0 && recorded.every((r) => text.includes(J.turnMarker(x.sid, r.n)));
+    const recorded = (autoLog.sessions.meta.get(x.sid)?.rounds || []).filter((r) => r && !r.isBtw && (r.said || r.summary));
+    const allRecorded = recorded.length > 0 && recorded.every((r) => J.hasRecordedTurn(text, r.sourceSid || x.sid, r.sourceRound?.n || r.n));
     if (m.state === "done" && !allRecorded) m = null;
   }
   if (!m && a.matchKey) {
@@ -195,6 +203,7 @@ export class AutoLog {
 
   get cfg() { return this.p.settings; }
   get usage() { return this.p.usage; }
+  get sessions() { return this._sessions || journalSessions(this.p); }
   get minMinutes() { return Math.max(0, num(this.cfg.autoLogMinMinutes, 1)); }
   get batch() { return Math.max(1, Math.round(num(this.cfg.autoLogBatch, 8))); }
   agentOn(id) {
@@ -209,7 +218,7 @@ export class AutoLog {
   }
   rules() { return resolveRecordRules(this.cfg); }
   blockedKeyword(sid) {
-    const meta = (sid && this.usage?.meta?.get(sid)) || {};
+    const meta = (sid && this.sessions.meta?.get(sid)) || {};
     const applied = this.p?.applyExternalState ? this.p.applyExternalState({ ...meta, sid }) : meta;
     return BLOCKED_KW[applied?.state || meta.state || ""] || "";
   }
@@ -273,7 +282,7 @@ export class AutoLog {
     return buildJournalOrdering({
       app: this.p?.app,
       settings: this.cfg,
-      meta: this.usage?.meta,
+      meta: this.sessions.meta,
       clientProjects: this.usage?.clientProjectFolders?.(),
       filePath,
       ungroupedLabel: t("未归项目"),
@@ -304,7 +313,7 @@ export class AutoLog {
     if (!custom && this.cursorInLayout(filePath, cursorText)) return text;
     const tracked = blockSessionMap(this.p, { filePath, excludeSkipped: true, includeUnboundBlock: true });
     const turns = new Map(Object.entries(this.cfg.archiveTaskTurns || {}));
-    for (const [sid, meta] of this.usage?.meta || []) turns.set(sid, Math.max(meta?.turns || 0, meta?.rounds?.length || 0));
+    for (const [sid, meta] of this.sessions.meta || []) turns.set(sid, Math.max(meta?.turns || 0, meta?.rounds?.length || 0));
     for (const job of Object.values(this.p?.jobs || {})) {
       if (job?.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter((m) => m.role === "user").length || 0));
     }
@@ -383,7 +392,7 @@ export class AutoLog {
   isReactivated(x, rec, last, arch) {
     if (!rec || arch.has(x?.sid)) return false;
     if (rec.archivedDone) return true;
-    const meta = (x?.sid && this.usage?.meta?.get?.(x.sid)) || {};
+    const meta = (x?.sid && this.sessions.meta?.get?.(x.sid)) || {};
     const metaLastAt = meta.lastAt || 0;
     const roundsLen = Array.isArray(meta.rounds) ? meta.rounds.length : 0;
     if (rec.doneAtMin != null && last > rec.doneAtMin) return true;
@@ -424,7 +433,7 @@ export class AutoLog {
     const raw = found ? lines[found.line] : "";
     const p = found ? J.splitTask(raw) : null;
     const rules = this.rules();
-    const meta = (sid && this.usage?.meta?.get(sid)) || {};
+    const meta = (sid && this.sessions.meta?.get(sid)) || {};
     const { start, end } = J.sessionRecordSpan({
       segs: x?.segs, meta, saved: p, clockSpan: J.clockSpanFromLines(lines, found?.line ?? -1),
       kw, idleMinutes: Math.max(5, this.cfg.autoLogIdle || 10),
@@ -519,7 +528,7 @@ export class AutoLog {
       if (rec.key || rec.blockId || rec.skip) return d;
     }
     if (sawPrior) return today;
-    const meta = this.usage?.meta?.get(sid) || {};
+    const meta = this.sessions.meta?.get(sid) || {};
     const firstRoundAt = Array.isArray(meta.rounds) && meta.rounds[0]?.at ? meta.rounds[0].at : 0;
     const startMs = meta.startedAt || firstRoundAt || 0;
     if (startMs > 0) {
@@ -546,7 +555,8 @@ export class AutoLog {
     try {
       if (manual && this.p?._usageReady) await this.p._usageReady;
       const day = this.dayKey();
-      const rows = this.usage.summary(day)?.list?.filter(x => canWriteSession(this.usage, x.sid));
+      this._sessions = journalSessions(this.p);
+      const rows = this.sessions.list(day).filter(x => canWriteSession(this.usage, x.sid));
       if (!rows?.length) return report;
       let file = this.journalFile(day);
       if (file && this.cfg.ui?.deferJournalSetupPrompt) {
@@ -648,7 +658,7 @@ export class AutoLog {
         const originFile = this.journalFile(originDay);
         if (!originFile) continue;
         const shiftMin = Math.round(this.dayDiff(originDay, day) * 1440);
-        const originList = ((this.usage.summary(originDay) || {}).list || []).map((s) => ({ ...s }));
+        const originList = this.sessions.list(originDay).map((s) => ({ ...s }));
         const bySid = new Map(originList.map((s) => [s.sid, s]));
         for (const xToday of crossList) {
           const shiftedSegs = (xToday.segs || []).map(([a, b]) => [a + shiftMin, b + shiftMin]);
@@ -713,6 +723,8 @@ export class AutoLog {
         }
       }
       return report;
+    } finally {
+      this._sessions = null;
     }
   }
 
@@ -835,7 +847,7 @@ export class AutoLog {
           }
           const cur = found ? found.state : null;
           const manualState = found && J.isManualTaskState(this.cfg, text.split("\n")[found.line], rec.blockId);
-          const meta = this.usage.meta.get(x.sid) || {};
+          const meta = this.sessions.meta.get(x.sid) || {};
           const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
           const reactivated = !manualState && !justClaimedDone && cur === "done" && !(getAgentCapability(x.agent).reactivateRequiresArchivedDone && !rec.archivedDone) && this.isReactivated(x, rec, last, arch);
           if (manualState) {

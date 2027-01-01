@@ -248,10 +248,7 @@ function selectVisibleLines(lineNums, lines, mode = "latest1", summaryLines = []
   const count = { latest1: 1, latest3: 3, latest5: 5 }[mode];
   if (count) {
     const results = lineNums.filter((n) => /^(?:\s*(?:[-*+]|\d+[.)])\s+)?(?:💬\s|(?:第\d+轮|Round\s+\d+)[：:])/.test(lines[n]) && !/💬\s+累计总结[：:]/.test(lines[n]));
-    const round = n => {
-      const m = /<!-- ad-turn:[^:]+:(\d+) -->/.exec(lines[n]) || /(?:第(\d+)轮|Round\s+(\d+))[：:]/.exec(lines[n]);
-      return m ? +(m[1] || m[2]) : 0;
-    };
+    const round = n => J.displayedRound(lines[n]) || 0;
     const picked = results.length ? results.sort((a, b) => round(b) - round(a) || b - a).slice(0, count) : summaryLines;
     return merge(picked);
   }
@@ -284,8 +281,7 @@ function cleanRecordText(raw) {
 
 export function parseAiRecordRow(rawLine, childLines = [], agentNames = null) {
   const raw = String(rawLine || "");
-  const turnMatch = /<!-- ad-turn:[^:]+:(\d+) -->/.exec(raw) || /(?:第(\d+)轮|Round\s+(\d+))[：:]/.exec(raw);
-  const round = turnMatch ? Number(turnMatch[1] || turnMatch[2]) : null;
+  const round = J.displayedRound(raw);
   const link = J.parseLink(raw);
   const body = J.stripBoundSessionSuffix(cleanRecordText(raw).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""), link);
 
@@ -661,13 +657,13 @@ export function collectGroupSids(group, lines, blockMap) {
   return sids;
 }
 
-function roundStartedAt(plugin, rawLine, round, groupSids = []) {
+function roundStartedAt(plugin, rawLine, round, groupSids, resolveSource) {
   if (round == null || !groupSids.length) return 0;
-  let sid = groupSids[0];
-  if (groupSids.length > 1) {
-    sid = J.parseLink(rawLine)?.sid
-      || groupSids.find((id) => rawLine.includes(J.turnMarker(id, round)) || rawLine.includes(`<!-- ad-turn:${id}:${round} -->`))
-      || groupSids[0];
+  const marker = /<!-- ad-turn:([A-Za-z0-9_-]+):(\d+) -->/.exec(rawLine);
+  let sid = J.parseLink(rawLine)?.sid || groupSids[0];
+  if (marker) {
+    round = Number(marker[2]);
+    sid = resolveSource(marker[1]);
   }
   const metaRounds = plugin?.usage?.meta?.get?.(sid)?.rounds;
   if (Array.isArray(metaRounds)) {
@@ -740,12 +736,23 @@ export function footerMetaText(item) {
 
 export function buildGroupTableRows(group, entries, lines, plugin, { includeTime = false, blockMap = null, agentNames = null } = {}) {
   const groupSids = includeTime ? collectGroupSids(group, lines, blockMap || blockSessionMap(plugin)) : null;
+  const sources = new Map((groupSids || []).map(id => [J.shortSessionId(id), id]));
+  let indexed = false;
+  const resolveSource = id => {
+    if (!indexed && !sources.has(id)) {
+      for (const [sid, m] of plugin?.usage?.meta || []) {
+        if (m?.continuationOf) sources.set(J.shortSessionId(sid), sid);
+      }
+      indexed = true;
+    }
+    return sources.get(id) || id;
+  };
   return entries.map((entry) => {
     const parsed = parseAiRecordRow(lines[entry.line], entry.children, agentNames);
     return {
       ...parsed,
       line: entry.line,
-      startedAt: groupSids ? roundStartedAt(plugin, lines[entry.line], parsed.round, groupSids) : 0,
+      startedAt: groupSids ? roundStartedAt(plugin, lines[entry.line], parsed.round, groupSids, resolveSource) : 0,
       sig: [lines[entry.line], ...entry.children].join("\n"),
     };
   });

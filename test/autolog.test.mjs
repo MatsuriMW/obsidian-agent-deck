@@ -58,6 +58,66 @@ function fakePlugin(journal, list, meta = {}, cfg = {}, opts = {}) {
 }
 const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m - min, m]]; };
 
+{
+  const { AgentUsage } = await import("../src/tracking/readers.js");
+  const p = fakePlugin("手写备注 [[保留]]\n", [], {}, { autoLogGranularity: "round", autoLogDetail: "detailed", autoLogProvider: "api", autoLogApiUrl: "" });
+  const u = p.usage = new AgentUsage({ cfg: p.settings, settings: p.settings });
+  const start = startOfDay(Date.now(), p.settings) + 60 * 60000;
+  const ingest = (sid, row) => u.ingestJsonl(JSON.stringify({ sessionId: sid, ...row }), u.ensureFile(sid + ".jsonl", "claude"), new Set());
+  function turn(sid, n, parent = "") {
+    const timestamp = new Date(start + n * 60000).toISOString();
+    ingest(sid, { type: "user", uuid: "u" + n, timestamp, message: { content: "请求" + n },
+      ...(parent && { forkedFrom: { sessionId: parent, messageUuid: "origin" } }) });
+    ingest(sid, { type: "assistant", timestamp, message: { id: "a" + n, stop_reason: "end_turn",
+      usage: { output_tokens: 7 }, content: [{ type: "text", text: "回答" + n }] } });
+  }
+  turn("leaf", 35);
+  ingest("leaf", { type: "derived-from", v: 1, sessions: [{ type: "claude_code_session", id: "middle", via: "fork" }] });
+  turn("middle", 1, "root");
+  turn("middle", 15, "root");
+  turn("root", 1);
+  u.applyClaudeDesktop();
+  const al = new AutoLog(p);
+  al.nowMin = () => 96;
+  await al.run({ fallback: true });
+  assert.deepEqual(Object.keys(p.settings.autoLogState[p.day]), ["root"], p.journal);
+  assert.match(p.journal, /DOING/);
+  assert.deepEqual(p.journal.match(/回答\d+/g), ["回答35", "回答15", "回答1"]);
+  assert.equal(u.summary(p.day).out, 21);
+  assert.equal(u.meta.get("root").rounds.length, 1);
+  const sync = new JournalSync(p);
+  assert.deepEqual(sync.daySegmentsForSession("root").segs, [[61, 62], [75, 76], [95, 96]]);
+  turn("leaf", 36);
+  p.journal = sync.results(p.journal);
+  assert.match(p.journal, /第4轮：回答36/);
+  await al.run({ fallback: true });
+  assert.deepEqual(p.journal.match(/回答\d+/g), ["回答36", "回答35", "回答15", "回答1"]);
+  turn("late", 23, "middle");
+  await al.run({ fallback: true });
+  p.journal = sync.results(p.journal);
+  assert.deepEqual(p.journal.match(/回答\d+/g)?.sort(), ["回答1", "回答15", "回答23", "回答35", "回答36"]);
+  assert.ok(p.journal.includes(J.turnMarker("leaf", 2)));
+  assert.ok(p.journal.includes("手写备注 [[保留]]"));
+  const { buildGroupTableRows } = await import("../src/journal/ai-records.js");
+  const lines = p.journal.split("\n");
+  const line = lines.findIndex(s => s.includes("回答36"));
+  const [record] = buildGroupTableRows({ line: lines.findIndex(s => s.includes("DOING")), records: [line] },
+    [{ line, children: [] }], lines, p, { includeTime: true });
+  assert.equal(record.round, 4);
+  assert.equal(record.startedAt, start + 36 * 60000);
+  const { journalSessions } = await import("../src/journal/session-state.js");
+  turn("missing", 37, "orphan");
+  turn("cycle1", 38, "cycle2");
+  turn("cycle2", 39, "cycle1");
+  turn("remote", 40, "root");
+  u.meta.get("remote").remoteHost = "remote";
+  turn("background", 41, "root");
+  p.jobs = { job: { sessionId: "background", destination: "background" } };
+  const rows = journalSessions(p).list(p.day);
+  assert.deepEqual(rows.map(r => r.sid).sort(), ["background", "cycle1", "cycle2", "missing", "remote", "root"]);
+  assert.equal(rows.find(r => r.sid === "root").out, 35);
+}
+
 for (const wiki of [false, true]) {
   const prefix = name => wiki ? `[[${name}]]` : name;
   const clock = wiki ? "10:00-10:15 " : "";
