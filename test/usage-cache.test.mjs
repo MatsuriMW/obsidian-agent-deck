@@ -722,3 +722,57 @@ test("Claude 子代理元数据、状态、Token、交接、通知与侧问解�
   assert.equal(sub2.state, "fail");
   assert.equal(sub2.endAt, t2);
 });
+
+test("Claude fork metadata and harness delegation survive desktop refresh, cache upgrade and append", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-fork-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "child.jsonl");
+  const cache = usageCachePath(new AgentUsage(), dir);
+  const row = { type: "user", sessionId: "child", isSidechain: false, timestamp: new Date().toISOString(),
+    entrypoint: "opencode", promptSource: "sdk", message: { content: "继续" } };
+  const derived = { type: "derived-from", v: 1, sessionId: "child",
+    sessions: [null, { type: "claude_code_session", id: "root", via: "fork" }] };
+  fs.writeFileSync(file, JSON.stringify(derived) + "\n" + JSON.stringify(row) + "\n");
+  let u = new AgentUsage();
+  const read = () => u.readJsonl(file, "claude", fs.statSync(file), new Set());
+  await read();
+  const old = JSON.parse(u.cacheJSON());
+  old.v = 48;
+  delete old.meta[0][1].continuationOf;
+  fs.writeFileSync(usageCachePath(u, dir, old.v), zlib.gzipSync(JSON.stringify(old)));
+  u = new AgentUsage();
+  assert.ok(await u.loadCache(cache));
+  await read();
+  assert.equal(u.meta.get("child").continuationOf, "root");
+  await u.saveCache(cache);
+  u = new AgentUsage();
+  assert.ok(await u.loadCache(cache));
+  fs.appendFileSync(file, JSON.stringify({ ...row, type: "assistant", message: { id: "m", usage: { output_tokens: 5 } } }) + "\n");
+  await read();
+  u.applyClaudeDesktop();
+  assert.equal(u.meta.get("child").continuationOf, "root");
+  assert.equal(u.meta.get("child").out, 5);
+  assert.equal(u.isSubagentSession("child"), false);
+
+  const intro = "The user does not interact with this session. Your parent agent started it to inspect files.";
+  const add = (sessionId, patch, agent = "claude") => u.ingestJsonl(JSON.stringify({ ...row, sessionId, ...patch }),
+    u.ensureFile(sessionId + ".jsonl", agent), new Set());
+  add("fork", { forkedFrom: { sessionId: "child", messageUuid: "u-1" } });
+  assert.equal(u.meta.get("fork").continuationOf, "child");
+  add("fork", { ...derived, sessionId: "fork" });
+  add("fork", { forkedFrom: { sessionId: "child" } });
+  assert.equal(u.meta.get("fork").continuationOf, "root");
+  add("delegate", { message: { content: [{ type: "text", text: intro }] } });
+  add("ordinary", { message: { content: "<conversation-checkpoint>text" } });
+  add("ordinary", { message: { content: intro }, timestamp: new Date(Date.now() + 3000).toISOString() });
+  add("ordinary", { ...derived, sessionId: "ordinary", sessions: [{ type: "claude_code_session", via: "copy", id: "other" }] });
+  add("self", { forkedFrom: { sessionId: "self" } });
+  add("qoder", { forkedFrom: { sessionId: "root" } }, "qoder");
+  add("side", { isSidechain: true, forkedFrom: { sessionId: "root" } });
+  u.applyClaudeDesktop();
+  assert.equal(u.isSubagentSession("delegate"), true);
+  for (const sid of ["ordinary", "self", "qoder", "side"]) {
+    assert.equal(u.isSubagentSession(sid), false);
+    assert.equal(u.meta.get(sid)?.continuationOf, undefined);
+  }
+});

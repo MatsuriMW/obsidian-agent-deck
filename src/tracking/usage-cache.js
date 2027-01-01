@@ -15,8 +15,8 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 48;
-const PREVIOUS_SCOPED_VERSION = 47;
+export const USAGE_CACHE_VERSION = 49;
+const PREVIOUS_SCOPED_VERSIONS = [48, 47];
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -269,7 +269,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
   const curCutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
   // Old cutoff-only partitions may have been written by either generation.
   const legacy = LEGACY_CACHE_VERSIONS.includes(data?.v);
-  if (!data || (!legacy && data.v !== PREVIOUS_SCOPED_VERSION && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
+  if (!data || (!legacy && !PREVIOUS_SCOPED_VERSIONS.includes(data.v) && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
   const migrate = legacy && data.v < 46;
   // The shared legacy key cannot prove which vault last wrote it. Only seed the
   // host with sessions already present in this vault's daily usage history.
@@ -281,7 +281,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
   usage.meta = new Map();
   usage.subagentSids = new Set();
   usage.sideQuestionSids = new Set();
-  let prunedLegacy = legacy || data.v === PREVIOUS_SCOPED_VERSION;
+  let prunedLegacy = data.v !== USAGE_CACHE_VERSION;
   const droppedSids = new Set();
   for (const entry of data.files) {
     if (!entry || !entry.p) continue;
@@ -298,6 +298,11 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
       if (fc.lives instanceof Map) for (const k of fc.lives.keys()) droppedSids.add(k);
       prunedLegacy = true;
       continue;
+    }
+    // Reuse the full reread path for old Claude transcripts, retaining usage if the source is gone.
+    if (data.v < 49 && fc.agent === "claude" && !fc.sub && fc.size && /\.jsonl$/i.test(fc.path)) {
+      fc.compacted = true;
+      fc.mtime = 0;
     }
     if (isCodexLog(fc.agent) && (migrate || missingLocalLog(fc))) {
       fc.pendingReplay = true;
@@ -407,13 +412,14 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
 
 export async function loadUsageCache(usage, file, legacyDays) {
   try {
-    const raw = await fsp.readFile(file).catch(error => {
+    const raw = await fsp.readFile(file).catch(async error => {
       if (error.code !== "ENOENT" || pathKey(file) !== pathKey(usageCachePath(usage, path.dirname(file)))) throw error;
       const dir = path.dirname(file);
-      return fsp.readFile(usageCachePath(usage, dir, PREVIOUS_SCOPED_VERSION)).catch(previous => {
-        if (previous.code !== "ENOENT") throw previous;
-        return fsp.readFile(path.join(dir, "usage-cache.json.gz"));
-      });
+      for (const version of PREVIOUS_SCOPED_VERSIONS) {
+        try { return await fsp.readFile(usageCachePath(usage, dir, version)); }
+        catch (previous) { if (previous.code !== "ENOENT") throw previous; }
+      }
+      return fsp.readFile(path.join(dir, "usage-cache.json.gz"));
     });
     const data = JSON.parse((await gunzipAsync(raw)).toString("utf8"));
     return hydrateUsageFromParsed(usage, data, legacyDays);
@@ -453,7 +459,10 @@ export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage),
   try {
     let loaded = db.loadUsageCache(cacheKey);
     if (!loaded && legacyDays !== null && cacheKey === usageCacheKey(usage)) {
-      loaded = db.loadUsageCache(usageCacheKey(usage, PREVIOUS_SCOPED_VERSION));
+      for (const version of PREVIOUS_SCOPED_VERSIONS) {
+        loaded = db.loadUsageCache(usageCacheKey(usage, version));
+        if (loaded) break;
+      }
       if (!loaded) {
         loaded = db.loadUsageCache(`cutoff:${usage.cfg?.dayCutoff || 0}`);
         if (!loaded || !LEGACY_CACHE_VERSIONS.includes(loaded.kv.v)) return false;
