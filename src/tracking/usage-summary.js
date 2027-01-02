@@ -82,6 +82,7 @@ export function buildFilesBySid(files) {
 
 export function summarizeDay(usage, key) {
   const sessions = new Map();
+  const dayFiles = [];
   const asked = {};
   let prompts = 0;
   for (const fc of usage.files.values()) {
@@ -93,6 +94,7 @@ export function summarizeDay(usage, key) {
     }
     const day = fc.days.get(key);
     if (!day) continue;
+    dayFiles.push(fc);
     let fileHasVisible = false;
     for (const [sid, s] of day.sess) {
       if (usage.delegatedOwnerOf(sid, s.agent || fc.agent)) continue;
@@ -165,8 +167,7 @@ export function summarizeDay(usage, key) {
   res.segs = unionSegs(spans);
   res.wall = Math.round(res.segs.reduce((n, [a, b]) => n + b - a, 0));
   const seen = new Set();
-  for (const fc of usage.files.values()) {
-    if ((!fc.lives?.size && fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) || !fc.days.has(key)) continue;
+  for (const fc of dayFiles) {
     for (const [id, m] of fc.msgs) {
       if (m.key !== key || seen.has(id) || usage.delegatedOwnerOf(m.sid, fc.agent)) continue;
       seen.add(id);

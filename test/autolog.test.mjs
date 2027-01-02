@@ -1997,3 +1997,45 @@ for (const wiki of [false, true]) {
 }
 assert.equal(fail, 0, `${fail} AutoLog check(s) failed`);
 });
+
+test("journal lookup keeps link, block, turn and title priority across fenced and duplicate lines", () => {
+  const sid = "11111111-2222-3333-4444-555555555555";
+  const link = J.linkLine("  ", "codex", "显式绑定", sid);
+  const note = [
+    "~~~", "- TODO 示例 ^target", link, "~~~",
+    "- PAUSED 同名", "  - 第1轮：记录 " + J.turnMarker(sid, 1),
+    "- TODO 前缀 ^target-more", "- ⏱ 手写 ^target",
+    "- DOING 手改标题 ^target", "- TODO 同名 ^target",
+    "- PAUSED 显式绑定",
+  ].join("\r\n");
+  const linked = note + "\r\n" + link;
+  assert.equal(J.findTask(linked, "同名", "target", sid).line, 10);
+  assert.equal(J.findTask(note, "同名", "target", sid).line, 8);
+  assert.equal(J.findTaskByBlockId(note, "target").line, 8);
+  assert.equal(J.findTask(note, "同名", "missing", sid).line, 4);
+  assert.equal(J.findSessionTask(note, sid).line, 4);
+  assert.equal(J.findTask(note, "同名").line, 9);
+  assert.equal(J.kwLine("- 第1轮：用户块 ^123456").blockId, "123456");
+  assert.equal(J.kwLine("- 第1轮：自动记录"), null);
+});
+
+test("cleanup recognizes every done form and leaves active, deferred and fenced identifiers intact", () => {
+  const id = J.makeBlockId("end");
+  const child = J.makeBlockId("active");
+  const marker = J.turnMarker("end", 1);
+  const statuses = new Map([["✅", { type: "DONE" }]]);
+  for (const kw of [...J.DONE_KWS, "done", "[x]", "[-]", "[✅]"]) {
+    const line = `- ${kw} 🤖 收尾 ^${id}`;
+    const rest = [`  - DOING 继续 ^${child}`, "~~~", line, "~~~"];
+    const note = [line, "  - 第1轮：记录 " + marker, ...rest].join("\r\n");
+    const cleaned = J.cleanCompletedIdentifiers(note, new Set(), null, statuses);
+    assert.equal(cleaned, [`- ${kw} 🤖 收尾`, "  - 第1轮：记录", ...rest].join("\r\n"));
+    assert.equal(J.cleanCompletedIdentifiers(note, new Set(), null, statuses, { deferIds: new Set([id]) }), note);
+  }
+  assert.equal(J.cleanCompletedIdentifiers("a\nb\r\nc"), "a\r\nb\r\nc");
+});
+
+test("a completed parent with no title stops owning records after its last identifier is stripped", () => {
+  const child = "  - 📋 手写 " + J.turnMarker("child", 1);
+  assert.equal(J.cleanCompletedIdentifiers("- CANCELED ^ad-old\n" + child), "- CANCELED\n" + child);
+});

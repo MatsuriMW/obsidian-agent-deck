@@ -1,6 +1,7 @@
 import esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { syncMenuBarSwift } from "./scripts/sync-menubar-swift.mjs";
 import { MOBILE_CLOSURE_BANNER, createMobileNodeBridgePlugin } from "./scripts/esbuild-mobile-shims.mjs";
@@ -97,7 +98,10 @@ function embedRuntimeMemoryScripts(build) {
       for (const input of Object.keys(metafile.inputs)) watchFiles.add(path.resolve(input));
       return file.text;
     });
-    const payload = gzipSync(JSON.stringify(texts), { level: 9 }).toString("base64");
+    const payload = {
+      compressed: gzipSync(JSON.stringify(texts), { level: 9 }).toString("base64"),
+      hashes: texts.map(text => createHash("sha256").update(text).digest("hex")),
+    };
     return { contents: `export default ${JSON.stringify(payload)};`, watchFiles: [...watchFiles] };
   });
 }

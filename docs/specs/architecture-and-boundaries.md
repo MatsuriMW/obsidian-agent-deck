@@ -31,6 +31,7 @@
 │   ├── native/                    # Linux treeland helper
 │   └── main.js, constants.js, i18n.js, agent-registry.js, data-paths.js, security.js, llm.js, menubar.swift
 ├── scripts/
+│   ├── bench-plugin.mjs           # 隔离测量插件启动、扫描与日记，跨包比对输出
 │   ├── bench-jsonl-search.mjs     # JSONL/FTS 基准七问
 │   ├── build-native.mjs           # Linux helper 构建
 │   ├── check-dead-ratchet.mjs     # knip 死导出棘轮（knip-baseline.json）
@@ -55,7 +56,7 @@
 
 | 构建产物 | 正本入口 | 版本 / 体积上限 | 说明 |
 | --- | --- | --- | --- |
-| `main.js` | `src/main.js` | `<= 4.2 MiB` | CJS 插件包，内嵌压缩的两份独立记忆脚本，启用时原子安装到插件目录 |
+| `main.js` | `src/main.js` | `<= 4.2 MiB` | CJS 插件包，内嵌压缩的两份记忆脚本及各自的 SHA-256。启动时核对文件内容，仅在缺失或不匹配时解压并原子安装受影响的脚本 |
 | `styles.css` | `src/styles/index.css` | `<= 512 KiB` | Chrome 108 目标；严格遵循 `base → views → motion` 级联 |
 | `scripts/memory-query.mjs` | `src/context-core/cli.js` | `MEMORY_QUERY_ASSET_VERSION = 32` | ESM CLI：`context-brief`、`memory-inspect`、`task-checkpoint`、`mcp-stats`、`memory`/`share-*`/`handoff-*`/`vault-*`/`mcp-*` 与 Hook |
 | `scripts/memory-mcp.mjs` | `src/context-core/lang.js`, `src/context-core/mcp-catalog.js`, `src/context-core/mcp.js` | `MEMORY_MCP_ASSET_VERSION = 31` | ESM stdio MCP v2（8/6 工具，`memory-only` 4/3，Annotations、`instructions`、CAS 与脱敏遥测） |

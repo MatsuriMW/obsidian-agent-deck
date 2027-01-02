@@ -3,6 +3,7 @@
 import { memoryPaths } from "../data-paths.js";
 import fs from "fs";
 import path from "path";
+import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { MarkdownView, Modal, Notice } from "obsidian";
 import { dayKeyToday } from "../constants.js";
@@ -166,10 +167,11 @@ export function installRuntimeMemoryScripts(plugin, payload = runtimeScriptPaylo
   if (!isPathContainedIn(vault, pluginDir, { caseInsensitive: process.platform === "win32" }) || fs.lstatSync(scriptsDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error("Agent Deck runtime scripts directory must be inside the vault");
   }
-  const scripts = JSON.parse(gunzipSync(Buffer.from(payload, "base64")).toString("utf8"));
+  let scripts;
   for (const [i, name] of ["memory-query.mjs", "memory-mcp.mjs"].entries()) {
     const file = path.join(scriptsDir, name);
-    if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(file, "utf8") === scripts[i]) continue;
+    if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() && createHash("sha256").update(fs.readFileSync(file)).digest("hex") === payload.hashes[i]) continue;
+    scripts ??= JSON.parse(gunzipSync(Buffer.from(payload.compressed, "base64")).toString("utf8"));
     writeAtomicSync(file, scripts[i], 0o755);
   }
 }

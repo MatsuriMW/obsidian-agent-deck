@@ -333,6 +333,7 @@ export class AgentUsage {
   }
 
   delegatedOwnerOf(sid, selfAgent = "") {
+    if (!this.delegatedOwners.size) return null;
     let cur = String(sid || "").trim();
     if (!cur) return null;
     const visited = new Set();
@@ -353,6 +354,7 @@ export class AgentUsage {
   }
 
   _specificOwnerOf(sid, ownerAgent) {
+    if (!this.delegatedOwners.size) return "";
     let cur = String(sid || "").trim();
     if (!cur || !this.enabled(ownerAgent)) return "";
     const visited = new Set();

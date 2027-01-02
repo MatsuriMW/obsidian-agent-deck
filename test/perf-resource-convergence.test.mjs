@@ -411,3 +411,24 @@ test("hidden ProjectTaskBoardView, scheduled-delegation cache, MemoryGraphView c
   assert.equal(buildCount, 1);
   assert.equal(aliveChecks, 0, "direct update() skips pgrep alive check when IPC clients are connected");
 });
+
+test("day totals reuse file eligibility and follow ownership changes on the next summary", () => {
+  const usage = new AgentUsage({ cfg: DEFAULTS, settings: { ...DEFAULTS, agents: { orca: true } } });
+  const sid = "local-child";
+  const file = usage.ensureFile(sid + ".jsonl", "claude");
+  const day = "2027-01-01";
+  const row = { agent: "claude", cwd: "/demo", proj: "demo", text: "prompt", ts: [20, 25] };
+  file.days.set(day, { sess: new Map([[sid, row]]), prompts: 1 });
+  file.msgs.set("msg", { key: day, sid, out: 7, fresh: 9, cached: 0 });
+  usage.meta.set(sid, { sid, agent: "claude", parentSid: "parent" });
+  let walks = 0;
+  const parentOf = usage.parentSidOf.bind(usage);
+  usage.parentSidOf = key => { walks++; return parentOf(key); };
+  const visible = usage.summary(day);
+  assert.equal(visible.out, 7);
+  assert.equal(walks, 0, "an empty owner map cannot hide any ancestor");
+  usage.delegatedOwners.set("parent", new Map([["orca", "owner"]]));
+  assert.equal(usage.summary(day), null);
+  usage.delegatedOwners.delete("parent");
+  assert.deepEqual(usage.summary(day), visible);
+});
