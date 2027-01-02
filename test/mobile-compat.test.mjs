@@ -45,6 +45,7 @@ test("bundled main.js boots cleanly in a zero-Node Obsidian Mobile environment",
   const constantsText = fs.readFileSync(path.join(ROOT, "src/constants.js"), "utf8");
   const mqVer = Number(/MEMORY_QUERY_ASSET_VERSION\s*=\s*(\d+)/.exec(constantsText)?.[1] || 1);
   const mcpVer = Number(/MEMORY_MCP_ASSET_VERSION\s*=\s*(\d+)/.exec(constantsText)?.[1] || 1);
+  const scripts = [`// ${mqVer}`, `// ${mcpVer}`];
   const stubAsset = (contents) => ({ contents, loader: "js" });
 
   const built = await esbuild.build({
@@ -66,7 +67,10 @@ test("bundled main.js boots cleanly in a zero-Node Obsidian Mobile environment",
         name: "test-assets",
         setup(b) {
           b.onLoad({ filter: /[/\\]memory-script-payload\.js$/ }, () =>
-            stubAsset(`export default ${JSON.stringify(gzipSync(JSON.stringify([`// ${mqVer}`, `// ${mcpVer}`])).toString("base64"))};`),
+            stubAsset(`export default ${JSON.stringify({
+              compressed: gzipSync(JSON.stringify(scripts)).toString("base64"),
+              hashes: scripts.map(text => crypto.createHash("sha256").update(text).digest("hex")),
+            })};`),
           );
           b.onLoad({ filter: /[/\\]scan-worker-payload\.js$/ }, () =>
             stubAsset(`export default ${JSON.stringify(gzipSync("module.exports = {};").toString("base64"))};`),

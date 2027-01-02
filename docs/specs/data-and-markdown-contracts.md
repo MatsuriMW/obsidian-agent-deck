@@ -22,7 +22,7 @@
   - 用户输入清洗走 `src/core/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
   - 日记仅写 `HH:mm`（不写日期），按 `dayCutoff` 分割：跨日延续会话保留起始日原条目并合并时段，当天 AI 区幂等补写 `- 📎 续聊 [[<起始日>#^<blockId>|<标题>]] · <span?> · <轮次?> · <Agent> <!-- ad-cont:<短会话号>:<hash> -->`（缺块号补 6 位永久块锚；起始日非 `DONE` 自动条目随客户端标题修订同步时，未手改的 `ad-cont:` 别名与签名同步刷新；今日渲染只读实时进度 `.ad-prog[data-continuation="1"]` 显示轮次/状态/步骤/token 且点击直达会话，手改保留，Dreaming 与螺旋跳过）；零点后新对话写入新一天。
   - 后台回答按清理后正文计数：`<= 1200` 字直写子块；`> 1200` 字按会话合并追加至 `Agent Deck/归档/对话/YYYY-MM/YYYY-MM-DD-标题.md`（冲突补短码，`## 第 N 轮` 幂等追加不覆写前轮手改），子块写本地一句话结论 + `#第 N 轮` 双链（无追踪注释、不另调模型）。普通结论默认 `350` 字，与 `1200` 字独立。
-- **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
+- **会话认领** `findTask()` 按深链、块号、轮次或摘要注释、标题顺序查找。跳过围栏，前三项只解析候选行。建项前用 `findSessionTask` 认领。仅当本轮对话已全记录时复用 `DONE` 条目，续聊新建。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
 - **AI 结论行格式与图标渲染（`src/ui/record-views/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（无 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
 - **轮次文本不跨轮泄漏（`startRound`）**：`src/tracking/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
@@ -38,7 +38,7 @@
   - Codex 首个显式 ID 优先。换 ID 清旧元数据和子会话标记。仅余缺源或回放失败日志时留用量，暂停写回与归档。
   - `AgentUsage.isSubagentSession(sid)` 供 `AutoLog`、`JournalSync`、`Delegator.resolveHandoffs` 跳过子代理（保留 token）；Claude `fc.sub` 不反标母会话；Cursor 早退前绑定父子；Antigravity 从首条 `SYSTEM_MESSAGE`（`step_index === 0`）提取 `parentSid`。
   - 父会话归档/取消归档在统一追踪层沿父链（最多 8 跳、带环保护且不写子会话持久集）即时传递；父任务下已完成纯记录子代理子块由母块记录组吸收并随「更多 / 收起」折叠；`JournalSync.kidState` 将 `error` 子代理标 `FAILED`。
-- **聚合端统一去重（`delegatedOwners`）**：T3 Code、Cindy、Orca 将底层转发会话接入 `AgentUsage.delegatedOwners`（支持沿父链最多 5 跳向上传递），在扫描、汇总、日记、看板、派发与设置页统计中全局去重，关闭聚合端后底层会话立即恢复；首次初始化与单卡重扫走 `mergeDelegatedOwners`，全量强扫/`rebuildUsage()` 前执行 `delegatedOwners.clear()`。
+- **聚合去重** T3 Code、Cindy、Orca 共用 `AgentUsage.delegatedOwners`，空表免查，否则沿父链最多 5 跳。日汇总复用当日文件顺序，逐条去重。关闭聚合端立即恢复底层会话。初始化和单卡重扫用 `mergeDelegatedOwners`，全量强扫或 `rebuildUsage()` 前执行 `delegatedOwners.clear()`。
 - **Muse 主动推送过滤**：`museTrackProactive` 默认 `false`，经 `nonProactiveIds` 仅追踪用户触发的多气泡回复链，过滤定时简报与主动推送。
 - **DOING 时段、运行态与归档重激活**：
   - `DOING` 算至最近刷新（停下取 `Math.max(meta.lastAt, roundLastAt)`），`⏱` 仅写实测时段（`showTimeRange: true` 时停等/阻塞态同补 `- ⏱`）；`JournalSync`/`archivePastDays` 回写旧日按 `originDay` 拼未拆分续段（`+1440`）；Antigravity 闲置 `server restart` 后无工具应答不计入时段/token/复活。全归档才置 `DONE`，保留人工锁与 `🔗`。

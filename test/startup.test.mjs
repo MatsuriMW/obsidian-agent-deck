@@ -10,6 +10,7 @@ const { default: fs } = await import('node:fs');
 const { default: path } = await import('node:path');
 const { default: os } = await import('node:os');
 const { gzipSync } = await import('node:zlib');
+const { createHash } = await import('node:crypto');
 const { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine, extractAntigravityPromptPath } = await import('../src/tracking/agent-ingestors.js');
 const { inferWorkspaceRoot, projectName } = await import('../src/tracking/readers.js');
 const { SessionTitleManager, parseSessionTitleReply } = await import('../src/tracking/session-titles.js');
@@ -25,14 +26,25 @@ const {default: AgentDeckPlugin, AgentUsage, UsageStore, installRuntimeMemoryScr
     const pluginDir = path.join(vaultPath, '.obsidian', 'plugins', 'agent-deck');
     fs.mkdirSync(pluginDir, { recursive: true });
     const scripts = ['// query\n', '// mcp\n'];
-    const payload = gzipSync(JSON.stringify(scripts)).toString('base64');
+    let decodes = 0;
+    const payload = {
+      hashes: scripts.map(text => createHash("sha256").update(text).digest("hex")),
+      get compressed() {
+        decodes++;
+        return gzipSync(JSON.stringify(scripts)).toString('base64');
+      },
+    };
     const paths = ['memory-query.mjs', 'memory-mcp.mjs'].map((name) => path.join(pluginDir, 'scripts', name));
     installRuntimeMemoryScripts({ vaultPath, pluginDir }, payload);
     assert.deepEqual(paths.map((file) => fs.readFileSync(file, 'utf8')), scripts);
-    fs.writeFileSync(paths[1], '// stale\n');
+    assert.equal(decodes, 1);
+    installRuntimeMemoryScripts({ vaultPath, pluginDir }, payload);
+    assert.equal(decodes, 1, 'matching scripts need no decompression');
+    fs.writeFileSync(paths[1], '// xyz\n');
     fs.utimesSync(paths[0], new Date(0), new Date(0));
     installRuntimeMemoryScripts({ vaultPath, pluginDir }, payload);
     assert.deepEqual(paths.map((file) => fs.readFileSync(file, 'utf8')), scripts);
+    assert.equal(decodes, 2, 'same-size stale script must be repaired');
     assert.equal(fs.statSync(paths[0]).mtimeMs, 0, 'do not rewrite a matching script');
   } finally {
     fs.rmSync(vaultPath, { recursive: true, force: true });

@@ -194,11 +194,17 @@ export function collectOwnedCleanupIds({ cfg = null, usage = null, jobs = null }
   return out;
 }
 
+// A custom checkbox can also resolve to DONE. Let kwLine decide all candidates.
+const MAY_HAVE_DONE = new RegExp(`(?:${DONE_KWS.join("|")})(?=\\s|$)|\\[[^\\r\\n]\\]`, "iu");
+
 // Only generated identifiers in completed AI tasks are removed. Links and user
 // blocks remain usable; active nested tasks and fenced examples keep their IDs.
 export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses, { deferIds = null, onlyOwnedIds = null } = {}) {
   const eol = detectEol(text);
-  const lines = normalizeEol(text).split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
+  const norm = normalizeEol(text);
+  if (!MAY_HAVE_DONE.test(norm)) return eol === "\n" ? norm : norm.replace(/\n/g, eol);
+  const lines = norm.split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
+  const keywords = new Map();
   const deferredParents = deferIds?.size ? new Set() : null;
   const checkOwned = onlyOwnedIds instanceof Set;
   const ownedParents = checkOwned ? new Set() : null;
@@ -213,6 +219,7 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds 
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i)) continue;
     const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
+    if (k) keywords.set(i, k.kw);
     if (k && (k.body.startsWith("🤖") || isDeckBlockId(k.blockId) || trackedIds.has(k.blockId))) ai.add(i);
     if (deferredParents && k && deferIds.has(k.blockId)) deferredParents.add(i);
     if (ownedParents && k && matchesOwnedBlockId(k.blockId)) ownedParents.add(i);
@@ -227,14 +234,18 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds 
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i) || !lines[i].trim()) continue;
     while (stack.length && width(lines[stack.at(-1)]) >= width(lines[i])) stack.pop();
-    const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
-    if (k && (k.kw || ai.has(i)) && !record(lines[i])) stack.push(i);
+    const kw = keywords.get(i);
+    if (kw !== undefined && (kw || ai.has(i)) && !record(lines[i])) stack.push(i);
     const parent = stack.at(-1);
-    if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent], taskStatuses) || deferredParents?.has(parent)) continue;
+    if (parent === undefined || !ai.has(parent) || !DONE_KWS.includes(keywords.get(parent)) || deferredParents?.has(parent)) continue;
     if (ownedParents && !ownedParents.has(parent)) continue;
     if (i !== parent && !record(lines[i])) continue;
     const id = blockIdOf(lines[i]);
-    if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) lines[i] = stripBlockId(lines[i]);
+    if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) {
+      lines[i] = stripBlockId(lines[i]);
+      // The block ID may have been the parent's entire body.
+      if (i === parent) keywords.set(i, kwLine(lines[i], taskStatuses)?.kw);
+    }
     if (record(lines[i])) lines[i] = lines[i].replace(RECORD_PROVENANCE_RE, "");
   }
   return lines.join(eol);
@@ -714,6 +725,7 @@ export function rewriteTaskLineStatus(
 
 // 日记里的任务正文和状态（跳过 🔗 / ⏱ / 💬 / ❓ / 📋 / 🤖 记号行）
 export function kwLine(raw, taskStatuses) {
+  if (typeof raw === "string" && !raw.includes("^") && RECORD_ICON_RE.test(raw)) return null;
   let s = String(raw || "").replace(/\r+$/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\s+/, "").replace(STAMP_RE, "");
   let kw = "";
   const cb = CHECKBOX_RE.exec(s);
@@ -851,25 +863,34 @@ export function taskLineAt(lines, at) {
   return -1;
 }
 
-export function taskItems(text) {
+function taskItemAt(lines, fenced, line) {
+  const raw = lines[line];
+  if (fenced.has(line) || !LIST_RE.test(raw)) return null;
+  const k = kwLine(raw);
+  if (!k) return null;
+  const state = DONE_KWS.includes(k.kw) ? "done"
+    : /^(DOING|NOW|IN-PROGRESS)$/.test(k.kw) || AGENT_KW_RE.test(k.kw) ? "doing"
+    : PAUSED_KWS.includes(k.kw) ? "paused" : "open";
+  return { line, kw: k.kw, body: k.body, key: workKey(k.body), auto: k.body.startsWith(AUTO_MARK.trim()), blockId: k.blockId || "", indent: width(raw), state };
+}
+
+function collectTaskItems(lines, fenced) {
   const out = [];
-  const lines = String(text || "").split(/\r?\n/);
-  const fenced = fencedLines(lines);
   for (let i = 0; i < lines.length; i++) {
-    if (fenced.has(i) || !LIST_RE.test(lines[i])) continue;
-    const k = kwLine(lines[i]);
-    if (!k) continue;
-    const st = DONE_KWS.includes(k.kw) ? "done"
-      : /^(DOING|NOW|IN-PROGRESS)$/.test(k.kw) || AGENT_KW_RE.test(k.kw) ? "doing"
-      : PAUSED_KWS.includes(k.kw) ? "paused" : "open";
-    out.push({ line: i, kw: k.kw, body: k.body, key: workKey(k.body), auto: k.body.startsWith(AUTO_MARK.trim()), blockId: k.blockId || "", indent: width(lines[i]), state: st });
+    const item = taskItemAt(lines, fenced, i);
+    if (item) out.push(item);
   }
   return out;
 }
 
+export function taskItems(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  return collectTaskItems(lines, fencedLines(lines));
+}
+
 export function findTaskByBlockId(text, blockId) {
   if (!blockId) return null;
-  return taskItems(text).find((i) => i.blockId === blockId) || null;
+  return findTask(text, "", blockId);
 }
 
 export function uniqueTaskLine(lines, blockId, originalLine = "") {
@@ -887,9 +908,9 @@ export function uniqueTaskLine(lines, blockId, originalLine = "") {
 }
 
 // 这一块是不是这个会话的：🔗 链接，或者子行里留下的 ad-turn / ad-summary 注释（DSH 没有深链）。
-export const ownedBySession = (lines, sid, { linkOnly = false } = {}) => {
+export const ownedBySession = (lines, sid, { linkOnly = false, fenced = fencedLines(lines) } = {}) => {
   if (!sid) return -1;
-  const short = shortSessionId(sid), fenced = fencedLines(lines);
+  const short = shortSessionId(sid);
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i)) continue;
     const link = parseLink(lines[i]);
@@ -904,32 +925,39 @@ export const ownedBySession = (lines, sid, { linkOnly = false } = {}) => {
 // 只按会话认领，不猜标题：已经建过这一项的会话（哪怕标题被改、块号被清）也认得回来。
 export function findSessionTask(text, sid = "") {
   if (!sid) return null;
-  const owner = ownedBySession(String(text || "").split(/\r?\n/), sid);
-  return owner >= 0 ? taskItems(text).find((i) => i.line === owner) || null : null;
+  const lines = String(text || "").split(/\r?\n/);
+  return sessionTaskAt(lines, fencedLines(lines), sid, false);
+}
+
+function sessionTaskAt(lines, fenced, sid, linkOnly) {
+  const owner = ownedBySession(lines, sid, { linkOnly, fenced });
+  return owner >= 0 ? taskItemAt(lines, fenced, owner) : null;
 }
 
 // 这一行现在是什么状态（优先按显式 🔗 sid，其次按 ^blockId，再按轮次/摘要注释，最后按 key）；找不到返回 null
 export function findTask(text, key, blockId = "", sid = "") {
-  const items = taskItems(text);
-  const lines = sid && (text.includes(sid) || text.includes("🔗") || text.includes("<!-- ad-"))
-    ? String(text || "").split(/\r?\n/) : null;
-  if (lines && text.includes("🔗")) {
-    const linked = ownedBySession(lines, sid, { linkOnly: true });
-    const hit = linked >= 0 ? items.find((i) => i.line === linked) : null;
+  const raw = String(text || "");
+  const lines = raw.split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  if (sid && raw.includes("🔗")) {
+    const hit = sessionTaskAt(lines, fenced, sid, true);
     if (hit) return hit;
   }
   if (blockId) {
-    const byId = items.find((i) => i.blockId === blockId);
-    if (byId) return byId;
+    const token = "^" + blockId;
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].includes(token)) continue;
+      const item = taskItemAt(lines, fenced, i);
+      if (item?.blockId === blockId) return item;
+    }
   }
-  if (lines) {
-    const owner = ownedBySession(lines, sid);
-    const hit = owner >= 0 ? items.find((i) => i.line === owner) : null;
+  if (sid && (raw.includes(sid) || raw.includes("🔗") || raw.includes("<!-- ad-"))) {
+    const hit = sessionTaskAt(lines, fenced, sid, false);
     if (hit) return hit;
   }
   if (!key) return null;
   const k = workKey(key);
-  const hits = items.filter((i) => i.key === k);
+  const hits = collectTaskItems(lines, fenced).filter((i) => i.key === k);
   return hits.find((i) => i.state === "open") || hits.find((i) => i.state === "doing") || hits[0] || null;
 }
 
