@@ -45,7 +45,7 @@ import { registerTaskStatusMenu } from "./ui/keyword/task-status.js";
 import { ManagedTimers, CircuitBreaker, safeRun } from "./core/runtime-guard.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { renderTaskBoards } from "./ui/fractal-board/fractal-board.js";
-import { compactSettledUsage, loadUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey, usageCachePath } from "./tracking/usage-cache.js";
+import { compactSettledUsage, restoreUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey, usageCachePath } from "./tracking/usage-cache.js";
 import { migrateLegacyRemoteHostIds } from "./remote-ssh/config.js";
 import { hygieneProjectRegistry } from "./projects/folders.js";
 import { ScanWorkerClient } from "./tracking/scan-worker-client.js";
@@ -220,17 +220,17 @@ export default class AgentDeckPlugin extends Plugin {
       await this.store.load(this.usageFile);
       if (this._unloaded) return;
       if (this.isLocalTrackingEnabled()) {
-        let loaded = this.localStateDb?.isOpen?.() ? loadUsageCacheSqlite(this.usage, this.localStateDb, undefined, this.store.days) : false;
+        let loaded = this.localStateDb?.isOpen?.() ? restoreUsageCacheSqlite(this.usage, this.localStateDb, this.store.days) : false;
         if (!loaded) {
           loaded = await this.usage.loadCache(this.usageCacheFile, this.store.days);
           if (loaded && !this._unloaded && this.localStateDb?.isOpen?.()) {
             saveUsageCacheSqlite(this.usage, this.localStateDb);
           }
-        }
-        if (this._unloaded) return;
-        if (loaded && compactSettledUsage(this.usage).changed) this.usage.dirty = true;
-        if (this.usage.dirty && !(this.usage.hasPendingInvalidatedDays ? this.usage.hasPendingInvalidatedDays() : this.usage._invalidatedDays?.size) && this.localStateDb?.isOpen?.()) {
-          if (saveUsageCacheSqlite(this.usage, this.localStateDb)) this.usage.dirty = false;
+          if (this._unloaded) return;
+          if (loaded && compactSettledUsage(this.usage).changed) this.usage.dirty = true;
+          if (this.usage.dirty && !(this.usage.hasPendingInvalidatedDays ? this.usage.hasPendingInvalidatedDays() : this.usage._invalidatedDays?.size) && this.localStateDb?.isOpen?.()) {
+            if (saveUsageCacheSqlite(this.usage, this.localStateDb)) this.usage.dirty = false;
+          }
         }
         if (loaded && !this._unloaded && this.localStateDb?.isOpen?.()) {
           this.localStateDb.pruneStaleUsageCaches?.({ keepKeys: [usageCacheKey(this.usage)] });

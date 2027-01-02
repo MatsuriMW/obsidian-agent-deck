@@ -1,6 +1,6 @@
 // Codex CLI / Desktop JSONL session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import { diffCodexTokenUsage, extractCodexTokenSnapshot } from "./transcript-usage-core.js";
 import {
   finishRound,
@@ -72,9 +72,9 @@ export function ingestCodexLine(ctx, line, fc, touched) {
       const rawText = (Array.isArray(p.content) ? p.content : []).filter((b) => b && b.type === "input_text").map((b) => b.text || "").join("");
       const btw = parseBtwPrompt(rawText);
       const text = btw.text;
-      if (text && isPromptText(rawText)) {
+      if (text && isParsedPrompt(btw)) {
         day.prompts++;
-        startRound(fc, ms, rawText, String(ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
+        startRound(fc, ms, rawText, String(ms), v, "", btw);
         v.turns = fc.rounds ? fc.rounds.list.length : 0;
         v.rounds = fc.rounds ? fc.rounds.list : [];
         if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);

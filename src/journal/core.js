@@ -925,7 +925,10 @@ export const ownedBySession = (lines, sid, { linkOnly = false, fenced = fencedLi
 // 只按会话认领，不猜标题：已经建过这一项的会话（哪怕标题被改、块号被清）也认得回来。
 export function findSessionTask(text, sid = "") {
   if (!sid) return null;
-  const lines = String(text || "").split(/\r?\n/);
+  const raw = String(text || "");
+  // An encoded link can own a task without containing either literal ID.
+  if (!raw.includes("%") && !raw.includes(String(sid)) && !raw.includes(shortSessionId(sid))) return null;
+  const lines = raw.split(/\r?\n/);
   return sessionTaskAt(lines, fencedLines(lines), sid, false);
 }
 
@@ -943,7 +946,7 @@ export function findTask(text, key, blockId = "", sid = "") {
     const hit = sessionTaskAt(lines, fenced, sid, true);
     if (hit) return hit;
   }
-  if (blockId) {
+  if (blockId && raw.includes("^" + blockId)) {
     const token = "^" + blockId;
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i].includes(token)) continue;

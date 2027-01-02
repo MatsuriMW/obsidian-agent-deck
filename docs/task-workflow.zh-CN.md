@@ -68,7 +68,7 @@
 
 ## 常用验证与安装命令
 
-macOS arm64 用 Node 24 构建后运行 `node scripts/bench-plugin.mjs <对照包路径>`。两包各测 7 轮，隔离回放 2,000 个会话并核对输出。宿主与模型用桩，未测真实启动。
+macOS arm64 用 Node 24 构建后运行 `node scripts/bench-plugin.mjs <对照包路径>`。两包交替各测 7 轮，隔离回放 2,000 个会话并核对输出。分报空缓存与 SQLite 恢复、首扫含多日重建、复扫和日记刷新。宿主与模型用桩，未测真实启动。
 
 单独运行 `npm test` 或开发安装会读取现有产物。首次检出或源码变化后先运行 `npm run build`。pre-push 也会重新生成本地构建文件。
 

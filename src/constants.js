@@ -840,6 +840,7 @@ export function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 export function pad(n) { return String(n).padStart(2, "0"); }
 function fmtKey(d = new Date(), cfg = {}) {
   const fmt = cfg.format || "YYYY_MM_DD";
+  if (fmt === "YYYY_MM_DD") return `${d.getFullYear()}_${pad(d.getMonth() + 1)}_${pad(d.getDate())}`;
   return fmt.replace("YYYY", d.getFullYear()).replace("MM", pad(d.getMonth() + 1)).replace("DD", pad(d.getDate()));
 }
 // ----- 日记文件名 -----
@@ -941,8 +942,16 @@ export function startOfDay(ms, cfg = {}) {
   const d = new Date(ms - cutoff * 3600e3);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() + cutoff * 3600e3;
 }
-export function dayMinute(ms, cfg = {}) {
-  const start = startOfDay(ms, cfg);
+// Reuse the local calendar date within one scan. Elapsed 24h is not a
+// day boundary across daylight-saving transitions.
+export function sessionDay(ms, cfg, previous) {
+  const cutoff = Number.isFinite(cfg.dayCutoff) ? cfg.dayCutoff : 0;
+  const d = new Date(ms - cutoff * 3600e3);
+  const date = d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
+  if (previous?.date === date && previous.cutoff === cutoff && previous.format === cfg.format) return previous;
+  return { date, cutoff, format: cfg.format, key: fmtKey(d, cfg), start: startOfDay(ms, cfg) };
+}
+export function dayMinute(ms, cfg = {}, start = startOfDay(ms, cfg)) {
   return Math.round((ms - start) / 60000);
 }
 // 「见过的会话」：第一次接入只补最近几轮，之后只跟当天。标记按 180 天懒清理、封顶 2000 条；

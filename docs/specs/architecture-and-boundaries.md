@@ -118,6 +118,8 @@
 
 ## 5. 二十二家内置 Agent 能力边界
 
+扫描每批查 32 个文件，按历史范围预读最多 16 个新普通 JSONL（每个 ≤128 KiB），按发现顺序入账。旁聊进程并查，桌面信息就绪后再应用，超过 10 秒重查。项目名和日期仅当次复用。
+
 插件内对话窗口只读查看与归档；默认委派目标可选任何 `canDelegateDrop` Agent，批量派发、看板波次与管家统一经 `pickBackgroundDelegateTarget()` 退回首个 `canRunInBackground()` 的已启用 Agent。
 
 | Agent | 读取来源 | 工作位置 | 桌面交接与续聊边界 |

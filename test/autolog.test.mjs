@@ -2014,6 +2014,11 @@ test("journal lookup keeps link, block, turn and title priority across fenced an
   assert.equal(J.findTaskByBlockId(note, "target").line, 8);
   assert.equal(J.findTask(note, "同名", "missing", sid).line, 4);
   assert.equal(J.findSessionTask(note, sid).line, 4);
+  const encoded = "- DOING 手写标题\n  - 🔗 [会话](obsidian://agent-deck?do=open&agent=claude&sid=a%2Fb)";
+  assert.equal(J.findSessionTask(encoded, "a/b").line, 0);
+  const marked = "- DOING 手写标题\n  - 回复 " + J.turnMarker(sid, 2);
+  assert.equal(J.findSessionTask(marked, sid).line, 0);
+  assert.equal(J.findSessionTask(marked, "absent"), null);
   assert.equal(J.findTask(note, "同名").line, 9);
   assert.equal(J.kwLine("- 第1轮：用户块 ^123456").blockId, "123456");
   assert.equal(J.kwLine("- 第1轮：自动记录"), null);

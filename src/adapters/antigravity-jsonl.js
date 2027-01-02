@@ -1,6 +1,6 @@
 // Antigravity transcript JSONL line ingestor and prompt path extraction.
 
-import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import { extractAntigravityStepUsage } from "./transcript-usage-core.js";
 import {
   finishRound,
@@ -106,9 +106,9 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     const { day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd || "~", "antigravity");
     const v = usage.liveOf(fc, sid, ms);
     v.cwd = fc.cwd || "~"; v.app = "antigravity";
-    if (text && isPromptText(raw)) {
+    if (text && isParsedPrompt(btw)) {
       day.prompts++;
-      startRound(fc, ms, raw, String(d.step_index ?? ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
+      startRound(fc, ms, raw, String(d.step_index ?? ms), v, "", btw);
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
       if (!v.title) {

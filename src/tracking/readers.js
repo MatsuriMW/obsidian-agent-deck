@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { AGENTS, clamp, dayKey, dayMinute, isDelegatedSession } from "../constants.js";
+import { AGENTS, clamp, dayKey, dayMinute, sessionDay, isDelegatedSession } from "../constants.js";
 import { historyFloorMs, historyScopeToken } from "./history-scope.js";
 export { isDelegatedSession };
 import {
@@ -16,6 +16,7 @@ import {
   applyTaskTool,
   startRound,
   finishRound,
+  isCodexLog,
   ingestAgentLine,
   ingestClaudeLine,
   ingestCodexLine,
@@ -53,10 +54,12 @@ import { remoteHostRoots, resolveRemoteHostForPath } from "../remote-ssh/cache-p
 import { syncRemoteHosts } from "../remote-ssh/sync.js";
 import {
   hasZstdMagic,
+  createJsonlPrefetch,
   readDshStream,
   readJsonlStream,
   readZstdJsonlStream,
   resolveStreamFileMeta,
+  statStreamFiles,
   walkStreamDir,
 } from "./stream-log-reader.js";
 import { grokBotPersistenceDir } from "../adapters/grok-bot-sessions.js";
@@ -104,6 +107,7 @@ import {
   desktopDatabases as listDesktopDatabases,
   desktopDatabasesAsync as listDesktopDatabasesAsync,
   readClaudeDesktop as readClaudeDesktopLogs,
+  prepareClaudeSideChats,
   readClaudeSideChats as readClaudeSideChatProcs,
   readCodexArchived as readCodexArchivedState,
   readCodexTitles as readCodexTitlesState,
@@ -482,6 +486,7 @@ export class AgentUsage {
     }
     const floor = since || this.sinceMs();
     this._scanTouched = touched;
+    this._scanProjectNames = new Map();
     try {
       if (!skipRemoteSync && listRemoteHosts(this.settings).some((h) => h.enabled)) {
         try {
@@ -504,6 +509,7 @@ export class AgentUsage {
       await this.readCodexArchived({ force });
       onProgress?.({ agent: onlyAgent, phase: "databases" });
       await this.readDesktopDatabases({ floor, since, onlyAgent, strictSince, touched });
+      const finishSideChats = prepareClaudeSideChats(this);
       for (const [root, agent] of this.roots()) {
         if (onlyAgent && agent !== onlyAgent) continue;
         const files = await this.walk(root, this.walkDepth(agent), agent);
@@ -525,12 +531,9 @@ export class AgentUsage {
             if (hashAt >= 0) sqliteSidSet.add(k.slice(hashAt + 1));
           }
         }
-        const statList = new Array(files.length);
-        for (let off = 0; off < files.length; off += 16) {
-          const batch = files.slice(off, off + 16);
-          const stats = await Promise.all(batch.map((fp) => fsp.stat(fp).catch(() => null)));
-          for (let j = 0; j < stats.length; j++) statList[off + j] = stats[j];
-        }
+        const statList = await statStreamFiles(files);
+        const canPrefetch = !sqliteSidSet && !claudeProjectDirs && !drvStream?.detectZstdMagic && !isCodexLog(agent);
+        let prefetch;
         for (const [index, p] of files.entries()) {
           onProgress?.({ agent, phase: "files", done: index, total: files.length });
           if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
@@ -561,7 +564,11 @@ export class AgentUsage {
               this.ensureFile(p, agent).zstd = true;
               await this.readZstdJsonl(p, agent, st, touched);
             } else {
-              await this.readJsonl(p, agent, st, touched);
+              if (!fc && canPrefetch && !prefetch) {
+                const minTime = Math.max(strictSince ? floor : -Infinity, this.historyFloor(agent));
+                prefetch = createJsonlPrefetch(this, files, statList, minTime);
+              }
+              await this.readJsonl(p, agent, st, touched, !fc && prefetch?.(index));
             }
             readComplete = true;
           } catch (e) {
@@ -592,7 +599,7 @@ export class AgentUsage {
       await refreshClientProjectFoldersState(this, { onlyAgent });
       await this.readAntigravityWorkspaces({ touched, onlyAgent });
       await this.readClaudeDesktop();
-      await this.readClaudeSideChats();
+      await finishSideChats();
       this.applyClaudeDesktop();
       await this.readCursorMeta({ onlyAgent });
       await this.readBatchSessionDrivers({ floor, onlyAgent, strictSince, touched });
@@ -612,6 +619,8 @@ export class AgentUsage {
     } finally {
       if (this.pendingReplaySids.size) this.refreshPendingReplay();
       this._scanTouched = null;
+      this._scanProjectNames = null;
+      this._scanDay = null;
       this._retainedRemoteHostDays.clear();
     }
   }
@@ -722,13 +731,18 @@ export class AgentUsage {
   }
 
   touchSess(fc, touched, ms, sid, cwd, app) {
-    const key = dayKey(ms, this.cfg);
+    const calendar = sessionDay(ms, this.cfg, this._scanDay);
+    if (this._scanTouched) this._scanDay = calendar;
+    const key = calendar.key;
     touched.add(key);
     const day = this.dayFor(fc, key);
     let s = day.sess.get(sid);
-    if (!s) day.sess.set(sid, s = { proj: projectName(cwd), cwd: cwd || "", app: app || "", agent: fc.agent, ...(fc.remoteHost ? { remoteHost: fc.remoteHost } : {}), ts: [], text: "" });
-    else if (fc.remoteHost && !s.remoteHost) s.remoteHost = fc.remoteHost;
-    if (s.ts.length < MAX_TS) s.ts.push(dayMinute(ms, this.cfg));
+    if (!s) {
+      const proj = this._scanProjectNames?.get(cwd) ?? projectName(cwd);
+      this._scanProjectNames?.set(cwd, proj);
+      day.sess.set(sid, s = { proj, cwd: cwd || "", app: app || "", agent: fc.agent, ...(fc.remoteHost ? { remoteHost: fc.remoteHost } : {}), ts: [], text: "" });
+    } else if (fc.remoteHost && !s.remoteHost) s.remoteHost = fc.remoteHost;
+    if (s.ts.length < MAX_TS) s.ts.push(dayMinute(ms, this.cfg, calendar.start));
     return { key, day, s };
   }
 
@@ -870,7 +884,7 @@ export class AgentUsage {
   }
 
   // ----- JSONL agents -----
-  readJsonl(p, agent, st, touched) { return readJsonlStream(this, p, agent, st, touched); }
+  readJsonl(p, agent, st, touched, prefetched) { return readJsonlStream(this, p, agent, st, touched, prefetched); }
 
   _ingestCtx() {
     return (this._ctx ||= {
@@ -993,7 +1007,7 @@ export class AgentUsage {
   }
 
   _resolveParentInfo(meta) { return resolveParentInfo(this, meta); }
-  summary(key) { return summarizeDay(this, key); }
+  summary(key, batch) { return summarizeDay(this, key, batch); }
   day(key) { return this.summary(key); }
   liveSessions(opts) { return buildLiveSessions(this, opts); }
   liveForSids(sids, opts) { return buildLiveForSids(this, sids, opts); }

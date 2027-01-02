@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
+import { dayKey, dayMinute, sessionDay } from "../src/constants.js";
 import { AgentUsage, USAGE_CACHE_VERSION } from '../src/tracking/readers.js';
 import { applyScanDelta } from '../src/tracking/scan-worker-client.js';
 import { UsageStore } from '../src/tracking/usage-store.js';
@@ -774,5 +775,123 @@ test("Claude fork metadata and harness delegation survive desktop refresh, cache
   for (const sid of ["ordinary", "self", "qoder", "side"]) {
     assert.equal(u.isSubagentSession(sid), false);
     assert.equal(u.meta.get(sid)?.continuationOf, undefined);
+  }
+});
+
+test("小日志限量并读，忽略过期文件，按发现顺序解析并保留半行", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-prefetch-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const files = Array.from({ length: 36 }, (_, i) => path.join(root, i + ".jsonl"));
+  const u = new AgentUsage({ settings: { primaryAgents: ["claude"], agentHistory: { claude: -1 } } });
+  u.roots = () => [[root, "claude"]];
+  u.walk = async () => files;
+  const now = Date.now();
+  const row = i => JSON.stringify({ type: "user", sessionId: String(i), timestamp: new Date(now).toISOString(),
+    uuid: "u" + i, message: { content: "检查 " + i } });
+  for (const [i, file] of files.entries()) if (i !== 7) fs.writeFileSync(file, row(i) + "\n");
+  fs.utimesSync(files[4], 1, 1);
+  fs.appendFileSync(files[2], row(2).slice(0, 20));
+  const open = fs.open;
+  let active = 0, peak = 0;
+  const opened = [];
+  t.mock.method(fs, "open", (file, flags, callback) => {
+    if (!files.includes(file)) return open(file, flags, callback);
+    opened.push(file);
+    peak = Math.max(peak, ++active);
+    open(file, flags, (...args) => {
+      active--;
+      if (file === files[0]) setImmediate(callback, ...args);
+      else callback(...args);
+    });
+  });
+  const original = fs.promises.open;
+  t.mock.method(fs.promises, "open", async (file, ...args) => {
+    if (files.includes(file)) opened.push(file);
+    return original(file, ...args);
+  });
+  const stat = fs.stat;
+  t.mock.method(fs, "stat", (file, ...args) => stat(file === files[7] ? files[6] : file, ...args));
+  await u.scan({ agent: "claude", since: now - 60000, strictSince: true, skipRemoteSync: true });
+  assert.ok(peak > 1 && peak <= 16, "peak opens " + peak);
+  assert.ok(!opened.includes(files[4]));
+  assert.equal(opened.length, files.length - 1);
+  assert.deepEqual([...u.meta.keys()], files.map((_, i) => String(i)).filter(i => !["4", "7"].includes(i)));
+  assert.deepEqual(u.errors.map(e => e.path), [files[7]]);
+  assert.equal(u.files.get(files[2]).offset, Buffer.byteLength(row(2) + "\n"));
+});
+
+test("旁聊检测与扫描并行，结果在桌面信息就绪后应用，过期结果须重查", async t => {
+  if (process.platform === "win32") return t.skip("Windows 无 ps 旁聊检测");
+  const usage = new AgentUsage({ settings: { primaryAgents: ["claude"] } });
+  usage.roots = () => [];
+  for (const key of ["readCodexTitles", "readCodexArchived", "readCursorMeta", "readBatchSessionDrivers",
+    "readDesktopDatabases", "readAntigravityWorkspaces"]) usage[key] = async () => {};
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const seen = [];
+  let probes = 0;
+  usage.readClaudeSideChats = async () => {
+    seen.push("probe");
+    return new Map([["sid", [{ pid: ++probes, since: now }]]]);
+  };
+  usage.readClaudeDesktop = async () => {
+    seen.push("desktop");
+    assert.equal(usage.sideChats.size, 0);
+    now += 10001;
+  };
+  usage.applyClaudeDesktop = () => seen.push(usage.sideChats.get("sid")?.[0].pid);
+  const scan = () => usage.scan({ agent: "claude", skipRemoteSync: true });
+  await scan();
+  assert.deepEqual(seen, ["probe", "desktop", "probe", 2]);
+  usage.readClaudeDesktop = async () => {};
+  await scan();
+  assert.equal(probes, 2);
+  assert.equal(usage.sideChats.get("sid")[0].pid, 2);
+  now += 10001;
+  usage.readClaudeDesktop = async () => { usage.settings.claudeDesktop = false; };
+  await scan();
+  assert.equal(probes, 3);
+  assert.equal(usage.sideChats.size, 0);
+});
+
+test("批量汇总与逐日一致，跨日标题、同目录单独指派和下一轮变动互不串用", () => {
+  const u = new AgentUsage();
+  const keys = new Set(["2026_12_30", "2026_12_31"]);
+  const root = path.join(os.tmpdir(), "ad-summary");
+  const [a, b] = [...keys];
+  for (const [sid, key] of [["original", a], ["fork", b], ["another", b]]) {
+    const fc = u.ensureFile(path.join(root, sid + ".jsonl"), "claude");
+    const d = u.dayFor(fc, key);
+    d.sess.set(sid, { cwd: root, proj: "ad-summary", ts: [12, 16], agent: "claude", text: sid });
+    fc.msgs.set(sid, { key, sid, out: 12, fresh: 2, cached: 1 });
+    if (sid === "another") fc.titles.set("original", "跨天标题");
+    u.meta.set(sid, { sid, ...(sid === "fork" && { continuationOf: "original",
+      assignedProject: { name: "手动归属", root: path.join(root, "custom") } }) });
+  }
+  u.clientTitles.add("original");
+  const store = new UsageStore({});
+  store.queueSave = () => {};
+  store.rebuild(u);
+  assert.equal(store.days[a].list[0].title, "跨天标题");
+  assert.equal(store.days[b].proj["手动归属"].out, 12);
+  for (const key of keys) assert.deepEqual(store.days[key], u.summary(key));
+  delete u.meta.get("fork").assignedProject;
+  assert.ok(store.merge(keys, u));
+  for (const key of keys) assert.deepEqual(store.days[key], u.summary(key));
+  assert.equal(store.days[b].out, 24);
+});
+
+test("扫描日历与逐行日期、分钟一致，包括跨年、夏令时、非整数切日和倒序日志", () => {
+  let previous;
+  for (const dayCutoff of [0, 4.5, 8]) for (const format of ["YYYY_MM_DD", "YYYY-MM-DD"]) {
+    const cfg = { dayCutoff, format };
+    for (const base of [Date.UTC(2026, 2, 8), Date.UTC(2026, 10, 1), Date.UTC(2027, 0, 1)]) {
+      for (let step = 120; step >= -120; step--) {
+        const ms = base + step * 900000 + 30000;
+        previous = sessionDay(ms, cfg, previous);
+        assert.equal(previous.key, dayKey(ms, cfg));
+        assert.equal(dayMinute(ms, cfg, previous.start), dayMinute(ms, cfg));
+      }
+    }
   }
 });

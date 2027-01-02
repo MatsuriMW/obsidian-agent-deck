@@ -1,6 +1,6 @@
 // Shared JSONL session ingestor primitives (rounds, side questions, usage recording, step labels).
 
-import { cleanUserPrompt, isPromptText, normalizeMultiline, parseBtwPrompt } from "../core/prompt-text.js";
+import { isPromptText, normalizeMultiline, parseBtwPrompt } from "../core/prompt-text.js";
 import { pathBase } from "../infra/platform.js";
 import { t } from "../i18n.js";
 import { safeNonNegFinite } from "./transcript-usage-core.js";
@@ -171,14 +171,12 @@ export function roundsListFor(fc, sid = "") {
   return fc.rounds.list || [];
 }
 
-export function startRound(fc, ms, rawAsk, key = "", live = null, sid = live?.sid || "", opts = {}) {
+export function startRound(fc, ms, rawAsk, key = "", live = null, sid = live?.sid || "", btw = parseBtwPrompt(rawAsk)) {
   const bucket = roundsBucketFor(fc, sid);
   if (key && bucket.seen.has(key)) return bucket.list.length;
   if (key) bucket.seen.add(key);
-  const btw = parseBtwPrompt(rawAsk);
-  const isBtw = Boolean(opts.isBtw || btw.isBtw);
-  const btwOrigin = String(opts.btwOrigin || btw.origin || "");
-  const ask = normalizeMultiline(btw.isBtw ? btw.text : cleanUserPrompt(rawAsk)).slice(0, 1000);
+  const { isBtw, origin: btwOrigin } = btw;
+  const ask = normalizeMultiline(btw.text).slice(0, 1000);
   if (!ask) return bucket.list.length;
   const last = bucket.list[bucket.list.length - 1];
   if (last && last.ask === ask && Math.abs(ms - last.at) < 2000) return bucket.list.length;

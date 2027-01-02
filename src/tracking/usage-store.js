@@ -539,8 +539,9 @@ export class UsageStore {
     const cache = useShard ? this._localDayJson : this._dayJson;
     const recomputeKeys = [];
 
+    const batch = touched.size > 1 ? { keys: touched, projects: new Map() } : null;
     for (const key of touched) {
-      const s = usage.summary(key);
+      const s = usage.summary(key, batch);
       if (s) {
         const nextJson = JSON.stringify(s);
         const prevJson = target[key] !== undefined ? this._dayString(key, target, cache) : "";
@@ -574,8 +575,9 @@ export class UsageStore {
     const target = useShard ? this._localDays : this.days;
     const cache = useShard ? this._localDayJson : this._dayJson;
     let changed = false;
+    const batch = { keys, projects: new Map() };
     for (const key of keys) {
-      const s = usage.summary(key);
+      const s = usage.summary(key, batch);
       if (!s) continue;
       const nextJson = JSON.stringify(s);
       const prevJson = target[key] !== undefined ? this._dayString(key, target, cache) : "";

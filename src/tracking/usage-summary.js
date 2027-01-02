@@ -80,11 +80,11 @@ export function buildFilesBySid(files) {
   return bySid;
 }
 
-export function summarizeDay(usage, key) {
-  const sessions = new Map();
-  const dayFiles = [];
-  const asked = {};
-  let prompts = 0;
+// Titles may belong to a different file or day. Resolve them in discovery
+// order even when the caller only needs a subset of days.
+function collectDayFiles(usage, keys) {
+  const byDay = new Map();
+  for (const key of keys) byDay.set(key, []);
   for (const fc of usage.files.values()) {
     if (!fc.lives?.size && fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) continue;
     for (const [sid, title] of fc.titles) {
@@ -92,9 +92,23 @@ export function summarizeDay(usage, key) {
         usage.titles.set(sid, title);
       }
     }
+    if (byDay.size < fc.days.size) {
+      for (const [key, files] of byDay) if (fc.days.has(key)) files.push(fc);
+    } else {
+      for (const key of fc.days.keys()) byDay.get(key)?.push(fc);
+    }
+  }
+  return byDay;
+}
+
+export function summarizeDay(usage, key, batch = null) {
+  const sessions = new Map();
+  const files = batch ? (batch.files ??= collectDayFiles(usage, batch.keys)) : collectDayFiles(usage, new Set([key]));
+  const dayFiles = files.get(key) || [];
+  const asked = {};
+  let prompts = 0;
+  for (const fc of dayFiles) {
     const day = fc.days.get(key);
-    if (!day) continue;
-    dayFiles.push(fc);
     let fileHasVisible = false;
     for (const [sid, s] of day.sess) {
       if (usage.delegatedOwnerOf(sid, s.agent || fc.agent)) continue;
@@ -118,11 +132,17 @@ export function summarizeDay(usage, key) {
   const res = { wall: 0, agent: 0, sessions: sessions.size, prompts, calls: 0, out: 0, fresh: 0, cached: 0, segs: [], proj: Object.create(null), models: {}, list: [], by: {} };
   const spans = [];
   const projEntries = new Map();
+  const projectsByCwd = batch?.projects || new Map();
   for (const s of sessions.values()) {
     const meta = usage.meta.get(s.sid);
     const { parentCwd } = meta ? usage._resolveParentInfo(meta) : { parentCwd: "" };
     const remoteHost = s.remoteHost || meta?.remoteHost || "";
-    const { root: ownRoot, name, assigned } = sessionProjectIdentity({ cwd: s.cwd, remoteHost, assignedProject: meta?.assignedProject });
+    let identity = !meta?.assignedProject && projectsByCwd.get(s.cwd);
+    if (!identity) {
+      identity = sessionProjectIdentity({ cwd: s.cwd, remoteHost, assignedProject: meta?.assignedProject });
+      if (!meta?.assignedProject) projectsByCwd.set(s.cwd, identity);
+    }
+    const { root: ownRoot, name, assigned } = identity;
     const effCwd = assigned ? ownRoot : (ownRoot ? s.cwd : parentCwd || s.cwd);
     const effRoot = ownRoot || normalizeProjectRoot(parentCwd);
     s._effCwd = effCwd;

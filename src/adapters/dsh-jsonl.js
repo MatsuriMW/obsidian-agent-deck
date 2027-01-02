@@ -1,6 +1,6 @@
 // DeepSeek Harness (DSH) JSONL/Zstd session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import {
   applyClientTitle,
   finishRound,
@@ -58,9 +58,9 @@ export function ingestDshLine(ctx, line, fc, touched) {
     // catalogue, …). Only what the person typed is a prompt.
     const kind = data.source && data.source.kind;
     const btw = parseBtwPrompt(text);
-    if (isPromptText(text) && (!kind || kind === "user")) {
+    if (isParsedPrompt(btw) && (!kind || kind === "user")) {
       day.prompts++;
-      startRound(fc, ms, text, String(d.seq ?? ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
+      startRound(fc, ms, text, String(d.seq ?? ms), v, "", btw);
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
       if (s.text.length < 300) s.text += (s.text ? " / " : "") + btw.text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);

@@ -3,7 +3,7 @@
 
 import fs from "fs";
 import os from "os";
-import { cleanUserPrompt, isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { cleanUserPrompt, isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import { normalizeFsPath, resolveNodeBinary, stripBom, writeAtomicSync } from "../infra/platform.js";
 import { safeNonNegFinite } from "./transcript-usage-core.js";
 
@@ -286,10 +286,10 @@ export function ingestHookEvent(ctx, d, fc, touched, spec) {
     const rawPrompt = d.prompt || "";
     const btw = parseBtwPrompt(rawPrompt);
     const ask = btw.text;
-    if (isPromptText(rawPrompt)) {
+    if (isParsedPrompt(btw)) {
       day.prompts++;
       const roundId = spec.includeGenInRound && d.gen ? `gen:${d.gen}` : String(ms);
-      startRound(fc, ms, rawPrompt, roundId, null, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
+      startRound(fc, ms, rawPrompt, roundId, null, "", btw);
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
       const line = ask.replace(/\s+/g, " ").trim();

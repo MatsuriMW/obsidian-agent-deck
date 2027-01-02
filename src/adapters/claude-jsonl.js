@@ -1,6 +1,6 @@
 // Claude Code & Qoder CLI / QwenWork JSONL session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import { extractClaudeMessageUsage } from "./transcript-usage-core.js";
 import {
   applyClientTitle,
@@ -48,8 +48,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
     if (typeof text === "string" && text.startsWith("<task-notification>") && qSid) usage.subNotice(qSid, text, Date.parse(q.timestamp) || 0);
     return;
   }
-  const hasBtwCmd = CLAUDE_CMD_HINT_RE.test(line);
-  if (!CLAUDE_FAST_RE.test(line) && !hasBtwCmd) return;
+  if (!CLAUDE_FAST_RE.test(line) && !CLAUDE_CMD_HINT_RE.test(line)) return;
   let d;
   try { d = JSON.parse(line); } catch { return; }
   if (!d || typeof d !== "object") return;
@@ -157,12 +156,12 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
       if (meta && ms >= meta.lastAt) usage.noteMeta(fc, sid, { lastAt: ms, state: "wait", step: "" });
       return;
     }
-    if (!(Array.isArray(c) && c.some((b) => b && typeof b === "object" && b.type === "tool_result")) && isPromptText(rawText)) {
+    if (!(Array.isArray(c) && c.some((b) => b && typeof b === "object" && b.type === "tool_result")) && isParsedPrompt(btw)) {
       const delegated = fc.agent === "claude" && !fc.sub && d.entrypoint === "opencode" && d.promptSource === "sdk"
         && !roundsListFor(fc, sid).length && /^The user does not interact with this session\. Your parent agent started it\b/.test(rawText.trimStart());
       if (delegated) usage.noteMeta(fc, sid, { isSubagent: true });
       day.prompts++;
-      startRound(fc, ms, rawText, d.uuid || String(ms), v, sid, { isBtw: btw.isBtw, btwOrigin: btw.origin });
+      startRound(fc, ms, rawText, d.uuid || String(ms), v, sid, btw);
       v.rounds = roundsListFor(fc, sid);
       v.turns = v.rounds.length;
       if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
