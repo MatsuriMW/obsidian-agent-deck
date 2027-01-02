@@ -473,6 +473,7 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
     stdin: {
       contents: `
         export * as P from "./src/infra/platform.js";
+        export { stat, open, read, close } from "node:fs";
         export * as PF from "./src/projects/folders.js";
         export { isPathContainedIn } from "./src/context-core/config.js";
       `,
@@ -496,6 +497,14 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
     undefined,
   );
   const { P: MP, PF: MPF, isPathContainedIn: mContained } = mod.exports;
+
+  const { stat, open, read, close } = mod.exports;
+  const missing = { code: "ENOENT" };
+  const samplePath = "/sessions/mobile.jsonl";
+  await assert.rejects(new Promise((_, reject) => stat(samplePath, reject)), missing);
+  await assert.rejects(new Promise((_, reject) => open(samplePath, "r", reject)), missing);
+  assert.throws(() => read(1, new Uint8Array(1), 0, 1, 0, () => {}), missing);
+  assert.throws(() => close(1, () => {}), missing);
 
   // Fixed CE-6 witness
   assert.equal(MP.isPathInsideDir("/work/app", "/work/app", { allowSame: false }), false);

@@ -303,6 +303,10 @@ const fsShim = {
   rmSync: () => undefined,
   accessSync: fsFail,
   realpathSync: Object.assign((p) => String(p || ""), { native: (p) => String(p || "") }),
+  stat: (p, done) => done(enoent(p)),
+  open: (p, flags, done) => done(enoent(p)),
+  read: fsFail,
+  close: fsFail,
   openSync: fsFail,
   readSync: () => 0,
   closeSync: () => undefined,
@@ -426,7 +430,7 @@ export function getBuiltin(id) {
 }
 
 const VIRTUAL_EXPORTS = {
-  fs: ["constants", "promises", "existsSync", "readdirSync", "statSync", "lstatSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "unlinkSync", "renameSync", "rmSync", "accessSync", "realpathSync", "openSync", "readSync", "closeSync", "watch"],
+  fs: ["constants", "promises", "existsSync", "readdirSync", "statSync", "lstatSync", "readFileSync", "writeFileSync", "appendFileSync", "mkdirSync", "unlinkSync", "renameSync", "rmSync", "accessSync", "realpathSync", "stat", "open", "read", "close", "openSync", "readSync", "closeSync", "watch"],
   "fs/promises": ["readFile", "writeFile", "mkdir", "readdir", "stat", "lstat", "unlink", "rename", "rm", "realpath", "access", "open"],
   path: ["sep", "delimiter", "normalize", "isAbsolute", "join", "resolve", "dirname", "basename", "extname", "relative", "parse", "posix", "win32"],
   os: ["homedir", "tmpdir", "platform", "hostname", "EOL", "arch", "type", "userInfo"],

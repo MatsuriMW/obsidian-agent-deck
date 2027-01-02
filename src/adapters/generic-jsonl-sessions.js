@@ -8,7 +8,7 @@ import { decompress } from "fzstd";
 import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../infra/platform.js";
 import { querySqliteRows } from "../infra/sqlite.js";
 import { safeNonNegFinite } from "./transcript-usage-core.js";
-import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import { currentLanguage, t } from "../i18n.js";
 import {
   defaultCustomTrackingDir,
@@ -271,9 +271,9 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
   if (rec.kind === "user") {
     const btw = parseBtwPrompt(rec.text);
     const ask = btw.text;
-    if (isPromptText(rec.text)) {
+    if (isParsedPrompt(btw)) {
       day.prompts++;
-      startRound(fc, rec.ms, rec.text, rec.id || String(rec.ms), v, sid, { isBtw: btw.isBtw, btwOrigin: btw.origin });
+      startRound(fc, rec.ms, rec.text, rec.id || String(rec.ms), v, sid, btw);
       v.rounds = roundsForSid();
       v.turns = v.rounds.length;
       const oneLine = ask.replace(/\s+/g, " ").trim();

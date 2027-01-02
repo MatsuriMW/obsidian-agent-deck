@@ -2,7 +2,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { execFile } from "child_process";
+import { execCli } from "../security.js";
 import { expandHome, osLocalAppDataDir, osUserDataDir } from "../infra/platform.js";
 import { querySqliteRows } from "../infra/sqlite.js";
 import { readCursorDbMeta } from "../adapters/cursor-sessions.js";
@@ -573,38 +573,51 @@ export async function readClaudeDesktop(usage) {
   for (const [p, d] of usage.desk) if (!usage.deskBySid.has(d.sid)) usage.desk.delete(p);
 }
 
-export function readClaudeSideChats(usage) {
-  if (usage.settings.claudeDesktop === false || !usage.enabled("claude") || process.platform === "win32") {
-    usage.sideChats.clear();
-    return Promise.resolve(usage.sideChats);
-  }
-  if (Date.now() - usage.sideAt < 10000) return Promise.resolve(usage.sideChats);
-  usage.sideAt = Date.now();
-  return new Promise((resolve) => {
-    const finish = (out = new Map()) => {
-      usage.sideChats = out;
-      resolve(out);
-    };
-    try {
-      execFile("ps", ["-axo", "pid=,etime=,command="], { maxBuffer: 16 << 20, windowsHide: true }, (err, text) => {
-        const out = new Map();
-        if (!err) for (const line of String(text).split("\n")) {
-          if (!line.includes("--fork-session") || !line.includes("--no-session-persistence")) continue;
-          if (line.includes("disclaimer")) continue;
-          const m = /--resume[= ]([0-9a-f]{8}-[0-9a-f-]{27})/.exec(line);
-          if (!m) continue;
-          const [pid, et] = line.trim().split(/\s+/);
-          const tm = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(et || "");
-          const age = tm ? ((+tm[1] || 0) * 86400 + (+tm[2] || 0) * 3600 + +tm[3] * 60 + +tm[4]) * 1000 : 0;
-          if (!out.has(m[1])) out.set(m[1], []);
-          out.get(m[1]).push({ pid: +pid, since: Date.now() - age });
-        }
-        finish(out);
-      });
-    } catch {
-      finish(new Map());
+const SIDE_CHAT_TTL = 10000;
+
+function sideChatsEnabled(usage) {
+  return usage.settings.claudeDesktop !== false && usage.enabled("claude") && process.platform !== "win32";
+}
+
+// Keep the process snapshot private until desktop metadata is ready. A slow
+// walk can outlive either the cached snapshot or the one taken in parallel.
+export function prepareClaudeSideChats(usage) {
+  const fresh = at => Date.now() - at < SIDE_CHAT_TTL;
+  const probe = () => ({ at: Date.now(), result: usage.readClaudeSideChats() });
+  const pending = sideChatsEnabled(usage) && !fresh(usage.sideAt) ? probe() : null;
+  return async () => {
+    const prepared = await pending?.result;
+    if (!sideChatsEnabled(usage)) {
+      usage.sideChats.clear();
+      return;
     }
-  });
+    if (fresh(usage.sideAt)) return;
+    const sample = pending && fresh(pending.at) ? pending : probe();
+    const rows = sample === pending ? prepared : await sample.result;
+    if (!sideChatsEnabled(usage)) usage.sideChats.clear();
+    else if (rows && sample.at >= usage.sideAt) {
+      usage.sideAt = sample.at;
+      usage.sideChats = rows;
+    }
+  };
+}
+
+export async function readClaudeSideChats(usage) {
+  const out = new Map();
+  if (!sideChatsEnabled(usage)) return out;
+  const { ok, stdout: text } = await execCli("ps", ["-axo", "pid=,etime=,command="], { maxBuffer: 16 << 20 });
+  if (ok) for (const line of String(text).split("\n")) {
+    if (!line.includes("--fork-session") || !line.includes("--no-session-persistence")) continue;
+    if (line.includes("disclaimer")) continue;
+    const m = /--resume[= ]([0-9a-f]{8}-[0-9a-f-]{27})/.exec(line);
+    if (!m) continue;
+    const [pid, et] = line.trim().split(/\s+/);
+    const tm = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(et || "");
+    const age = tm ? ((+tm[1] || 0) * 86400 + (+tm[2] || 0) * 3600 + +tm[3] * 60 + +tm[4]) * 1000 : 0;
+    if (!out.has(m[1])) out.set(m[1], []);
+    out.get(m[1]).push({ pid: +pid, since: Date.now() - age });
+  }
+  return out;
 }
 
 export function applyClaudeDesktop(usage) {

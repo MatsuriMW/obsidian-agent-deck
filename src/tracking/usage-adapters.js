@@ -29,6 +29,7 @@ export {
   readCodexArchived,
   deskRoots,
   readClaudeDesktop,
+  prepareClaudeSideChats,
   readClaudeSideChats,
   applyClaudeDesktop,
   readCursorMeta,

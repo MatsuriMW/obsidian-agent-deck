@@ -168,6 +168,7 @@ export function compactSettledUsage(usage, {
   now = Date.now(),
   fileAgeMs = 24 * 3600 * 1000,
   metaRoundsAgeMs = 14 * 86400000,
+  trimmed = null,
 } = {}) {
   let changed = false;
   let compactedFiles = 0;
@@ -233,11 +234,12 @@ export function compactSettledUsage(usage, {
     }
   }
 
-  for (const m of usage.meta.values()) {
+  for (const [sid, m] of usage.meta) {
     if (!m || !(m.lastAt > 0) || now - m.lastAt <= metaRoundsAgeMs) continue;
     if (Array.isArray(m.rounds)) {
       if (m.rounds.length) m.turns = Math.max(Number(m.turns) || 0, m.rounds.length);
       delete m.rounds;
+      trimmed?.set(sid, m);
       trimmedMetaRounds += 1;
       changed = true;
     }
@@ -489,7 +491,28 @@ export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage),
   }
 }
 
-export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), { packedOut = null, compact = false } = {}) {
+export function restoreUsageCacheSqlite(usage, db, legacyDays) {
+  const cacheKey = usageCacheKey(usage);
+  if (!loadUsageCacheSqlite(usage, db, cacheKey, legacyDays)) return false;
+  const trimmed = new Map();
+  const { changed, compactedFiles, strippedLiveRounds } = compactSettledUsage(usage, { trimmed });
+  // Only a synchronous restore knows that nothing else has changed since hydration.
+  // Compaction can promote recent rounds to meta, so any file change needs a full diff.
+  const metaOnly = !usage.dirty && !compactedFiles && !strippedLiveRounds && trimmed.size > 0 &&
+    usage._sqliteCacheKey === cacheKey && usage._sqliteFileStamps.size === usage.files.size &&
+    usage._sqliteMetaJson.size === usage.meta.size && !usage.pendingReplaySids?.size;
+  if (changed) usage.dirty = true;
+  if (usage.dirty && !usage.hasPendingInvalidatedDays()) {
+    syncUsageCacheSqlite(usage, db, cacheKey, {}, metaOnly ? trimmed : null);
+  }
+  return true;
+}
+
+export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), options = {}) {
+  return syncUsageCacheSqlite(usage, db, cacheKey, options, null);
+}
+
+function syncUsageCacheSqlite(usage, db, cacheKey, { packedOut = null, compact = false }, trimmed) {
   if (!db?.isOpen?.()) return false;
   try {
     if (compact) compactSettledUsage(usage);
@@ -499,10 +522,10 @@ export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage),
     const prevFiles = sameKey ? usage._sqliteFileStamps : new Map();
     const prevMeta = sameKey ? usage._sqliteMetaJson : new Map();
 
-    const nextFileStamps = new Map();
+    const nextFileStamps = trimmed ? prevFiles : new Map();
     const upsertedFiles = [];
     const outFiles = packedOut ? new Map() : null;
-    for (const [p, fc] of usage.files.entries()) {
+    for (const [p, fc] of trimmed ? [] : usage.files) {
       const packed = packFile(fc);
       const payloadJson = JSON.stringify(packed);
       const digest = compactStringDigest(payloadJson);
@@ -520,16 +543,16 @@ export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage),
       }
     }
     const deletedFilePaths = [];
-    if (sameKey) {
+    if (sameKey && !trimmed) {
       for (const oldPath of prevFiles.keys()) {
         if (!nextFileStamps.has(oldPath)) deletedFilePaths.push(oldPath);
       }
     }
 
-    const nextMetaJson = new Map();
+    const nextMetaJson = new Map(trimmed ? prevMeta : undefined);
     const upsertedMeta = [];
     const outMeta = packedOut ? new Map() : null;
-    for (const [sid, m] of usage.meta.entries()) {
+    for (const [sid, m] of trimmed || usage.meta) {
       const payloadJson = JSON.stringify(m);
       const digest = compactStringDigest(payloadJson);
       nextMetaJson.set(sid, digest);
@@ -543,7 +566,7 @@ export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage),
       packedOut.meta = outMeta;
     }
     const deletedMetaSids = [];
-    if (sameKey) {
+    if (sameKey && !trimmed) {
       for (const oldSid of prevMeta.keys()) {
         if (!nextMetaJson.has(oldSid)) deletedMetaSids.push(oldSid);
       }

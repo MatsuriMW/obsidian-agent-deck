@@ -97,15 +97,77 @@ export async function walkStreamDir(usage, dir, depth, agent = "", visitedReal =
   return out;
 }
 
-export async function readJsonlStream(usage, p, agent, st, touched) {
+export async function statStreamFiles(files) {
+  const stats = new Array(files.length);
+  for (let off = 0; off < files.length; off += 32) {
+    const end = Math.min(files.length, off + 32);
+    await new Promise(resolve => {
+      let left = end - off;
+      for (let i = off; i < end; i++) {
+        fs.stat(files[i], (err, st) => {
+          stats[i] = err ? null : st;
+          if (--left === 0) resolve();
+        });
+      }
+    });
+  }
+  return stats;
+}
+
+async function readRange(fh, start, length) {
+  const buf = Buffer.alloc(length);
+  await fh.read(buf, 0, length, start);
+  return buf;
+}
+
+function readSmallFile(p, size) {
+  const buf = Buffer.alloc(size);
+  return new Promise((resolve, reject) => {
+    fs.open(p, "r", (err, fd) => {
+      if (err) return reject(err);
+      fs.read(fd, buf, 0, size, 0, (readErr, count) => {
+        fs.close(fd, closeErr => {
+          if (readErr || closeErr) reject(readErr || closeErr);
+          else resolve(count === size ? buf : null);
+        });
+      });
+    });
+  });
+}
+
+// Bound both descriptors and retained bytes (16 × 128 KiB). Only bytes may
+// arrive out of order. All session state, including errors, stays in scan order.
+export function createJsonlPrefetch(usage, files, stats, floor) {
+  const pending = new Map();
+  let next = 0;
+  return index => {
+    for (const i of pending.keys()) {
+      if (i >= index) break;
+      pending.delete(i);
+    }
+    next = Math.max(next, index);
+    for (; next < files.length && next < index + 16; next++) {
+      const p = files[next], st = stats[next];
+      if (!st?.isFile() || st.mtimeMs < floor || usage.files.has(p) ||
+          st.size <= 0 || st.size > 128 * 1024 || !/\.jsonl$/i.test(p)) continue;
+      pending.set(next, readSmallFile(p, st.size).catch(error => ({ error })));
+    }
+    return pending.get(index);
+  };
+}
+
+export async function readJsonlStream(usage, p, agent, st, touched, prefetched) {
   const fc = usage.ensureFile(p, agent);
   if (fc.sub && !fc.metaRead) {
     fc.metaRead = true;
     usage.readSubMeta(p, fc).catch(() => {});
   }
-  const fh = await fsp.open(p, "r");
+  const bytes = prefetched && await prefetched;
+  if (usage.files.get(p) !== fc) return;
+  if (bytes?.error) throw bytes.error;
+  const fh = bytes ? null : await fsp.open(p, "r");
   try {
-    const replaced = await codexPrefixChanged(fh, fc, st.size);
+    const replaced = fh && await codexPrefixChanged(fh, fc, st.size);
     if (usage.files.get(p) !== fc) return;
     const wasCompressed = Boolean(fc.zstd || fc.zOff > 0 || fc.zHead || fc.zCarry);
     const compactedChanged = Boolean(fc.compacted && (st.size !== fc.size || st.mtimeMs !== fc.mtime));
@@ -123,9 +185,7 @@ export async function readJsonlStream(usage, p, agent, st, touched) {
     fc.mtime = st.mtimeMs;
     if (st.size === fc.offset) { fc.size = st.size; return; }
     const readStart = fc.offset;
-    const len = st.size - readStart;
-    const buf = Buffer.alloc(len);
-    await fh.read(buf, 0, buf.length, readStart);
+    const buf = bytes || await readRange(fh, readStart, st.size - readStart);
     if (usage.files.get(p) !== fc) return;
     fc.size = st.size;
     const end = buf.lastIndexOf(10);
@@ -161,7 +221,7 @@ export async function readJsonlStream(usage, p, agent, st, touched) {
       usage.ingestJsonl(lines[i], fc, touched);
       if (i % 500 === 499) await new Promise((r) => setImmediate(r));
     }
-  } finally { await fh.close(); }
+  } finally { if (fh) await fh.close(); }
 }
 
 export async function readDshStream(usage, p, st, touched) {

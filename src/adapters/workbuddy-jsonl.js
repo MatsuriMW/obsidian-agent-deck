@@ -1,6 +1,6 @@
 // WorkBuddy / CodeBuddy JSONL session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { isParsedPrompt, parseBtwPrompt } from "../core/prompt-text.js";
 import { t } from "../i18n.js";
 import {
   applyClientTitle,
@@ -45,9 +45,9 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
       const raw = (Array.isArray(d.content) ? d.content : []).filter((b) => b && (b.type === "input_text" || b.type === "text")).map((b) => b.text || "").join("\n");
       const btw = parseBtwPrompt(raw);
       const text = btw.text;
-      if (isPromptText(raw)) {
+      if (isParsedPrompt(btw)) {
         day.prompts++;
-        startRound(fc, ms, raw, d.id || String(ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
+        startRound(fc, ms, raw, d.id || String(ms), v, "", btw);
         if (!v.title) {
           const t0 = text.replace(/\s+/g, " ").trim().slice(0, 80);
           if (t0) v.title = t0;

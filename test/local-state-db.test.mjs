@@ -17,6 +17,8 @@ import {
   usageCacheKey,
   usageCachePath,
   loadUsageCacheSqlite,
+  compactSettledUsage,
+  restoreUsageCacheSqlite,
   saveUsageCacheSqlite,
 } from "../src/tracking/usage-cache.js";
 import { AgentUsage } from "../src/tracking/readers.js";
@@ -1143,5 +1145,63 @@ test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归�
         db?.close();
       }
     }
+  });
+});
+
+test("启动压缩只重编码过期轮次，落盘与全量同步一致，后续修改仍被识别", async () => {
+  await withTempDir(async dir => {
+    const db = openLocalStateDb(path.join(dir, "state.sqlite"));
+    try {
+      const u = new AgentUsage();
+      const now = Date.now();
+      for (const sid of ["parent", "fork"]) {
+        const fc = u.ensureFile(path.join(dir, sid + ".jsonl"), "claude");
+        fc.mtime = now;
+        u.meta.set(sid, { sid, agent: "claude", rounds: [{ ask: sid }], out: 23,
+          ...(sid === "fork" ? { continuationOf: "parent", lastAt: now } : { lastAt: 1 }) });
+      }
+      assert.ok(saveUsageCacheSqlite(u, db));
+      const reference = new AgentUsage();
+      assert.ok(loadUsageCacheSqlite(reference, db));
+      compactSettledUsage(reference);
+      const restored = new AgentUsage();
+      const key = usageCacheKey(u);
+      assert.ok(restoreUsageCacheSqlite(restored, db, {}));
+      const actual = db.loadUsageCache(key);
+      assert.deepEqual(restored.meta, reference.meta);
+      assert.equal(restored.dirty, false);
+      assert.ok(saveUsageCacheSqlite(reference, db));
+      assert.deepEqual(actual, db.loadUsageCache(key));
+      assert.deepEqual(restored._sqliteFileStamps, reference._sqliteFileStamps);
+      assert.deepEqual(restored._sqliteMetaJson, reference._sqliteMetaJson);
+      const parent = restored.files.get(path.join(dir, "parent.jsonl"));
+      parent.offset = 42;
+      restored.meta.get("fork").out++;
+      assert.ok(saveUsageCacheSqlite(restored, db));
+      assert.ok(loadUsageCacheSqlite(reference, db));
+      assert.equal(reference.files.get(parent.path).offset, 42);
+      assert.equal(reference.meta.get("fork").out, 24);
+      assert.equal(reference.meta.get("fork").continuationOf, "parent");
+
+      parent.mtime = 1;
+      parent.rounds = { list: [{ ask: "保留最近一轮" }], seen: new Set(["a"]) };
+      restored.meta.get("parent").lastAt = now;
+      restored.meta.get("fork").lastAt = 1;
+      assert.ok(saveUsageCacheSqlite(restored, db));
+      const before = db.loadUsageCache(key);
+      const pending = new AgentUsage();
+      pending._invalidatedDays.add("2026_12_01");
+      assert.ok(restoreUsageCacheSqlite(pending, db, {}));
+      assert.equal(pending.dirty, true);
+      assert.deepEqual(db.loadUsageCache(key), before);
+      assert.ok(restoreUsageCacheSqlite(new AgentUsage(), db, {}));
+      const reloaded = new AgentUsage();
+      assert.ok(loadUsageCacheSqlite(reloaded, db));
+      assert.ok(reloaded.files.get(parent.path).compacted);
+      assert.deepEqual(reloaded.meta.get("parent").rounds, parent.rounds.list);
+      assert.equal(reloaded.meta.get("fork").rounds, undefined);
+      assert.equal(reloaded.meta.get("fork").turns, 1);
+      assert.equal(reloaded.meta.get("fork").continuationOf, "parent");
+    } finally { db.close(); }
   });
 });

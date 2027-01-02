@@ -1,7 +1,8 @@
 // User text shared by session readers and journal writeback.
 
 export function normalizeMultiline(raw, maxLen = 0) {
-  const out = String(raw || "")
+  const text = String(raw || "");
+  const out = !/[\r\n]/.test(text) ? text.replace(/[^\S\n]+/g, " ").trim() : text
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.replace(/[^\S\n]+/g, " ").trimEnd())
@@ -78,13 +79,15 @@ export function cleanUserPrompt(raw) {
       }).join("\n");
     } catch { return ""; }
   }
-  const m = s.match(/<(?:user_message|user_query|USER_REQUEST)>\s*([\s\S]*?)\s*<\/(?:user_message|user_query|USER_REQUEST)>/i);
-  const body = m && m[1].trim() ? m[1] : s;
-  const stripped = body
-    .replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/gi, "")
-    .replace(/<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|CONTEXT_SUMMARY|environment_context|user_instructions)\b[^>]*>[\s\S]*?<\/(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|CONTEXT_SUMMARY|environment_context|user_instructions)>/gi, "")
-    .replace(/<image_local_path>[\s\S]*?<\/image_local_path>/gi, "")
-    .replace(/^(?:Time sampled while preparing|Elapsed since the preceding|Browser time zone for this request)[^\n]*\n?/gim, "");
+  let body = s;
+  if (s.includes("<")) {
+    const m = s.match(/<(?:user_message|user_query|USER_REQUEST)>\s*([\s\S]*?)\s*<\/(?:user_message|user_query|USER_REQUEST)>/i);
+    body = (m && m[1].trim() ? m[1] : s)
+      .replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/gi, "")
+      .replace(/<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|CONTEXT_SUMMARY|environment_context|user_instructions)\b[^>]*>[\s\S]*?<\/(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|CONTEXT_SUMMARY|environment_context|user_instructions)>/gi, "")
+      .replace(/<image_local_path>[\s\S]*?<\/image_local_path>/gi, "");
+  }
+  const stripped = body.replace(/^(?:Time sampled while preparing|Elapsed since the preceding|Browser time zone for this request)[^\n]*\n?/gim, "");
   return stripEnginePromptLines(stripped).trim();
 }
 
@@ -172,7 +175,10 @@ export function parseBtwPrompt(raw) {
 }
 
 export function isPromptText(text) {
-  const btw = parseBtwPrompt(text);
+  return isParsedPrompt(parseBtwPrompt(text));
+}
+
+export function isParsedPrompt(btw) {
   if (btw.isBtw) return btw.text.length > 0;
   const s = btw.text.trim();
   if (!s) return false;
